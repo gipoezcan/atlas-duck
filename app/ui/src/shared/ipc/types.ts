@@ -125,13 +125,13 @@ export interface RecentItem {
 
 /** The rule behind an automatic decision: only the layer is certain (see core `RecentRule`). */
 export interface RecentRule {
-  /** dmin or user. */
+  /** `admin` or `user`. */
   layer: string;
   /** `jira_project:KEY` / `confluence_space:KEY`. */
   target?: string;
-  /** ead, write or ead_write. */
+  /** `read`, `write` or `read_write`. */
   applies?: string;
-  /** llow, deny or lways_ask. */
+  /** `allow`, `deny` or `always_ask`. */
   effect?: string;
 }
 

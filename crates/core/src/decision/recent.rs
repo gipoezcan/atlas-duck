@@ -72,15 +72,21 @@ pub struct RecentRule {
 /// The rule an automatic decision's record payload names: `by_rule` of a release, a denial or a
 /// write approval, and of a `denied_by_rule` rejection (whose `details.layer` stands in when
 /// `by_rule` is absent). `None` for every other record.
-pub(crate) fn rule_of(t: EventType, payload: &Value) -> Option<RecentRule> {
-    if !matches!(
+/// Whether a record of type `t` can name a rule (`by_rule`): the only types whose payload is
+/// worth decrypting to build a row's `decided_by_rule`.
+pub(crate) fn carries_rule(t: EventType) -> bool {
+    matches!(
         t,
         EventType::READ_RELEASED
             | EventType::READ_DENIED
             | EventType::WRITE_APPROVED
             | EventType::WRITE_DENIED
             | EventType::REQUEST_REJECTED
-    ) {
+    )
+}
+
+pub(crate) fn rule_of(t: EventType, payload: &Value) -> Option<RecentRule> {
+    if !carries_rule(t) {
         return None;
     }
     let rejected = t == EventType::REQUEST_REJECTED;

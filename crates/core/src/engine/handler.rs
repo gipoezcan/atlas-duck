@@ -42,7 +42,7 @@ use super::{
 };
 use crate::audit_port::commit_request_received;
 use crate::config::instances::product_str;
-use crate::decision::recent::{RecentRule, rule_of};
+use crate::decision::recent::{RecentRule, carries_rule, rule_of};
 use crate::gate::{GateState, hello_check, ops_describe_local, ops_list_local};
 use crate::ids::RequestId;
 use crate::instances::{InstanceRuntime, InstanceState, RouteError};
@@ -65,7 +65,7 @@ const RECENT_WINDOW: Duration = Duration::from_secs(24 * 3600);
 /// outcome answer (`{code, hint}`) is far smaller. Larger rows read `released` in `requests
 /// list` without being decrypted; smaller ones are decrypted once to tell `failed` items apart.
 const RELEASED_STATUS_DECRYPT_MAX: u64 = 256 * 1024;
-/// The decisive record is decrypted once per memoized row to read its y_rule (M18); a release
+/// The decisive record is decrypted once per memoized row to read its `by_rule` (M18); a release
 /// carries the released bytes, so the cap is higher than the status one.
 const RULE_DECRYPT_MAX: u64 = 8 * 1024 * 1024;
 
@@ -709,10 +709,20 @@ impl CoreHandler {
                         .clone()
                         .rfind(|h| h.decision.is_some())
                         .unwrap_or(terminal);
-                    let by_rule = (decisive.payload_len <= RULE_DECRYPT_MAX)
-                        .then(|| payload_json(p, decisive.seq))
-                        .flatten()
-                        .and_then(|v| rule_of(decisive.event_type, &v));
+                    // Only a record type that can carry `by_rule` is decrypted for it, and the
+                    // release payload read above for the status is reused when it is the
+                    // decisive record too (a release is the largest payload).
+                    let fetched: Option<Value>;
+                    let rule_payload = if decisive.seq == terminal.seq && released.is_some() {
+                        released.as_ref()
+                    } else {
+                        fetched = (carries_rule(decisive.event_type)
+                            && decisive.payload_len <= RULE_DECRYPT_MAX)
+                            .then(|| payload_json(p, decisive.seq))
+                            .flatten();
+                        fetched.as_ref()
+                    };
+                    let by_rule = rule_payload.and_then(|v| rule_of(decisive.event_type, v));
                     let decided = Decided {
                         terminal: terminal.event_type,
                         op_class: start.op_class.clone(),
