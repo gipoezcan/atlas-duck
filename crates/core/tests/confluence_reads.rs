@@ -1897,6 +1897,7 @@ async fn search_results_pruned_to_spec_fields() -> TestResult {
                     "excerpt": "About Release checklist",
                     "url": "/display/DOC/Release+checklist",
                     "resultGlobalContainer": {"title": "Docs"},
+                    "space": {"key": "DOC"},
                     "lastModified": "2026-10-06T14:00:00.000+02:00"
                 },
                 {

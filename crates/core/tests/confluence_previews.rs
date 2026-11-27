@@ -673,15 +673,15 @@ async fn lists_preview_tables() -> TestResult {
     mount_attachments(mock, ID, &attachments).await;
     let (_, preview) = opened(&h, "confluence.attachment.list", json!({ "id": ID })).await?;
     let (columns, rows) = table(&preview.body)?;
-    assert_eq!(columns, ["id", "title", "status", "type"]);
+    assert_eq!(columns, ["id", "title", "space.key", "status", "type"]);
     assert_eq!(
         rows,
-        [["att3001", "diagram.png", "current", "attachment"].map(String::from)]
+        [["att3001", "diagram.png", "ABC", "current", "attachment"].map(String::from)]
     );
     // `metadata`, `extensions` and `_links` are left out and counted.
     assert!(preview.header.hidden_in_preview_bytes > 0);
 
-    // `page.find` with `space` expanded: the nested `key`/`name` become columns (PD-114).
+    // `page.find` with `space` expanded: the nested `key` becomes a column (PD-114; `name` is reduced away).
     let found = vec![json!({
         "id": "65537", "type": "page", "title": "Release checklist",
         "space": {"id": 98305, "key": "DOC", "name": "Documentation"}
@@ -694,10 +694,10 @@ async fn lists_preview_tables() -> TestResult {
     )
     .await?;
     let (columns, rows) = table(&preview.body)?;
-    assert_eq!(columns, ["id", "title", "space.key", "space.name", "type"]);
+    assert_eq!(columns, ["id", "title", "space.key", "type"]);
     assert_eq!(
         rows,
-        [["65537", "Release checklist", "DOC", "Documentation", "page"].map(String::from)]
+        [["65537", "Release checklist", "DOC", "page"].map(String::from)]
     );
     Ok(())
 }
