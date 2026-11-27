@@ -11,6 +11,7 @@ pub mod grant_routes;
 pub mod oauth_routes;
 pub mod pat_routes;
 pub mod pref_routes;
+pub mod rule_routes;
 
 #[cfg(test)]
 mod tests;
@@ -105,6 +106,9 @@ pub const ROUTES: &[(&str, &str, Access)] = &[
     ("DELETE", "/api/me/api-keys/{id}", Access::Session),
     // M15 T4 (PD-295): the user's own display preferences (not audited).
     ("PUT", "/api/me/preferences", Access::Session),
+    // M18 T14: the user's allow/deny rules (session only; a bearer never edits its own limits).
+    ("GET", "/api/me/rules", Access::Session),
+    ("PUT", "/api/me/rules", Access::Session),
     ("POST", "/mcp", Access::Bearer),
     ("GET", "/mcp", Access::Bearer),
     ("DELETE", "/mcp", Access::Bearer),
@@ -191,6 +195,8 @@ pub(crate) fn handler(method: &str, path: &str) -> Option<MethodRouter<AppState>
         ("POST", "/api/me/api-keys") => post(api_key_routes::create),
         ("DELETE", "/api/me/api-keys/{id}") => delete(api_key_routes::revoke),
         ("PUT", "/api/me/preferences") => put(pref_routes::put),
+        ("GET", "/api/me/rules") => get(rule_routes::get),
+        ("PUT", "/api/me/rules") => put(rule_routes::put),
         ("GET", "/.well-known/oauth-protected-resource")
         | ("GET", "/.well-known/oauth-protected-resource/mcp") => {
             get(oauth_routes::protected_resource)

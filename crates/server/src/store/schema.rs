@@ -3,7 +3,7 @@
 //! every file reaches the current version by the same path.
 
 /// `PRAGMA user_version` of this build.
-pub const SCHEMA_VERSION: u32 = 4;
+pub const SCHEMA_VERSION: u32 = 5;
 
 /// v1 → v2 (M13 T5): user lifecycle columns and the scheduler's last runs (T9).
 pub const V1_TO_V2: &str = r#"
@@ -29,6 +29,7 @@ pub fn up_from(from: u32) -> Option<&'static str> {
         1 => Some(V1_TO_V2),
         2 => Some(M14_TABLES),
         3 => Some(V3_TO_V4),
+        4 => Some(V4_TO_V5),
         _ => None,
     }
 }
@@ -36,6 +37,27 @@ pub fn up_from(from: u32) -> Option<&'static str> {
 /// v3 → v4 (M15 T4, PD-295): the user's UI language preference; existing users get `auto`.
 pub const V3_TO_V4: &str = r#"
 ALTER TABLE users ADD COLUMN lang_pref TEXT NOT NULL DEFAULT 'auto';
+"#;
+
+/// v4 → v5 (M18 T14): the admin and user allow/deny rules. `admin_rules` is keyed by the rule id
+/// (`rules::rule_id`); a user's rules keep their order (`position`).
+pub const V4_TO_V5: &str = r#"
+CREATE TABLE admin_rules (
+    id TEXT PRIMARY KEY,
+    instance TEXT NOT NULL,
+    target TEXT NOT NULL,
+    applies TEXT NOT NULL,
+    effect TEXT NOT NULL
+);
+CREATE TABLE user_rules (
+    user_id TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    instance TEXT NOT NULL,
+    target TEXT NOT NULL,
+    applies TEXT NOT NULL,
+    effect TEXT NOT NULL,
+    PRIMARY KEY (user_id, position)
+);
 "#;
 
 pub const V1: &str = r#"

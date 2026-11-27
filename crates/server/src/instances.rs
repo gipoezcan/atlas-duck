@@ -11,6 +11,7 @@ use std::path::Path;
 
 use atlas_duck_atlassian::normalize_base_url;
 use atlas_duck_audit::EventType;
+use atlas_duck_core::rules::Rule;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
@@ -45,9 +46,29 @@ fn quoted(s: &str) -> String {
     serde_json::to_string(s).unwrap_or_else(|_| "\"\"".into())
 }
 
+/// One `[[table]]` per rule (M18): the tables core's `config::rules::rule_set` reads.
+fn write_rules(s: &mut String, table: &str, rules: &[Rule]) {
+    for r in rules {
+        let _ = write!(
+            s,
+            "\n[[{table}]]\ninstance = {}\ntarget = {}\napplies = {}\neffect = {}\n",
+            quoted(&r.instance),
+            quoted(&r.target.to_string()),
+            quoted(r.applies.as_str()),
+            quoted(r.effect.as_str())
+        );
+    }
+}
+
 /// The `config.toml` of a user runtime: every admin instance with its derived id; `ca_ref =
-/// "org"` names the organisation bundle.
-pub fn config_toml(list: &[InstanceRecord], org_ca: Option<&Path>) -> String {
+/// "org"` names the organisation bundle. `admin` and `user` are the rules (`[[admin_rules]]`,
+/// `[[rules]]`).
+pub fn config_toml(
+    list: &[InstanceRecord],
+    org_ca: Option<&Path>,
+    admin: &[Rule],
+    user: &[Rule],
+) -> String {
     let mut s = String::from("schema_version = 1\n");
     for i in list {
         let _ = write!(
@@ -68,6 +89,8 @@ pub fn config_toml(list: &[InstanceRecord], org_ca: Option<&Path>) -> String {
             let _ = writeln!(s, "ca_bundle = {}", quoted(&path.display().to_string()));
         }
     }
+    write_rules(&mut s, "admin_rules", admin);
+    write_rules(&mut s, "rules", user);
     s
 }
 
@@ -134,7 +157,7 @@ pub fn validate(
     all.push(candidate.clone());
     // Final review C1: parsed in memory (the image's root, /tmp included, is read-only). Only a
     // config at this binary's head counts, and every instance must come back.
-    let cfg = atlas_duck_core::config::parse_config(config_toml(&all, None).as_bytes());
+    let cfg = atlas_duck_core::config::parse_config(config_toml(&all, None, &[], &[]).as_bytes());
     if !matches!(cfg, atlas_duck_core::config::ConfigState::Writable(_)) {
         return Err(ApiError::INSTANCE_INVALID);
     }
@@ -287,7 +310,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("config.toml");
         let ca = dir.path().join("org\\ca\"q.pem");
-        std::fs::write(&path, config_toml(&list, Some(&ca))).unwrap();
+        std::fs::write(&path, config_toml(&list, Some(&ca), &[], &[])).unwrap();
         let cfg = atlas_duck_core::config::load_config(&path).unwrap();
         let parsed = atlas_duck_core::config::instances::instances(&cfg).unwrap();
         assert_eq!(parsed.len(), 2);
@@ -298,6 +321,35 @@ mod tests {
         assert_eq!(parsed[0].ca_bundle.as_deref(), Some(ca.as_path()));
         assert!(parsed[0].is_default);
         assert_eq!(parsed[1].ca_bundle, None);
+    }
+
+    #[test]
+    fn generated_config_with_rules_parses_with_cores_parser() {
+        let rule = |i: &str, t: &str, a: &str, e: &str| -> Rule {
+            serde_json::from_value(serde_json::json!({
+                "instance": i, "target": t, "applies": a, "effect": e,
+            }))
+            .unwrap()
+        };
+        let admin = vec![rule("work", "jira_project:ABC", "write", "deny")];
+        let user = vec![
+            rule("work", "jira_project:ZED", "read", "allow"),
+            rule("wi\"ki", "confluence_space:DOCS", "read_write", "deny"),
+        ];
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        std::fs::write(&path, config_toml(&[], None, &admin, &user)).unwrap();
+        let cfg = atlas_duck_core::config::load_config(&path).unwrap();
+        let set = atlas_duck_core::config::rules::rule_set(&cfg).unwrap();
+        assert_eq!(set.admin, admin);
+        assert_eq!(set.user, user, "order and quoting survive");
+        // No rules: the tables are absent and the set is empty.
+        std::fs::write(&path, config_toml(&[], None, &[], &[])).unwrap();
+        let cfg = atlas_duck_core::config::load_config(&path).unwrap();
+        assert_eq!(
+            atlas_duck_core::config::rules::rule_set(&cfg).unwrap(),
+            atlas_duck_core::rules::RuleSet::default()
+        );
     }
 }
 

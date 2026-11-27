@@ -165,6 +165,6 @@ describe('server shell', () => {
     const current = screen.getAllByRole('link').filter((a) => a.getAttribute('aria-current') === 'page');
     expect(current.map((a) => a.textContent)).toEqual([SHELL_TEXT.credentials]);
     expect(screen.getByRole('link', { name: 'atlas-duck' }).getAttribute('href')).toBe('/approvals');
-    expect(screen.getByRole('navigation', { name: SHELL_TEXT.pages }).querySelectorAll('ul.nav-list > li')).toHaveLength(5);
+    expect(screen.getByRole('navigation', { name: SHELL_TEXT.pages }).querySelectorAll('ul.nav-list > li')).toHaveLength(6);
   });
 });

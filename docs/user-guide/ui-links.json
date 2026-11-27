@@ -25,6 +25,7 @@
     "/oauth/consent": "agents-server#oauth-consent",
     "/connected-apps": "agents-server#connected-apps",
     "/audit": "audit#audit-log",
-    "/auditor": "auditor#auditor-role"
+    "/auditor": "auditor#auditor-role",
+    "/rules": "rules#rules"
   }
 }

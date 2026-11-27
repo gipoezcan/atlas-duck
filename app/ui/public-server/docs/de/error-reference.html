@@ -30,6 +30,7 @@
 <li><a href="/docs/de/scripts">Skripte</a></li>
 <li><a href="/docs/de/audit">Audit-Protokoll</a></li>
 <li><a href="/docs/de/settings">Einstellungen</a></li>
+<li><a href="/docs/de/rules">Regeln</a></li>
 <li><a href="/docs/de/admin">Administration</a></li>
 <li><a href="/docs/de/auditor">Auditor</a></li>
 <li><a href="/docs/de/troubleshooting">Fehlerbehebung</a></li>
@@ -222,6 +223,12 @@
 <p>HTTP 400. Der Name muss 1 bis 64 Zeichen lang sein und darf keine Steuerzeichen enthalten.</p>
 <h3 id="err-api-key-scope-invalid"><code>api_key/scope_invalid</code></h3>
 <p>HTTP 400. Wählen Sie mindestens eine Berechtigung, und nur bekannte.</p>
+<h3 id="err-rules-invalid"><code>rules/invalid</code></h3>
+<p>HTTP 400. Die Regeln wurden zurückgewiesen, es wurde nichts gespeichert. Ein Schlüssel ist keine gültige Jira-Projekt- oder Confluence-Space-Kennung, eine Wirkung ist für Ihre Regeln nicht erlaubt (Sie können nur zulassen oder ablehnen), eine Regel kommt doppelt vor, eine Regel nennt keine oder eine zu lange Instanz, oder es sind zu viele Regeln (mehr als 200). Prüfen Sie die Liste auf der Seite <a href="/docs/de/rules#rules">Regeln</a>.</p>
+<h3 id="err-rules-read-only"><code>rules/read_only</code></h3>
+<p>HTTP 409. Die Regeln lassen sich gerade nicht ändern, es wurde nichts geändert. Die Konfiguration Ihres Kontos ist neuer als dieser Server oder nicht lesbar. Versuchen Sie es später noch einmal, und informieren Sie Ihren Administrator, wenn es bleibt.</p>
+<h3 id="err-rules-not-recorded"><code>rules/not_recorded</code></h3>
+<p>HTTP 503. Die Regeln wurden gespeichert und gelten bereits, aber ihr Eintrag im Audit-Protokoll konnte noch nicht geschrieben werden. Er wird mit der nächsten Änderung oder dem nächsten Start nachgetragen. Laden Sie die Seite neu, um die gültige Liste zu sehen.</p>
 <h3 id="err-store-unavailable"><code>store/unavailable</code></h3>
 <p>HTTP 503. Der Speicher ist nicht verfügbar. Versuchen Sie es gleich noch einmal. Bleibt es bestehen, informieren Sie Ihren Administrator.</p>
 <h3 id="err-oauth-disabled"><code>oauth/disabled</code></h3>

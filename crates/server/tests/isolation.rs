@@ -445,6 +445,7 @@ fn body_for(method: &str, path: &str) -> Option<Value> {
         ("POST", "/api/auditor/users/{user_id}/exports") => Some(json!({})),
         ("PUT", "/api/me/pats/{alias}") => Some(json!({"pat": "x"})),
         ("PUT", "/api/me/preferences") => Some(json!({"lang_pref": "de"})),
+        ("PUT", "/api/me/rules") => Some(json!({"rules": []})),
         ("POST", "/api/me/api-keys") => Some(json!({"name": "probe", "scopes": ["read"]})),
         ("POST", "/api/admin/instances") => Some(json!({"alias": "probe", "product": "jira",
             "base_url": "https://probe.example.test"})),

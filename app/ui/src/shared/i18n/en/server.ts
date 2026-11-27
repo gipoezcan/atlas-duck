@@ -23,6 +23,7 @@ export const server = {
     api_keys: 'API keys',
     connected_apps: 'Connected apps',
     my_audit: 'My audit',
+    rules: 'Rules',
     admin: 'Admin',
     auditor: 'Auditor',
     sign_out: 'Sign out',

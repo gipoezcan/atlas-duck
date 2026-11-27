@@ -361,6 +361,18 @@ HTTP 400. The name must be 1 to 64 characters long and contain no control charac
 
 HTTP 400. Choose at least one scope, and only known ones.
 
+### `rules/invalid` {#err-rules-invalid}
+
+HTTP 400. The rules were refused and nothing was saved. A key is not a valid Jira project or Confluence space key, an effect is not allowed for your rules (you can only allow or deny), a rule appears twice, a rule names no instance or one that is too long, or there are too many rules (more than 200). Check the list on the [Rules](rules#rules) page.
+
+### `rules/read_only` {#err-rules-read-only}
+
+HTTP 409. The rules cannot be changed right now, and nothing was changed. The configuration of your account is newer than this server or cannot be read. Try again later, and tell your administrator if it persists.
+
+### `rules/not_recorded` {#err-rules-not-recorded}
+
+HTTP 503. The rules were saved and are already in force, but their entry in the audit log could not be written yet. It is added with the next change or the next start. Reload the page to see the list in force.
+
 ### `store/unavailable` {#err-store-unavailable}
 
 HTTP 503. The store is not available. Try again in a moment. If it persists, tell your administrator.

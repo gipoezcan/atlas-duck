@@ -17,6 +17,8 @@ mod tests;
 
 use std::fmt;
 
+use atlas_duck_core::rules::Rule;
+
 /// An AES-256-GCM sealed value as stored: the nonce and the ciphertext with its tag.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Sealed {
@@ -394,7 +396,7 @@ pub trait ServerStore: Send + Sync {
     /// Sets the user's language preference; an unknown user changes nothing.
     fn set_user_lang_pref(&self, user_id: &str, pref: LangPref) -> StoreResult<()>;
     /// Retention (M13 T8), one transaction: the user's keystore entries, PATs, sessions, API
-    /// keys, OAuth grants with their codes and tokens, consent requests and export jobs (M14) go, the wrapped data key is wiped and `chain_deleted_at` set. The row stays.
+    /// keys, OAuth grants with their codes and tokens, consent requests and export jobs (M14) and rules (M18) go, the wrapped data key is wiped and `chain_deleted_at` set. The row stays.
     fn user_purge(&self, user_id: &str, at: i64) -> StoreResult<()>;
     /// Marks the user deactivated unless it already is; answers whether this call did it.
     fn user_deactivate(
@@ -452,6 +454,17 @@ pub trait ServerStore: Send + Sync {
     fn instance_put(&self, i: &InstanceRecord) -> StoreResult<()>;
     fn instance_list(&self) -> StoreResult<Vec<InstanceRecord>>;
     fn instance_delete(&self, alias: &str) -> StoreResult<bool>;
+
+    // ---- rules (M18 T14) ----
+    /// The admin rules in id order.
+    fn admin_rules_list(&self) -> StoreResult<Vec<Rule>>;
+    /// Inserts; `Duplicate` when a rule with the same `rule_id` exists.
+    fn admin_rule_put(&self, r: &Rule) -> StoreResult<()>;
+    fn admin_rule_delete(&self, id: &str) -> StoreResult<bool>;
+    /// The user's rules in their stored order.
+    fn user_rules(&self, user_id: &str) -> StoreResult<Vec<Rule>>;
+    /// Replaces the user's rules (one transaction), keeping the order of `rules`.
+    fn user_rules_replace(&self, user_id: &str, rules: &[Rule]) -> StoreResult<()>;
 
     // ---- the server anchor chain (PD-217), append-only ----
     /// Appends one row (seq = last + 1, prev = last hash or zeros) and its `heads` in one

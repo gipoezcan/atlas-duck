@@ -22,6 +22,7 @@ export const server: Dict['server'] = {
     api_keys: 'API-Schlüssel',
     connected_apps: 'Verbundene Apps',
     my_audit: 'Mein Audit-Protokoll',
+    rules: 'Regeln',
     admin: 'Administration',
     auditor: 'Auditor',
     sign_out: 'Abmelden',

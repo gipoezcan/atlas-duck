@@ -361,6 +361,18 @@ HTTP 400. Der Name muss 1 bis 64 Zeichen lang sein und darf keine Steuerzeichen 
 
 HTTP 400. Wählen Sie mindestens eine Berechtigung, und nur bekannte.
 
+### `rules/invalid` {#err-rules-invalid}
+
+HTTP 400. Die Regeln wurden zurückgewiesen, es wurde nichts gespeichert. Ein Schlüssel ist keine gültige Jira-Projekt- oder Confluence-Space-Kennung, eine Wirkung ist für Ihre Regeln nicht erlaubt (Sie können nur zulassen oder ablehnen), eine Regel kommt doppelt vor, eine Regel nennt keine oder eine zu lange Instanz, oder es sind zu viele Regeln (mehr als 200). Prüfen Sie die Liste auf der Seite [Regeln](rules#rules).
+
+### `rules/read_only` {#err-rules-read-only}
+
+HTTP 409. Die Regeln lassen sich gerade nicht ändern, es wurde nichts geändert. Die Konfiguration Ihres Kontos ist neuer als dieser Server oder nicht lesbar. Versuchen Sie es später noch einmal, und informieren Sie Ihren Administrator, wenn es bleibt.
+
+### `rules/not_recorded` {#err-rules-not-recorded}
+
+HTTP 503. Die Regeln wurden gespeichert und gelten bereits, aber ihr Eintrag im Audit-Protokoll konnte noch nicht geschrieben werden. Er wird mit der nächsten Änderung oder dem nächsten Start nachgetragen. Laden Sie die Seite neu, um die gültige Liste zu sehen.
+
 ### `store/unavailable` {#err-store-unavailable}
 
 HTTP 503. Der Speicher ist nicht verfügbar. Versuchen Sie es gleich noch einmal. Bleibt es bestehen, informieren Sie Ihren Administrator.

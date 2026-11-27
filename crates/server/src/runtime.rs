@@ -354,7 +354,7 @@ impl UserRuntime {
         let dir = user_dir(&deps.data_dir, user_id);
         apply_instance_settings(&store, deps)?;
         let config_path = dir.join(CONFIG_FILE);
-        write_config(&config_path, deps)?;
+        write_config(&config_path, deps, user_id)?;
         let config = load_config(&config_path).map_err(|e| st(e.to_string()))?;
         let credentials = server_credentials(
             deps.store.clone(),
@@ -504,9 +504,25 @@ impl UserRuntime {
     /// PD-196: the admin instances changed; rewrite the config and let core reload it.
     pub async fn instances_changed(&self, deps: &RuntimeDeps) -> Result<(), RuntimeError> {
         apply_instance_settings(&self.store, deps)?;
-        write_config(&self.config_path, deps)?;
+        write_config(&self.config_path, deps, &self.user_id)?;
         self.core.reload_instances().await;
         Ok(())
+    }
+
+    /// M18: the admin or user rules of the store changed outside this core's own write path
+    /// (an admin edit): rewrite the config from the store and swap the engine's rule set
+    /// (appends `RULES_LOADED`).
+    pub async fn rules_changed(&self, deps: &RuntimeDeps) -> Result<(), RuntimeError> {
+        write_config(&self.config_path, deps, &self.user_id)?;
+        self.core
+            .reload_rules()
+            .await
+            .map_err(|e| RuntimeError::Store(e.to_string()))
+    }
+
+    /// The user's rules page (view and the one write path of the user layer).
+    pub fn rules_admin(&self) -> &dyn atlas_duck_core::rules::RulesAdmin {
+        self.core.rules_admin()
     }
 
     /// The core's normal shutdown (`APP_STOP`), then the store.
@@ -575,13 +591,17 @@ impl Drop for Pin {
     }
 }
 
-fn write_config(path: &Path, deps: &RuntimeDeps) -> Result<(), RuntimeError> {
-    let list = deps
-        .store
-        .instance_list()
-        .map_err(|e| RuntimeError::Store(e.to_string()))?;
-    std::fs::write(path, config_toml(&list, deps.org_ca.as_deref()))
-        .map_err(|e| RuntimeError::Store(e.to_string()))
+/// The user's `config.toml`: the admin instances and the admin and user rules of the store.
+fn write_config(path: &Path, deps: &RuntimeDeps, user_id: &str) -> Result<(), RuntimeError> {
+    let store_err = |e: crate::store::StoreError| RuntimeError::Store(e.to_string());
+    let list = deps.store.instance_list().map_err(store_err)?;
+    let admin = deps.store.admin_rules_list().map_err(store_err)?;
+    let user = deps.store.user_rules(user_id).map_err(store_err)?;
+    std::fs::write(
+        path,
+        config_toml(&list, deps.org_ca.as_deref(), &admin, &user),
+    )
+    .map_err(|e| RuntimeError::Store(e.to_string()))
 }
 
 #[cfg(any(test, feature = "testing"))]

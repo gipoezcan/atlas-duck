@@ -8,6 +8,7 @@ use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
 use atlas_duck_audit::JournalMode;
+use atlas_duck_core::rules::{Rule, rule_id};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use super::schema::{SCHEMA_VERSION, V1};
@@ -215,6 +216,35 @@ fn instance_row(r: &Row<'_>) -> rusqlite::Result<InstanceRecord> {
     })
 }
 
+/// A rule from its four text columns; `None` for a row core's parser would refuse.
+fn rule_from(instance: String, target: String, applies: String, effect: String) -> Option<Rule> {
+    serde_json::from_value(serde_json::json!({
+        "instance": instance,
+        "target": target,
+        "applies": applies,
+        "effect": effect,
+    }))
+    .ok()
+}
+
+fn rule_columns(r: &Rule) -> (String, String, String) {
+    (
+        r.target.to_string(),
+        r.applies.as_str().to_owned(),
+        r.effect.as_str().to_owned(),
+    )
+}
+
+/// The rows of a rules query (instance, target, applies, effect); a row that does not parse is
+/// a store error, never silently dropped (a dropped deny would widen access).
+fn rule_rows(rows: Vec<(String, String, String, String)>) -> StoreResult<Vec<Rule>> {
+    rows.into_iter()
+        .map(|(i, t, a, e)| {
+            rule_from(i, t, a, e).ok_or_else(|| StoreError::Db("stored rule is malformed".into()))
+        })
+        .collect()
+}
+
 fn anchor_row(r: &Row<'_>) -> rusqlite::Result<AnchorRow> {
     Ok(AnchorRow {
         seq: to_u64(r.get(0)?),
@@ -372,6 +402,7 @@ impl ServerStore for SqliteStore {
             "DELETE FROM oauth_consent_requests WHERE user_id = ?1",
             "DELETE FROM oauth_grants WHERE user_id = ?1",
             "DELETE FROM export_jobs WHERE target_user_id = ?1 OR requester_user_id = ?1",
+            "DELETE FROM user_rules WHERE user_id = ?1",
         ] {
             tx.execute(sql, [user_id]).map_err(db)?;
         }
@@ -735,6 +766,79 @@ impl ServerStore for SqliteStore {
             .execute("DELETE FROM instances WHERE alias = ?1", [alias])
             .map_err(db)?;
         Ok(n > 0)
+    }
+
+    fn admin_rules_list(&self) -> StoreResult<Vec<Rule>> {
+        let c = self.conn();
+        let mut st = c
+            .prepare("SELECT instance, target, applies, effect FROM admin_rules ORDER BY id")
+            .map_err(db)?;
+        let rows = collect(
+            st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+                .map_err(db)?,
+        )?;
+        rule_rows(rows)
+    }
+
+    fn admin_rule_put(&self, r: &Rule) -> StoreResult<()> {
+        let (target, applies, effect) = rule_columns(r);
+        self.conn()
+            .execute(
+                "INSERT INTO admin_rules (id, instance, target, applies, effect)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![rule_id(r), r.instance, target, applies, effect],
+            )
+            .map_err(db)?;
+        Ok(())
+    }
+
+    fn admin_rule_delete(&self, id: &str) -> StoreResult<bool> {
+        let n = self
+            .conn()
+            .execute("DELETE FROM admin_rules WHERE id = ?1", [id])
+            .map_err(db)?;
+        Ok(n > 0)
+    }
+
+    fn user_rules(&self, user_id: &str) -> StoreResult<Vec<Rule>> {
+        let c = self.conn();
+        let mut st = c
+            .prepare(
+                "SELECT instance, target, applies, effect FROM user_rules
+                 WHERE user_id = ?1 ORDER BY position",
+            )
+            .map_err(db)?;
+        let rows = collect(
+            st.query_map([user_id], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+            })
+            .map_err(db)?,
+        )?;
+        rule_rows(rows)
+    }
+
+    fn user_rules_replace(&self, user_id: &str, rules: &[Rule]) -> StoreResult<()> {
+        let mut c = self.conn();
+        let tx = c.transaction().map_err(db)?;
+        tx.execute("DELETE FROM user_rules WHERE user_id = ?1", [user_id])
+            .map_err(db)?;
+        for (pos, r) in rules.iter().enumerate() {
+            let (target, applies, effect) = rule_columns(r);
+            tx.execute(
+                "INSERT INTO user_rules (user_id, position, instance, target, applies, effect)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![
+                    user_id,
+                    to_i64(pos as u64)?,
+                    r.instance,
+                    target,
+                    applies,
+                    effect
+                ],
+            )
+            .map_err(db)?;
+        }
+        tx.commit().map_err(db)
     }
 
     fn anchor_append(

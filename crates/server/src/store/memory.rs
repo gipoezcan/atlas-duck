@@ -4,6 +4,8 @@
 use std::collections::BTreeMap;
 use std::sync::{Mutex, MutexGuard};
 
+use atlas_duck_core::rules::{Rule, rule_id};
+
 use super::{
     AccessRecord, AnchorHasher, AnchorHead, AnchorRow, ApiKeyRecord, CLIENT_ENDED_SECS,
     CLIENT_UNUSED_SECS, CodeRecord, ConsentRequestRecord, ExportJobRecord, GrantRecord,
@@ -33,6 +35,10 @@ struct Inner {
     export_jobs: BTreeMap<String, ExportJobRecord>,
     /// M15 T4: `users.lang_pref`; absent is `auto`.
     lang_prefs: BTreeMap<String, LangPref>,
+    /// M18 T14: `admin_rules`, keyed by `rule_id`.
+    admin_rules: BTreeMap<String, Rule>,
+    /// M18 T14: `user_rules`, in order.
+    user_rules: BTreeMap<String, Vec<Rule>>,
 }
 
 #[derive(Default)]
@@ -155,6 +161,7 @@ impl ServerStore for MemoryStore {
         g.grants.retain(|_, x| x.user_id != user_id);
         g.export_jobs
             .retain(|_, j| j.target_user_id != user_id && j.requester_user_id != user_id);
+        g.user_rules.remove(user_id);
         if let Some(u) = g.users.get_mut(user_id) {
             u.data_key_wrapped.clear();
             g.states
@@ -391,6 +398,43 @@ impl ServerStore for MemoryStore {
 
     fn instance_delete(&self, alias: &str) -> StoreResult<bool> {
         Ok(self.lock().instances.remove(alias).is_some())
+    }
+
+    fn admin_rules_list(&self) -> StoreResult<Vec<Rule>> {
+        Ok(self.lock().admin_rules.values().cloned().collect())
+    }
+
+    fn admin_rule_put(&self, r: &Rule) -> StoreResult<()> {
+        let mut g = self.lock();
+        let id = rule_id(r);
+        if g.admin_rules.contains_key(&id) {
+            return Err(StoreError::Duplicate);
+        }
+        g.admin_rules.insert(id, r.clone());
+        Ok(())
+    }
+
+    fn admin_rule_delete(&self, id: &str) -> StoreResult<bool> {
+        Ok(self.lock().admin_rules.remove(id).is_some())
+    }
+
+    fn user_rules(&self, user_id: &str) -> StoreResult<Vec<Rule>> {
+        Ok(self
+            .lock()
+            .user_rules
+            .get(user_id)
+            .cloned()
+            .unwrap_or_default())
+    }
+
+    fn user_rules_replace(&self, user_id: &str, rules: &[Rule]) -> StoreResult<()> {
+        let mut g = self.lock();
+        if rules.is_empty() {
+            g.user_rules.remove(user_id);
+        } else {
+            g.user_rules.insert(user_id.to_owned(), rules.to_vec());
+        }
+        Ok(())
     }
 
     fn anchor_append(
