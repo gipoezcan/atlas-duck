@@ -6,7 +6,7 @@
 mod common;
 
 use atlas_duck_audit::EventType;
-use atlas_duck_core::testing::{Channel, Harness};
+use atlas_duck_core::testing::{Channel, FaultPlan, Harness};
 use atlas_duck_ipc::envelope::{ErrorCode, Status};
 use common::jira::{full_issue, mount_issue};
 use common::{TestError, TestResult, de, request_id};
@@ -357,5 +357,78 @@ async fn no_rules_behaves_as_before() -> TestResult {
     let released = records(&h, &id, EventType::READ_RELEASED).await?;
     assert!(released[0].get("by_rule").is_none());
     assert!(released[0].get("rule_drops").is_none());
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn denied_read_with_failing_deny_record_is_never_releasable() -> TestResult {
+    let plan = FaultPlan::new();
+    let h = Harness::builder()
+        .jira("jira-main")
+        .extra_config(&format!("{ALLOW_ABC}{DENY_SEC}"))
+        .faults(plan.clone())
+        .start()
+        .await?;
+    mount_issue(jira(&h)?, "OLD-7", &full_issue("SEC-7")).await;
+    plan.fail_nth(EventType::READ_DENIED, 1);
+    let (id, env) = decided_at_once(&h, ISSUE, json!({"key": "OLD-7"})).await?;
+    // Fail closed: the request ended failed; the agent got the failure and never the content.
+    assert_eq!(env.status, Status::Failed, "{}", env.to_json_line());
+    assert_eq!(
+        env.error.clone().ok_or("no error")?.code,
+        ErrorCode::AuditFailure
+    );
+    assert!(
+        !env.to_json_line().contains("SEC-7"),
+        "{}",
+        env.to_json_line()
+    );
+    assert!(records(&h, &id, EventType::READ_RELEASED).await?.is_empty());
+    assert!(records(&h, &id, EventType::READ_DENIED).await?.is_empty());
+    // Nobody can make it releasable afterwards: release, redaction and preview are all refused.
+    let ap = h.approver();
+    assert!(ap.release_unopened(&id).is_err());
+    assert!(ap.release(&id).is_err());
+    assert!(ap.open(&id).is_err());
+    assert!(h.decisions().queue_get(&id).is_none(), "not in the queue");
+    assert!(records(&h, &id, EventType::READ_RELEASED).await?.is_empty());
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn denied_too_large_confluence_page_is_not_released_as_content() -> TestResult {
+    // A denied page whose Markdown passes the release cap never gets a plan (it is never
+    // converted): it is the "too large" outcome card, a code and no page content. Pinned.
+    let h = Harness::builder()
+        .confluence("wiki")
+        .extra_config(
+            "[[rules]]\ninstance = \"wiki\"\ntarget = \"confluence_space:SECRET\"\napplies = \"read\"\neffect = \"deny\"\n",
+        )
+        .start()
+        .await?;
+    let mock = h.mock("wiki").ok_or("no wiki mock")?;
+    let mut page =
+        common::confluence::page_with_storage(&common::confluence::amplified_storage(170_000));
+    page["space"] = json!({"key": "SECRET"});
+    page["title"] = json!("TOPSECRET-TITLE");
+    common::confluence::mount_page(mock, "65537", &page).await;
+    let id = queued(&h, "confluence.page.get", json!({"id": "65537"})).await?;
+    let preview = h.approver().open(&id).map_err(de)?.preview;
+    assert!(
+        matches!(
+            preview.body,
+            atlas_duck_preview::PreviewBody::Outcome { .. }
+        ),
+        "an outcome card"
+    );
+    assert!(!serde_json::to_string(&preview)?.contains("TOPSECRET-TITLE"));
+    h.approver().release(&id).map_err(de)?;
+    let env = h.await_(&id, 5000).await;
+    assert_eq!(env.status, Status::Failed, "{}", env.to_json_line());
+    assert_eq!(
+        env.error.clone().ok_or("no error")?.code,
+        ErrorCode::ResultTooLarge
+    );
+    assert!(!env.to_json_line().contains("TOPSECRET-TITLE"));
     Ok(())
 }

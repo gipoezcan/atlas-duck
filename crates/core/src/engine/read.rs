@@ -49,7 +49,7 @@ use super::{Engine, InFlight, InstanceHttp, OnAuditFailure, RequestEntry};
 use crate::gate::{AttentionKind, UiEvent};
 use crate::identity::{self, Lost, RecheckResult};
 use crate::instances::InstanceState;
-use crate::lifecycle::model::{Event, ReleaseItem};
+use crate::lifecycle::model::{Event, ReleaseItem, is_pending};
 use crate::metadata::{FieldCache, FieldNames};
 use crate::ops::confluence::{self, BodyFormat};
 use crate::ops::generic::{count_value, fallback_preview, invisible_warnings, query_display};
@@ -136,6 +136,9 @@ pub struct ReadState {
     pub strip_plan: Option<StripPlan>,
     /// What the plan removed from the result (`meta.rule_drops`); `None` if it removed nothing.
     pub rule_drops: Option<StripCounts>,
+    /// A rule denied this result: no candidate of it is ever rebuilt, shown, redacted or
+    /// released. Only the automatic denial (or a person's Deny/cancel) ends it.
+    pub rule_denied: bool,
 }
 
 /// Counts and kinds only (§7.7): field names and paths can be Atlassian data.
@@ -1732,6 +1735,14 @@ async fn item(engine: &Arc<Engine>, entry: &Arc<RequestEntry>, b: Built, rules: 
     if decided {
         return;
     }
+    // A denied result never waits for a person: if its denial could not be recorded, the
+    // request fails closed (the agent gets the failure, never content).
+    if denied {
+        if is_pending(entry.state().model.phase()) {
+            engine.fail_unlogged(entry);
+        }
+        return;
+    }
     let ui = engine.ui();
     ui.emit(UiEvent::QueueChanged {
         request_ids: vec![entry.head.request_id.clone()],
@@ -1839,6 +1850,9 @@ fn build_item(
             .as_ref()
             .map(|(_, c)| *c)
             .filter(|c| c.items + c.refs > 0),
+        rule_denied: strip
+            .as_ref()
+            .is_some_and(|(p, _)| p.outcome == Outcome::Deny),
         strip_plan: strip.map(|(p, _)| p),
     };
     let caution = caution_count(&preview_model(cx, &state, &candidate));

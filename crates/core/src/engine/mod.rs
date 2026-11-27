@@ -1514,6 +1514,10 @@ impl Engine {
         let id = entry.head.request_id.clone();
         let (expected, ops) = {
             let st = entry.state();
+            // A result a rule denied is never rebuilt: no path to its content but the audit.
+            if st.read.as_ref().is_some_and(|r| r.rule_denied) {
+                return Err(RebuildError::Blocked);
+            }
             (st.candidate_hash, st.redaction_ops.clone())
         };
         match self.candidates.get(&id) {

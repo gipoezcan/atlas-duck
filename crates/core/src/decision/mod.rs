@@ -587,7 +587,7 @@ fn dry_step(
         return Err((r, snap));
     }
     let mut m = st.model.clone();
-    if st.rebuild_failed {
+    if st.rebuild_failed || st.read.as_ref().is_some_and(|r| r.rule_denied) {
         m.set_approvable(false);
     }
     match step(&mut m, event(&snap)) {
@@ -1217,6 +1217,10 @@ async fn takes_redactions(
 ) -> Result<Option<bool>, DecisionError> {
     let (failed, no_ops) = {
         let st = entry.state();
+        // A result a rule denied takes no redaction: it could only be made releasable.
+        if st.read.as_ref().is_some_and(|r| r.rule_denied) {
+            return Ok(None);
+        }
         (st.rebuild_failed, st.redaction_ops.is_empty())
     };
     if !failed {
