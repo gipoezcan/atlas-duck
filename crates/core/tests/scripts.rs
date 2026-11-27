@@ -6244,3 +6244,32 @@ async fn i37_script_confluence_markdown_candidate_rebuilds_from_committed_map() 
     assert_eq!(test_hits(mock).await.len(), hits);
     Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn script_call_with_denied_key_rejected_denied_by_rule() -> TestResult {
+    let runner = FakeScriptRunner::new(vec![ScriptPlan::new(
+        vec![host_call(1, "jira.issue.get", json!({ "key": "SEC-1" }))],
+        result_end(json!(null)),
+    )]);
+    let h = Harness::builder()
+        .jira("jira-main")
+        .scripts(runner.clone())
+        .extra_config(
+            "[[admin_rules]]\ninstance = \"jira-main\"\ntarget = \"jira_project:SEC\"\n\
+             applies = \"read_write\"\neffect = \"deny\"\n",
+        )
+        .start()
+        .await?;
+    let id = submit(&h, json!({ "source": SRC })).await?;
+    h.queued(&id, 20_000).await.ok_or("never queued")?;
+    match runner.results().first() {
+        Some(HostCallResult::Rejected { class, details }) => {
+            assert_eq!(class, "denied_by_rule");
+            assert_eq!(details["layer"], "admin");
+            assert!(details.get("rule").is_none(), "{details}");
+        }
+        other => return Err(format!("not rejected: {other:?}").into()),
+    }
+    assert!(common::test_hits(requests_of(&h)?).await.is_empty());
+    Ok(())
+}

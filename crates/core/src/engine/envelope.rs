@@ -34,7 +34,7 @@ const MSG_EXPIRED: &str = "the request expired";
 const MSG_CANCELLED: &str = "the request was cancelled";
 const MSG_ABANDONED: &str = "the request was abandoned when atlas-duck stopped";
 const MSG_DENIED: &str = "denied";
-const MSG_DENIED_BY_RULE: &str = "Denied by a rule.";
+pub(crate) const MSG_DENIED_BY_RULE: &str = "Denied by a rule.";
 const MSG_STORAGE_LOW: &str = "the audit log volume is low on free space; nothing was queued";
 /// Plan wording: a released upstream error (§5.2 step 6; the details carry status and text).
 pub const MSG_UPSTREAM_HTTP: &str = "the Atlassian server answered with an error";

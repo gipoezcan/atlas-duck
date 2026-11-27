@@ -208,6 +208,16 @@ async fn record_and_validate(engine: Arc<Engine>, j: Received) -> Envelope {
     };
     // 9. Into the map, then dispatch (Tasks 21/22/27; the request waits in `Validated`). A
     // model that refuses `ValidationPassed` would be a bug: rejected in the log, never orphaned.
+    // 8b. M18: a request that names a denied project or space never reaches Atlassian. Only a
+    // `Deny` decides here; allow and ask are settled at release (the agent sees the layer only).
+    let denied = match refusal {
+        None => denied_by_rule(&engine, spec, &validated.params, &j.routed.alias),
+        Some(_) => None,
+    };
+    if let Some((err, by_rule)) = denied {
+        let _ = step(&mut new.model, Event::ValidationFailed);
+        return CoreHandler::reject_with(&engine, new, err, Some(by_rule)).await;
+    }
     let refusal = refusal.or_else(|| {
         step(&mut new.model, Event::ValidationPassed)
             .is_err()
@@ -234,6 +244,37 @@ async fn record_and_validate(engine: Arc<Engine>, j: Received) -> Envelope {
         entry.head.instance_opt(),
         OpenStatus::Pending,
     )
+}
+
+/// The pre-check: `Some` when the combined verdict of the request's certain targets is `Deny`.
+/// The error is what the agent sees (`{"layer"}` only); the second value is the full `by_rule`
+/// for the audit record.
+pub(super) fn denied_by_rule(
+    engine: &Engine,
+    spec: &'static OperationSpec,
+    params: &Value,
+    alias: &str,
+) -> Option<(ValidationError, Value)> {
+    let rules = engine.rules();
+    let verdict = crate::rules::RuleSet::combine(
+        crate::rules::request_targets(spec, params)
+            .iter()
+            .map(|t| rules.verdict(alias, t, spec.class)),
+    );
+    let crate::rules::Verdict::Deny(m) = verdict else {
+        return None;
+    };
+    let by = crate::rules::ByRule::from_matched(&m, &rules);
+    let mut details = Map::new();
+    details.insert("layer".into(), json!(m.layer));
+    Some((
+        ValidationError {
+            code: ErrorCode::DeniedByRule,
+            message: envelope::MSG_DENIED_BY_RULE.to_owned(),
+            details,
+        },
+        by.json(),
+    ))
 }
 
 pub(super) fn internal_error(message: &str) -> ValidationError {
@@ -392,11 +433,22 @@ impl CoreHandler {
     /// Steps 7–8 failure: `REQUEST_REJECTED {code, message, details}` (decision `reject`), then
     /// `failed` with the request id. The id is never cover-ready again.
     pub(super) async fn reject(engine: &Engine, new: NewEntry, err: ValidationError) -> Envelope {
-        let ev = payloads::request_rejected(
+        Self::reject_with(engine, new, err, None).await
+    }
+
+    /// [`Self::reject`], with `by_rule` added to the `REQUEST_REJECTED` record only.
+    pub(super) async fn reject_with(
+        engine: &Engine,
+        new: NewEntry,
+        err: ValidationError,
+        by_rule: Option<Value>,
+    ) -> Envelope {
+        let ev = payloads::request_rejected_by_rule(
             &new.ctx,
             err.code,
             &err.message,
             &Value::Object(err.details.clone()),
+            by_rule.as_ref(),
         );
         let head = new.head.clone();
         let kind = new.model.kind();

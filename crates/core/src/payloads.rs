@@ -348,12 +348,24 @@ pub fn request_rejected(
     message: &str,
     details: &Value,
 ) -> NewEvent {
+    request_rejected_by_rule(ctx, code, message, details, None)
+}
+
+/// `REQUEST_REJECTED`, with the rule behind a `denied_by_rule` rejection as `by_rule`
+/// (audit-only: the agent's envelope never carries it).
+pub fn request_rejected_by_rule(
+    ctx: &EventCtx,
+    code: ErrorCode,
+    message: &str,
+    details: &Value,
+    by_rule: Option<&Value>,
+) -> NewEvent {
+    let mut payload = json!({ "code": code_json(code), "message": message, "details": details });
+    if let (Some(by_rule), Some(map)) = (by_rule, payload.as_object_mut()) {
+        map.insert("by_rule".to_owned(), by_rule.clone());
+    }
     decided(
-        event(
-            ctx,
-            EventType::REQUEST_REJECTED,
-            json!({ "code": code_json(code), "message": message, "details": details }),
-        ),
+        event(ctx, EventType::REQUEST_REJECTED, payload),
         DecisionColumn::Reject,
     )
 }

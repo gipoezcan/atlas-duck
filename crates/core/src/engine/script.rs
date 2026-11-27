@@ -1065,6 +1065,13 @@ impl CallValidator for EngineValidator {
             }
             Err(ExecError::Invalid(e)) => return Err(from_validation(&e)),
         }
+        // M18: a denied certain target is rejected before any fetch. Nothing is recorded here
+        // (the run's `SCRIPT_CALL` drops come with the rule-drop records).
+        if let Some((err, _)) =
+            super::handler::denied_by_rule(&self.engine, spec, &validated.params, &inst.alias)
+        {
+            return Err(from_validation(&err));
+        }
         Ok(ValidatedCall {
             spec,
             validated,

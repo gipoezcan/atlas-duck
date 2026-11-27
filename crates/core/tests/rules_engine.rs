@@ -168,3 +168,150 @@ fn by_rule_json_names_layer_rule_and_set_hash() -> TestResult {
     );
     Ok(())
 }
+
+// ---- Task 8: the pre-check before fetching ----------------------------------------------------
+
+const DENY_SEC: &str = r#"
+[[admin_rules]]
+instance = "jira-main"
+target = "jira_project:SEC"
+applies = "read_write"
+effect = "deny"
+"#;
+
+const DENY_DOC: &str = r#"
+[[rules]]
+instance = "wiki"
+target = "confluence_space:DOC"
+applies = "read_write"
+effect = "deny"
+"#;
+
+fn jira_mock(h: &Harness) -> Result<&atlas_duck_atlassian::testing::MockDc, common::TestError> {
+    h.mock("jira-main").ok_or_else(|| "no jira mock".into())
+}
+
+/// The agent sees the layer and nothing else; the record also carries the rule and the hash.
+async fn assert_denied(
+    h: &Harness,
+    env: &atlas_duck_ipc::envelope::Envelope,
+    layer: &str,
+    rule: Value,
+) -> TestResult {
+    assert_eq!(env.status, atlas_duck_ipc::envelope::Status::Failed);
+    assert_eq!(
+        common::code(env),
+        "denied_by_rule",
+        "{}",
+        env.to_json_line()
+    );
+    let details = env
+        .error
+        .as_ref()
+        .and_then(|e| e.details.clone())
+        .ok_or("no details")?;
+    assert_eq!(Value::Object(details), json!({ "layer": layer }));
+    let id = common::request_id(env)?;
+    let rejected = h
+        .events(&id)
+        .await?
+        .into_iter()
+        .find(|(t, _)| *t == EventType::REQUEST_REJECTED)
+        .map(|(_, p)| p)
+        .ok_or("no REQUEST_REJECTED")?;
+    assert_eq!(rejected["code"], "denied_by_rule");
+    assert_eq!(rejected["details"], json!({ "layer": layer }));
+    assert_eq!(rejected["by_rule"]["layer"], layer);
+    assert_eq!(rejected["by_rule"]["rule"], rule);
+    assert_eq!(
+        rejected["by_rule"]["rule_set_sha256"],
+        json!(hex(&h.engine().rules()))
+    );
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn denied_issue_key_rejected_without_fetch() -> TestResult {
+    let h = harness(DENY_SEC).await?;
+    let env = h.submit("jira.issue.get", json!({ "key": "SEC-7" })).await;
+    assert_denied(
+        &h,
+        &env,
+        "admin",
+        json!({"instance": "jira-main", "target": "jira_project:SEC",
+               "applies": "read_write", "effect": "deny"}),
+    )
+    .await?;
+    assert!(common::test_hits(jira_mock(&h)?).await.is_empty());
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn denied_space_create_rejected() -> TestResult {
+    let h = Harness::builder()
+        .confluence("wiki")
+        .extra_config(DENY_DOC)
+        .start()
+        .await?;
+    let env = h
+        .submit(
+            "confluence.page.create",
+            json!({"space": "DOC", "title": "T", "body": "<p>x</p>"}),
+        )
+        .await;
+    assert_denied(
+        &h,
+        &env,
+        "user",
+        json!({"instance": "wiki", "target": "confluence_space:DOC",
+               "applies": "read_write", "effect": "deny"}),
+    )
+    .await?;
+    let mock = h.mock("wiki").ok_or("no confluence mock")?;
+    assert!(common::test_hits(mock).await.is_empty());
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn allowed_target_is_not_decided_by_precheck() -> TestResult {
+    let h = harness(&format!("{USER_RULE}{DENY_SEC}")).await?;
+    jira_mock(&h)?
+        .json(
+            "/rest/api/2/issue/ABC-1",
+            200,
+            atlas_duck_atlassian::testing::fixtures::JIRA_ISSUE,
+        )
+        .await;
+    let env = h.submit("jira.issue.get", json!({ "key": "ABC-1" })).await;
+    assert_eq!(
+        env.status,
+        atlas_duck_ipc::envelope::Status::Pending,
+        "{}",
+        env.to_json_line()
+    );
+    let id = common::request_id(&env)?;
+    h.queued(&id, 20_000).await.ok_or("never queued")?;
+    assert!(!common::test_hits(jira_mock(&h)?).await.is_empty());
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn link_with_one_denied_end_rejected() -> TestResult {
+    let h = harness(DENY_SEC).await?;
+    let env = h
+        .submit(
+            "jira.issuelink.create",
+            json!({"type": "Blocks", "inward": "ABC-124", "outward": "SEC-1"}),
+        )
+        .await;
+    assert_denied(
+        &h,
+        &env,
+        "admin",
+        json!({"instance": "jira-main", "target": "jira_project:SEC",
+               "applies": "read_write", "effect": "deny"}),
+    )
+    .await?;
+    assert!(common::test_hits(jira_mock(&h)?).await.is_empty());
+    Ok(())
+}
