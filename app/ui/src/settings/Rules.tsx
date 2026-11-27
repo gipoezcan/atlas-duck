@@ -108,7 +108,7 @@ export function Rules({ instances, reloadKey, readOnly }: RulesProps) {
           instances={instances.map((i) => ({ alias: i.alias, product: i.product }))}
           readOnly={readOnly}
           onSave={save}
-          error={error}
+          error={error ?? undefined}
           notice={notice}
         />
       )}

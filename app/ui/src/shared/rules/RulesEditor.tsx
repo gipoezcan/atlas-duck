@@ -40,6 +40,12 @@ const KEY_OK: Record<Kind, RegExp> = {
 const APPLIES: readonly Rule['applies'][] = ['read', 'write', 'read_write'];
 const USER_EFFECTS: readonly Rule['effect'][] = ['allow', 'deny'];
 
+/**
+ * Uppercases a-z only, like core's `to_ascii_uppercase`: `toUpperCase` would also turn `ß` into
+ * `SS` and fold `ı`, so a key core refuses would pass the check here.
+ */
+const asciiUpper = (s: string): string => s.replace(/[a-z]/g, (c) => c.toUpperCase());
+
 /** `jira_project:ABC` is a Jira project `ABC`; anything else counts as a Confluence space. */
 function splitTarget(target: string): { kind: Kind; key: string } {
   return target.startsWith(PREFIX.jira)
@@ -64,17 +70,21 @@ export function RulesEditor({ admin, user, instances, readOnly, onSave, error, n
   const [effect, setEffect] = useState<Rule['effect']>('allow');
   const [local, setLocal] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const [failed, setFailed] = useState(false);
 
   const chosen = instances.find((i) => i.alias === instance) ?? instances[0];
   const off = readOnly || pending;
 
   const save = async (rules: Rule[]): Promise<boolean> => {
     setPending(true);
+    setFailed(false);
     try {
       await onSave(rules);
       return true;
     } catch {
-      if (error === undefined) setLocal(t.save_failed);
+      // The page's own text (`error`) is set by the same save and is not in this closure yet:
+      // the editor's fallback is decided when it renders.
+      setFailed(true);
       return false;
     } finally {
       setPending(false);
@@ -83,7 +93,7 @@ export function RulesEditor({ admin, user, instances, readOnly, onSave, error, n
 
   const add = async () => {
     if (chosen === undefined) return;
-    const text = key.trim().toUpperCase();
+    const text = asciiUpper(key.trim());
     if (text === '') {
       setLocal(t.key_required);
       return;
@@ -111,7 +121,7 @@ export function RulesEditor({ admin, user, instances, readOnly, onSave, error, n
     void save(user.filter((r) => r.id !== row.id).map((r) => r.rule));
   };
 
-  const shownError = local ?? error ?? null;
+  const shownError = local ?? error ?? (failed ? t.save_failed : null);
   return (
     <div className="rules-editor">
       <p>{t.intro}</p>

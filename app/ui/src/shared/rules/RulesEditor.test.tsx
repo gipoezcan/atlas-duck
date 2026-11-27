@@ -103,6 +103,25 @@ describe('RulesEditor', () => {
     expect(onSave).not.toHaveBeenCalled();
   });
 
+  it('refuses keys that only a Unicode uppercase would accept (core uppercases ASCII only)', () => {
+    const onSave = setup();
+    for (const key of ['straße', 'ıx']) {
+      fireEvent.change(screen.getByLabelText('Project key'), { target: { value: key } });
+      fireEvent.click(screen.getByRole('button', { name: 'Add rule' }));
+      expect(screen.getByRole('alert').textContent).toMatch(/starts with a letter/);
+    }
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it('shows its own text when a refused save leaves the page without an error', async () => {
+    // A page whose save was dropped (nothing to say) passes no error: the editor says it.
+    const onSave = vi.fn((_: Rule[]) => Promise.reject(new Error('dropped')));
+    setup({ onSave, error: undefined });
+    fireEvent.change(screen.getByLabelText('Project key'), { target: { value: 'xyz' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add rule' }));
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('The rules could not be saved.'));
+  });
+
   it('keeps the form and says so when the save is refused', async () => {
     const onSave = vi.fn((_: Rule[]) => Promise.reject(new Error('no')));
     setup({ onSave });
