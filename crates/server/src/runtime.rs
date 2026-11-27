@@ -886,13 +886,16 @@ impl Registry {
 
     /// M18: every open runtime rewrites its config from the store and reloads its rules (an
     /// admin rule changed). A failed reload is logged and the others go on; the runtime
-    /// gets the stored rules at its next start.
-    pub async fn rules_changed(&self) {
+    /// gets the stored rules at its next start. Answers how many runtimes failed to reload.
+    pub async fn rules_changed(&self) -> usize {
+        let mut failed = 0;
         for rt in self.open_runtimes().await {
             if let Err(e) = rt.rules_changed(&self.deps).await {
                 tracing::error!(event = "rules_reload_failed", error = ?e);
+                failed += 1;
             }
         }
+        failed
     }
 
     /// Shutdown: closes every runtime (`APP_STOP` in each chain); answers their last heads.

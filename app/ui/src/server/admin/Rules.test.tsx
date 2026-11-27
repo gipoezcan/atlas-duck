@@ -148,6 +148,38 @@ describe('Rules (admin)', () => {
     expect(rulesAdminError(null)).toBe(T.errors.failed);
   });
 
+  it('marks_a_rule_of_a_removed_instance_and_still_lists_it', async () => {
+    const gone = { ...DENY, instance_known: false };
+    fetchMock.mockImplementation((url: string) =>
+      Promise.resolve(url === '/api/admin/rules' ? json(200, [gone]) : json(200, [])),
+    );
+    signedIn(['admin']);
+    await flush();
+    expect(screen.getByText(R.unknown_instance)).toBeTruthy();
+    expect(screen.getByRole('button', { name: R.remove_label('jira_project:ABC', 'work') })).toBeTruthy();
+  });
+
+  it('an_uncertain_change_says_so_and_reads_the_list_again', async () => {
+    let rules = 0;
+    fetchMock.mockImplementation((url: string, init: RequestInit) => {
+      if (init.method === 'POST') {
+        return Promise.resolve(json(503, { error: { code: 'rules/uncertain', message: 'x' } }));
+      }
+      if (url === '/api/admin/rules') {
+        rules += 1;
+        return Promise.resolve(json(200, rules > 1 ? [DENY] : []));
+      }
+      return Promise.resolve(json(200, [WORK]));
+    });
+    signedIn(['admin']);
+    await flush();
+    fireEvent.change(screen.getByLabelText(R.field_key.jira), { target: { value: 'ABC' } });
+    fireEvent.click(screen.getByRole('button', { name: R.add }));
+    await flush();
+    expect(screen.getByRole('alert').textContent).toBe(T.errors.uncertain);
+    expect(screen.getByText('ABC')).toBeTruthy();
+  });
+
   it('removes_a_rule_by_its_id_after_confirming', async () => {
     let removed = false;
     fetchMock.mockImplementation((url: string, init: RequestInit) => {

@@ -21,6 +21,8 @@ export function rulesAdminError(code: string | null, t: Dict = en): string {
       return errors.duplicate;
     case 'rules/not_found':
       return errors.not_found;
+    case 'rules/uncertain':
+      return errors.uncertain;
     case 'auth/role_required':
       return errors.role;
     default:

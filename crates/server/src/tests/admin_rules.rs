@@ -155,6 +155,62 @@ async fn admin_rule_applies_to_open_runtime_at_once() {
     within(t.ctx.registry.close_all()).await;
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_failed_reload_answers_uncertain_and_keeps_the_rule() {
+    let t = harness();
+    let a = t.env.user("alice");
+    let rt = within(t.ctx.registry.open_user(&a)).await.unwrap();
+    // The runtime's config.toml cannot be rewritten: a directory sits where the file was.
+    let path = crate::users::user_dir(&t.ctx.registry.deps().data_dir, &a).join("config.toml");
+    std::fs::remove_file(&path).unwrap();
+    std::fs::create_dir(&path).unwrap();
+
+    let added = call(&t.ctx, rule("work", "jira_project:ABC", "deny")).await;
+    assert_eq!(added.error.as_deref(), Some(ApiError::RULES_UNCERTAIN.code));
+    // Stored, anchored and listed: not rolled back.
+    assert_eq!(t.env.store.admin_rules_list().unwrap().len(), 1);
+    assert_eq!(anchor_rows(&t, "RULE_ADDED").len(), 1);
+    let listed = call(&t.ctx, json!({"op": "rules_list"})).await;
+    let rows = listed.data.unwrap();
+    assert_eq!(rows.as_array().unwrap().len(), 1);
+    assert!(
+        rt.rules_admin().view().admin.is_empty(),
+        "not applied in the broken runtime"
+    );
+
+    // Removal reports the same, and the rule is gone from the store.
+    let id = rows[0]["id"].as_str().unwrap().to_owned();
+    let removed = call(&t.ctx, json!({"op": "rules_remove", "id": id})).await;
+    assert_eq!(
+        removed.error.as_deref(),
+        Some(ApiError::RULES_UNCERTAIN.code)
+    );
+    assert!(t.env.store.admin_rules_list().unwrap().is_empty());
+    std::fs::remove_dir(&path).unwrap();
+    within(t.ctx.registry.close_all()).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_rule_of_a_removed_instance_stays_listed_and_removable() {
+    let t = harness();
+    let added = call(&t.ctx, rule("work", "jira_project:ABC", "deny")).await;
+    let id = added.data.unwrap()["id"].as_str().unwrap().to_owned();
+    let gone = call(&t.ctx, json!({"op": "instances_remove", "alias": "work"})).await;
+    assert!(gone.ok, "{gone:?}");
+    let listed = call(&t.ctx, json!({"op": "rules_list"}))
+        .await
+        .data
+        .unwrap();
+    assert_eq!(listed[0]["instance_known"], false, "{listed}");
+    assert_eq!(listed[0]["id"], id);
+    // Adding a rule for the removed alias is refused; removing the old one works.
+    let again = call(&t.ctx, rule("work", "jira_project:XYZ", "deny")).await;
+    assert_eq!(again.error.as_deref(), Some(ApiError::RULES_INVALID.code));
+    let removed = call(&t.ctx, json!({"op": "rules_remove", "id": id})).await;
+    assert!(removed.ok, "{removed:?}");
+    assert!(t.env.store.admin_rules_list().unwrap().is_empty());
+}
+
 #[test]
 fn rules_cli_argument_table() {
     use atlas_duck_core::rules::{Applies, Effect};

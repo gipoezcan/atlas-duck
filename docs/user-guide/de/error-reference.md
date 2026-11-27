@@ -385,6 +385,8 @@ HTTP 503. Die Regeln wurden gespeichert und gelten bereits, aber ihr Eintrag im 
 
 HTTP 503. Die Änderung konnte nicht bestätigt werden. Der Server konnte sie nicht anwenden und die vorherigen Regeln auch nicht zurückschreiben, daher ist möglicherweise die neue Liste gespeichert und wird später wirksam, zum Beispiel bei Ihrem nächsten Start. Laden Sie die Seite neu: Sie zeigt die gespeicherten Regeln, und diese gelten künftig. Ändern Sie sie erneut, wenn sie nicht Ihren Wünschen entsprechen.
 
+Administratoren sehen diesen Code auch, wenn sie eine Administrator-Regel ändern: Die Änderung ist gespeichert und gilt für neue Sitzungen, einige laufende Sitzungen konnten sie aber nicht bestätigen. Laden Sie die Liste neu und wiederholen Sie die Änderung, oder bitten Sie die betroffenen Benutzer, sich neu anzumelden, wenn eine Regel sofort gelten muss.
+
 ### `store/unavailable` {#err-store-unavailable}
 
 HTTP 503. Der Speicher ist nicht verfügbar. Versuchen Sie es gleich noch einmal. Bleibt es bestehen, informieren Sie Ihren Administrator.

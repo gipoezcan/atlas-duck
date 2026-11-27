@@ -57,6 +57,8 @@ export const admin = {
         'The rule is not valid: an administrator rule can only deny or always ask, the key must be valid and the instance must exist.',
       duplicate: 'This rule exists already.',
       not_found: 'This rule does not exist (any more).',
+      uncertain:
+        'The change is saved and applies to new sessions; some running sessions could not confirm it. The list was read again.',
       role: 'Admins only.',
       failed: 'The change failed. Try again.',
     },

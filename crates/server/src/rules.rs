@@ -94,7 +94,8 @@ fn operational(store: &dyn ServerStore, registry: &Registry, kind: &str, r: &Rul
 
 /// Adds an admin rule: the effect must be `deny` or `always_ask`, the instance must exist
 /// (`rules/invalid`, reasons `bad_effect`, `bad_instance`), a rule that exists is
-/// `rules/duplicate`. Every open runtime applies it before this returns.
+/// `rules/duplicate`. Every open runtime applies it before this returns; when one could not
+/// confirm it the rule stays stored and the answer is `rules/uncertain`.
 pub async fn add(
     store: &dyn ServerStore,
     registry: &Registry,
@@ -121,7 +122,11 @@ pub async fn add(
         Err(e) => return Err(store_err(e)),
     }
     operational(store, registry, crate::anchor::KIND_RULE_ADDED, &rule);
-    registry.rules_changed().await;
+    // The stored rule is the intended state and is not rolled back: a running session that could
+    // not confirm it gets it at its next open.
+    if registry.rules_changed().await > 0 {
+        return Err(ApiError::RULES_UNCERTAIN);
+    }
     Ok(row(rule, &known))
 }
 
@@ -145,6 +150,8 @@ pub async fn remove(
         return Err(ApiError::RULES_NOT_FOUND);
     }
     operational(store, registry, crate::anchor::KIND_RULE_REMOVED, &rule);
-    registry.rules_changed().await;
+    if registry.rules_changed().await > 0 {
+        return Err(ApiError::RULES_UNCERTAIN);
+    }
     Ok(())
 }

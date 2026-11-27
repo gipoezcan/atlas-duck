@@ -385,6 +385,8 @@ HTTP 503. The rules were saved and are already in force, but their entry in the 
 
 HTTP 503. The change could not be confirmed. The server could not apply it and could not put the previous rules back either, so the saved list may be the new one and take effect later, for example at your next start. Reload the page: it shows the rules that are saved, and those are the ones that will apply. Change them again if they are not what you want.
 
+Administrators also see this code when they change an administrator rule: the change is saved and applies to new sessions, but some running sessions could not confirm it. Read the list again, and repeat the change or ask the affected users to sign in again if a rule must apply at once.
+
 ### `store/unavailable` {#err-store-unavailable}
 
 HTTP 503. The store is not available. Try again in a moment. If it persists, tell your administrator.

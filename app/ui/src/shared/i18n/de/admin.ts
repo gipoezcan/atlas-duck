@@ -57,6 +57,8 @@ export const admin: Dict['admin'] = {
         'Die Regel ist nicht gültig: Eine Administrator-Regel kann nur ablehnen oder immer nachfragen, der Schlüssel muss gültig sein und die Instanz muss es geben.',
       duplicate: 'Diese Regel gibt es bereits.',
       not_found: 'Diese Regel gibt es nicht (mehr).',
+      uncertain:
+        'Die Änderung ist gespeichert und gilt für neue Sitzungen; einige laufende Sitzungen konnten sie nicht bestätigen. Die Liste wurde neu geladen.',
       role: 'Nur für Administratoren.',
       failed: 'Die Änderung ist fehlgeschlagen. Versuchen Sie es erneut.',
     },

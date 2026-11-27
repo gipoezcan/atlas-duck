@@ -21,7 +21,7 @@ Admin commands run one at a time, and the scheduler's jobs take the same lock.
 |---|---|
 | `instances list` | Admin-defined instances (alias, product, base URL, proxy, CA ref, default) |
 | `instances add --alias A --product jira\|confluence --url U [--default] [--ca-org] [--proxy P]` | Adds an instance for everyone (SM-4.1). `--ca-org`: verify it against the organisation CA bundle |
-| `instances remove --alias A` | Removes it. Every user's PAT for it is deleted, each with a `CREDENTIAL_CHANGED` record in that user's chain |
+| `instances remove --alias A` | Removes it. Every user's PAT for it is deleted, each with a `CREDENTIAL_CHANGED` record in that user's chain. Admin rules for the alias stay (listed as unknown instance, removable by id); adding an instance with the same alias again revives them |
 | `rules list` | The admin rules (id, rule, whether the instance exists). Only the rules set here: never a user's rules, never which requests a rule decided |
 | `rules add --instance A --target jira_project:KEY\|confluence_space:KEY --applies read\|write\|read_write --effect deny\|always_ask` | Adds a rule that binds every user and agent and that no user can override (`allow` is refused: admin rules only deny or always ask). The instance must exist. Anchored as `RULE_ADDED {rule_id, instance, target, applies, effect}`; every open runtime applies it at once (each records `RULES_LOADED` in its own chain), a closed one gets it when it opens |
 | `rules remove --id ID` | Removes the rule with this id (from `rules list`), anchored as `RULE_REMOVED` with the same body. The web admin page does the same (`/api/admin/rules`) |
