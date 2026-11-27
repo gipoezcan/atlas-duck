@@ -236,6 +236,8 @@ const isProvenanceRow = (v: unknown): v is ProvenanceRow =>
 function isPreviewBody(b: unknown): boolean {
   if (!fields(b, { kind: isStr })) return false;
   if (b.kind !== 'script') return true;
+  // Absent unless the rules removed items from the run's data (M18).
+  if (b.rule_dropped_items !== undefined && !isNum(b.rule_dropped_items)) return false;
   return fields(b, {
     item: (i) => i === 'result' || i === 'error_details',
     view: isPreviewBody,

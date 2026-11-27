@@ -505,6 +505,7 @@ fn bodies() -> Vec<PreviewBody> {
             logs: vec!["step 1".into(), "step 2".into()],
             logs_note: Some("output was cut at its size bound".into()),
             stderr: "warning: slow".into(),
+            rule_dropped_items: 0,
         },
     ]
 }

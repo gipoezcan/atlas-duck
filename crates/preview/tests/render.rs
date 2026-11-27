@@ -656,6 +656,7 @@ fn script_preview(item: ScriptItemKind) -> Preview {
                 "output was cut at its size bound; the audit record keeps the full text".into()
             }),
             stderr: "warning: deprecated\n".into(),
+            rule_dropped_items: 0,
         },
         vec![Warning::new(
             WarningId::HostCallsLossy,
@@ -1383,6 +1384,7 @@ fn arbitrary_preview(kind: usize, s: &[String]) -> Preview {
             logs: vec![r(8), r(9)],
             logs_note: Some(r(10)),
             stderr: r(11),
+            rule_dropped_items: 0,
         },
     };
     let mut p = preview(
@@ -3701,4 +3703,24 @@ proptest! {
         let raw = render::audit_payload_document(Lang::En, strings.concat().as_bytes(), platform);
         assert_inert(&raw, platform);
     }
+}
+
+/// M18: the release view of a script says how many items the rules removed from its data, in the
+/// reader's language; a run that lost none says nothing.
+#[test]
+fn script_document_notes_the_items_rules_removed() {
+    let mut p = script_preview(ScriptItemKind::Result);
+    assert!(
+        !doc(&p).contains("removed from the script"),
+        "none lost, no note"
+    );
+    if let PreviewBody::Script {
+        rule_dropped_items, ..
+    } = &mut p.body
+    {
+        *rule_dropped_items = 3;
+    }
+    assert!(doc(&p).contains("3 items were removed from the script's data by rules"));
+    let de = render::document(Lang::De, &p, Platform::MacOsLinux);
+    assert!(de.contains("3 Einträge wurden durch Regeln aus den Daten des Skripts entfernt"));
 }

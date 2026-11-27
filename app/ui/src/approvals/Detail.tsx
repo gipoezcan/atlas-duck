@@ -12,7 +12,7 @@ import {
 
 import { own } from '../shared/text/own';
 import { decide, previewFetch, type DenyDetails } from '../shared/ipc/invoke';
-import type { PreviewFetchResponse, QueueItem, UrlMode } from '../shared/ipc/types';
+import type { PreviewFetchResponse, QueueItem, ScriptPreviewBody, UrlMode } from '../shared/ipc/types';
 import { cardOf, DecisionBar, STATUS_ONLY, type DecisionArgs } from './DecisionBar';
 import { DenyDialog } from './DenyDialog';
 import { buildEdits, EditForm, type Draft, type Drafts } from './EditForm';
@@ -228,6 +228,11 @@ export function Detail({ item, openToken = 0, gone = false, renderStructured, re
   const releaseBlocked =
     blockedRaw === en.approvals.release_blocked_internal ? t.approvals.release_blocked_internal : blockedRaw;
   const card = gone || shown === null ? null : cardOf(shown.preview, t);
+  /** Items the rules removed from the data a script was given (M18); the core fixes them, no one can undo them here. */
+  const ruleDrops =
+    shown !== null && shown.preview.body.kind === 'script'
+      ? ((shown.preview.body as ScriptPreviewBody).rule_dropped_items ?? 0)
+      : 0;
   const canDeny = !gone && (shown !== null || releaseBlocked !== null);
   const form = shown?.preview.edit_form ?? null;
   const built = form === null ? null : buildEdits(form, drafts, t);
@@ -561,6 +566,7 @@ export function Detail({ item, openToken = 0, gone = false, renderStructured, re
           {t.approvals.detail.open}
         </button>
       ) : null}
+      {ruleDrops > 0 && !gone ? <p className="rule-drops">{t.approvals.detail.script_rule_drops(ruleDrops)}</p> : null}
       {decided === null ? null : <p role="status">{`${t.approvals.detail.decided}: ${decided}`}</p>}
       {edited ? <p role="status">{t.approvals.edit.applied}</p> : null}
       {unsentEdits ? <p role="status">{t.approvals.edit.unsent}</p> : null}

@@ -63,6 +63,7 @@ use super::envelope::{self, OpenStatus};
 use super::handler::{CoreHandler, excerpt, internal_error};
 use super::queue::{AgentKey, Reservation};
 use super::read::{self, Classified};
+use super::script_strip;
 use super::write::{call_path, get_record, identity_call};
 use super::{
     Engine, InstanceHttp, NewEntry, OnAuditFailure, RequestEntry, RequestHead,
@@ -84,6 +85,7 @@ use crate::payloads::{
     ScriptCallMeta, ScriptErrorDetails, ScriptFailed,
 };
 use crate::redact::RedactionMeta;
+use crate::rules::RuleSet;
 use crate::running::KillAnswer;
 use crate::validate::{ValidateCtx, Validated, ValidationError, validate, validate_script_submit};
 
@@ -456,6 +458,9 @@ pub struct ScriptState {
     pub instances: BTreeSet<String>,
     /// Host calls whose results were truncated or lossy (§9.5 preview warning), host-counted.
     pub lossy_calls: u64,
+    /// M18: the items the rules removed from the run's host-call results (the release view's
+    /// notice). Counted as each call's record is committed.
+    pub rule_dropped_items: u64,
     /// PD-145: the run's host calls that were sent, for the release preview. Built from each
     /// request as the script sent it, never from a response; at most `max_calls` rows (a call
     /// over the limit is refused before it is sent). In memory only: after a restart the item
@@ -482,6 +487,7 @@ impl ScriptState {
             slot: None,
             instances: BTreeSet::new(),
             lossy_calls: 0,
+            rule_dropped_items: 0,
             calls: Vec::new(),
             rendered_call: false,
             redaction_meta: None,
@@ -854,6 +860,7 @@ impl RunShared {
                     user_key: info.user_key.as_deref(),
                     rejection: Some("cancelled_in_flight"),
                     page: info.page,
+                    rule_drops: None,
                 },
                 &ReadFetched::CancelledInFlight {
                     reason,
@@ -1445,6 +1452,7 @@ impl LiveBackend {
             &outcome_of(&settled.result),
         );
         let lossy = settled.lossy;
+        let dropped = settled.drops.as_ref().map_or(0, |d| d.item_count);
         // The row and the lossy count go in under the gate, with the record: the end of the run
         // cannot commit the item between the two.
         let note = move |entry: &RequestEntry| {
@@ -1452,6 +1460,7 @@ impl LiveBackend {
                 if lossy {
                     s.lossy_calls += 1;
                 }
+                s.rule_dropped_items += dropped;
                 s.calls.push(row);
             }
         };
@@ -1575,8 +1584,10 @@ impl LiveBackend {
                 PageNext::Answer(result) => outcome_of(result),
             };
             let row = provenance_row(call.id, vc.spec, &vc.alias, &call.params, &outcome);
+            let dropped = settled.drops.as_ref().map_or(0, |d| d.item_count);
             let note = move |entry: &RequestEntry| {
                 if let Some(s) = entry.state().script.as_mut() {
+                    s.rule_dropped_items += dropped;
                     set_row(&mut s.calls, row);
                 }
             };
@@ -1641,6 +1652,7 @@ impl LiveBackend {
                     record: s.record,
                     size: s.size,
                     next: PageNext::Answer(s.result),
+                    drops: None,
                 });
             }
         };
@@ -1653,9 +1665,41 @@ impl LiveBackend {
         let bodies = rec.responses.iter().map(|r| r.body.as_slice());
         let max_result = u64::from(self.limits.max_call_result_mb).saturating_mul(MIB);
         let max_markdown = usize::try_from(max_result).unwrap_or(usize::MAX);
-        let added = read::result_value(vc.spec, shape, bodies, users.as_ref(), max_markdown)
-            .map(|n| all.add(n.body, next_start.is_none()));
+        // M18: the page is stripped before it joins the result, so the totals the script gets
+        // are those of what it got. A denial answers the whole call (no partial data).
+        let rules = self.engine.rules();
+        let mut drops = None;
+        let mut denied = None;
+        let added = read::result_value(vc.spec, shape, bodies, users.as_ref(), max_markdown).map(
+            |mut n| match script_strip::strip(
+                vc.spec,
+                &vc.validated.params,
+                &vc.alias,
+                &mut n.body,
+                &rules,
+            ) {
+                Ok(d) => {
+                    let ok = all.add(n.body, next_start.is_none(), &d);
+                    if ok && !d.is_empty() {
+                        drops = Some(d);
+                    }
+                    ok
+                }
+                Err(layer) => {
+                    denied = Some(layer);
+                    false
+                }
+            },
+        );
         let (next, rejection) = match added {
+            Ok(false) if denied.is_some() => (
+                PageNext::Answer(rejected(
+                    ErrorCode::DeniedByRule,
+                    envelope::MSG_DENIED_BY_RULE,
+                    denied.map(script_strip::layer_details).unwrap_or_default(),
+                )),
+                Some("denied_by_rule"),
+            ),
             Ok(true) => match next_start {
                 Some(at) => (PageNext::Continue(at), None),
                 None => (PageNext::Answer(HostCallResult::Ok(all.take())), None),
@@ -1675,10 +1719,16 @@ impl LiveBackend {
                 Some("upstream_unavailable"),
             ),
         };
+        let recorded = drops.as_ref().map(script_strip::RuleDrops::record);
         Some(PageSettled {
-            record: payloads::script_call_from(event, &call_meta(call, info, rejection), size),
+            record: payloads::script_call_from(
+                event,
+                &call_meta(call, info, rejection, recorded.as_ref()),
+                size,
+            ),
             size,
             next,
+            drops,
         })
     }
 
@@ -1963,6 +2013,7 @@ impl LiveBackend {
                             user_key: vc.user_key.as_deref(),
                             rejection: Some("identity_check_retried"),
                             page: page.map(|(n, _)| n),
+                            rule_drops: None,
                         },
                         &ReadFetched::Unavailable {
                             responses: &responses,
@@ -2017,14 +2068,29 @@ impl LiveBackend {
                 let shape = read::ReadShape::of(vc.spec, &vc.validated.params);
                 let users = read::user_resolutions(shape, &rec);
                 let event = rec.record(&ctx, users.as_ref());
-                let (result, rejection, lossy) = match rec.item {
+                let (result, rejection, lossy, drops) = match rec.item {
                     ReleaseItem::Result => {
                         let (spec, params, all) = (vc.spec, vc.validated.params.clone(), call.all);
                         let users = event.payload.get("user_resolutions").cloned();
+                        // Evaluated at this call, never captured at submit.
+                        let rules = self.engine.rules();
+                        let alias = vc.alias.clone();
                         // Parsing the answer and converting a page body to Markdown is CPU work
                         // (T10 review m-2), as for a direct read.
                         tokio::task::spawn_blocking(move || {
-                            settle_result(spec, &params, &rec, all, max_result, users.as_ref())
+                            let rules = Stripping {
+                                rules: &rules,
+                                alias: &alias,
+                            };
+                            settle_result(
+                                spec,
+                                &params,
+                                &rec,
+                                all,
+                                max_result,
+                                users.as_ref(),
+                                &rules,
+                            )
                         })
                         .await
                         .unwrap_or_else(|_| unreadable())
@@ -2040,6 +2106,7 @@ impl LiveBackend {
                             rejected(ErrorCode::UpstreamHttp, envelope::MSG_UPSTREAM_HTTP, m),
                             Some("upstream_http"),
                             false,
+                            None,
                         )
                     }
                     _ => {
@@ -2074,18 +2141,20 @@ impl LiveBackend {
                                 "upstream_network",
                             ),
                         };
-                        (result, Some(name), false)
+                        (result, Some(name), false, None)
                     }
                 };
+                let recorded = drops.as_ref().map(script_strip::RuleDrops::record);
                 Some(Settled {
                     result,
                     record: payloads::script_call_from(
                         event,
-                        &call_meta(call, info, rejection),
+                        &call_meta(call, info, rejection, recorded.as_ref()),
                         size,
                     ),
                     size,
                     lossy,
+                    drops,
                 })
             }
             Classified::Direct(d) => {
@@ -2095,7 +2164,7 @@ impl LiveBackend {
                     .map_or_else(|| class_name(d.code), |(_, v)| v.to_owned());
                 let record = payloads::script_call(
                     &ctx,
-                    &call_meta(call, info, Some(&reason)),
+                    &call_meta(call, info, Some(&reason), None),
                     &ReadFetched::Unavailable {
                         responses: &d.responses,
                         reason: &reason,
@@ -2112,6 +2181,7 @@ impl LiveBackend {
                     record,
                     size,
                     lossy: false,
+                    drops: None,
                 })
             }
             // The control was cancelled by the end of the run, which records the call itself.
@@ -2124,6 +2194,7 @@ fn call_meta<'a>(
     call: &HostCall,
     info: &'a CallInfo,
     rejection: Option<&'a str>,
+    rule_drops: Option<&'a Value>,
 ) -> ScriptCallMeta<'a> {
     ScriptCallMeta {
         call_id: call.id,
@@ -2133,6 +2204,7 @@ fn call_meta<'a>(
         user_key: info.user_key.as_deref(),
         rejection,
         page: info.page,
+        rule_drops,
     }
 }
 
@@ -2143,7 +2215,24 @@ struct Settled {
     size: u64,
     /// The result is truncated or lossy (§9.5 preview warning).
     lossy: bool,
+    /// M18: what the rules removed from the result (`None` when nothing).
+    drops: Option<script_strip::RuleDrops>,
 }
+
+/// The rules a host call's result is stripped by, and the instance alias they are read for.
+struct Stripping<'a> {
+    rules: &'a RuleSet,
+    alias: &'a str,
+}
+
+/// What [`settle_result`] decides: the script's answer, the rejection class it carries, whether
+/// the result is lossy and what the rules removed.
+type SettledResult = (
+    HostCallResult,
+    Option<&'static str>,
+    bool,
+    Option<script_strip::RuleDrops>,
+);
 
 /// A 2xx answer: its body as the script's result, unless it is over `max_call_result_mb`.
 /// `user_resolutions` is the map the call's `SCRIPT_CALL` commits (§7.6).
@@ -2154,7 +2243,8 @@ fn settle_result(
     all: bool,
     max_result: u64,
     user_resolutions: Option<&Value>,
-) -> (HostCallResult, Option<&'static str>, bool) {
+    stripping: &Stripping<'_>,
+) -> SettledResult {
     let too_large = || {
         (
             rejected_msg(
@@ -2163,6 +2253,7 @@ fn settle_result(
             ),
             Some("result_too_large"),
             false,
+            None,
         )
     };
     let shape = read::ReadShape::of(spec, params);
@@ -2172,8 +2263,35 @@ fn settle_result(
     match read::result_value(spec, shape, bodies, user_resolutions, max_markdown) {
         Err(read::Unnormalized::TooLarge) => too_large(),
         Ok(read::Normalized {
-            body, conversion, ..
+            mut body,
+            conversion,
+            ..
         }) => {
+            // M18: no denied item or reference reaches the script; a single item that is denied
+            // after the fetch is the error the pre-check gives.
+            let drops = match script_strip::strip(
+                spec,
+                params,
+                stripping.alias,
+                &mut body,
+                stripping.rules,
+            ) {
+                Ok(d) => d,
+                Err(layer) => {
+                    return (
+                        rejected(
+                            ErrorCode::DeniedByRule,
+                            envelope::MSG_DENIED_BY_RULE,
+                            script_strip::layer_details(layer),
+                        ),
+                        Some("denied_by_rule"),
+                        false,
+                        None,
+                    );
+                }
+            };
+            drops.note_in_meta(&mut body);
+            let drops = (!drops.is_empty()).then_some(drops);
             let len = serde_json::to_vec(&body).map_or(u64::MAX, |b| b.len() as u64);
             if len > max_result {
                 too_large()
@@ -2184,7 +2302,7 @@ fn settle_result(
                 let lossy = (!all && rec.page.is_some_and(|p| p.next_start.is_some()))
                     || rec.comments_truncated.is_some()
                     || conversion.is_some_and(|c| c.lossy);
-                (HostCallResult::Ok(body), None, lossy)
+                (HostCallResult::Ok(body), None, lossy, drops)
             }
         }
         Err(read::Unnormalized::Rebuild(_)) => unreadable(),
@@ -2206,7 +2324,7 @@ fn ends_with_content(c: &Classified) -> bool {
 }
 
 /// A 2xx answer the host could not read.
-fn unreadable() -> (HostCallResult, Option<&'static str>, bool) {
+fn unreadable() -> SettledResult {
     (
         rejected_msg(
             ErrorCode::UpstreamUnavailable,
@@ -2214,6 +2332,7 @@ fn unreadable() -> (HostCallResult, Option<&'static str>, bool) {
         ),
         Some("upstream_unavailable"),
         false,
+        None,
     )
 }
 
@@ -2308,6 +2427,8 @@ struct PageSettled {
     record: NewEvent,
     size: u64,
     next: PageNext,
+    /// M18: what the rules removed from this page.
+    drops: Option<script_strip::RuleDrops>,
 }
 
 enum PageNext {
@@ -2333,7 +2454,12 @@ struct AllResult {
     skeleton_bytes: u64,
     items: Vec<Value>,
     items_bytes: u64,
+    /// M18: what the rules removed from the pages added so far.
+    drops: script_strip::RuleDrops,
 }
+
+/// The counters of a result that count its items: a rule drop on an earlier page lowers them.
+const ITEM_TOTAL_KEYS: [&str; 2] = ["total", "totalSize"];
 
 impl AllResult {
     fn new(items_key: &'static str, max_bytes: u64) -> AllResult {
@@ -2344,13 +2470,16 @@ impl AllResult {
             skeleton_bytes: 0,
             items: Vec::new(),
             items_bytes: 0,
+            drops: script_strip::RuleDrops::default(),
         }
     }
 
-    /// Adds one page's normalized object; `last` = the page ended the results, so its
-    /// [`TOTAL_KEYS`] become the result's. `false` = the result would exceed `max_bytes`: nothing of the page
-    /// is added.
-    fn add(&mut self, mut page: Value, last: bool) -> bool {
+    /// Adds one page's normalized object, already stripped of the `page_drops` the rules took
+    /// out of it; `last` = the page ended the results, so its [`TOTAL_KEYS`] become the
+    /// result's, less what the rules removed from the earlier pages (the page's own drops are
+    /// already out of its totals). `false` = the result would exceed `max_bytes`: nothing of the
+    /// page is added.
+    fn add(&mut self, mut page: Value, last: bool, page_drops: &script_strip::RuleDrops) -> bool {
         let items = match page.get_mut(self.items_key).map(Value::take) {
             Some(Value::Array(a)) => a,
             _ => Vec::new(),
@@ -2368,6 +2497,12 @@ impl AllResult {
             for key in TOTAL_KEYS {
                 if let Some(v) = from.get(key) {
                     to.insert(key.to_owned(), v.clone());
+                }
+            }
+            for key in ITEM_TOTAL_KEYS {
+                if let Some(n) = to.get(key).and_then(Value::as_u64) {
+                    let n = n.saturating_sub(self.drops.item_count);
+                    to.insert(key.to_owned(), n.into());
                 }
             }
         }
@@ -2391,12 +2526,14 @@ impl AllResult {
         self.skeleton_bytes = skeleton_bytes;
         self.items.extend(items);
         self.items_bytes = self.items_bytes.saturating_add(added);
+        self.drops.merge(page_drops.clone());
         true
     }
 
     /// The op's native shape: the skeleton with every page's items.
     fn take(&mut self) -> Value {
         let mut result = self.skeleton.take().unwrap_or(Value::Null);
+        self.drops.note_in_meta(&mut result);
         if let Some(o) = result.as_object_mut() {
             o.insert(
                 self.items_key.to_owned(),
@@ -2731,6 +2868,7 @@ pub(crate) fn preview_model(st: &ScriptState, c: &Candidate) -> PreviewModel {
         logs: out.logs,
         logs_note: out.cut.then(|| OUTPUT_CUT_NOTE.to_owned()),
         stderr: out.stderr,
+        rule_dropped_items: st.rule_dropped_items,
     };
     m
 }
@@ -4300,7 +4438,7 @@ mod tests {
             let mut all = AllResult::new("issues", u64::MAX);
             let last = set.len() - 1;
             for (n, p) in set.iter().enumerate() {
-                assert!(all.add(p.clone(), n == last));
+                assert!(all.add(p.clone(), n == last, &script_strip::RuleDrops::default()));
             }
             let counted = all.skeleton_bytes + all.items_bytes;
             let built = all.take();
@@ -4318,14 +4456,17 @@ mod tests {
     fn all_result_refuses_a_page_past_the_limit() -> TestResult {
         let set = [page(0, 2, 4), page(2, 2, 4)];
         let mut exact = AllResult::new("issues", u64::MAX);
-        exact.add(set[0].clone(), false);
-        exact.add(set[1].clone(), true);
+        exact.add(set[0].clone(), false, &script_strip::RuleDrops::default());
+        exact.add(set[1].clone(), true, &script_strip::RuleDrops::default());
         let size = u64::try_from(serde_json::to_vec(&exact.take())?.len())?;
         let mut fits = AllResult::new("issues", size);
-        assert!(fits.add(set[0].clone(), false) && fits.add(set[1].clone(), true));
+        assert!(
+            fits.add(set[0].clone(), false, &script_strip::RuleDrops::default())
+                && fits.add(set[1].clone(), true, &script_strip::RuleDrops::default())
+        );
         let mut over = AllResult::new("issues", size - 1);
-        assert!(over.add(set[0].clone(), false));
-        assert!(!over.add(set[1].clone(), true));
+        assert!(over.add(set[0].clone(), false, &script_strip::RuleDrops::default()));
+        assert!(!over.add(set[1].clone(), true, &script_strip::RuleDrops::default()));
         assert_eq!(over.take()["issues"].as_array().map(Vec::len), Some(2));
         Ok(())
     }

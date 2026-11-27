@@ -32,6 +32,7 @@ pub mod handler;
 pub mod queue;
 pub mod read;
 pub mod script;
+mod script_strip;
 pub mod write;
 
 use std::collections::{BTreeSet, HashMap, VecDeque};

@@ -167,6 +167,8 @@ export interface ScriptPreviewBody extends PreviewBody {
   /** Set when logs, stderr or the error text was cut at its size bound. */
   logs_note: string | null;
   stderr: string;
+  /** How many items the rules removed from the run's host-call data; absent when none. */
+  rule_dropped_items?: number;
 }
 
 /** The redaction a preview pre-selects (Δ5): the UI maps the tag to its own preset. */

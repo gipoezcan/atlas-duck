@@ -1024,6 +1024,10 @@ pub struct ScriptCallMeta<'a> {
     /// The page of an `atlas.all` call (0-based, PD-144); `None` for `atlas.call`, whose record
     /// has no `page` key.
     pub page: Option<u32>,
+    /// M18: the ids the rules removed from the result the script got
+    /// (`{"items": [..], "refs": [..]}`); the record's `responses` stay the raw upstream bytes.
+    /// `None` when nothing was removed (no key).
+    pub rule_drops: Option<&'a Value>,
 }
 
 /// `SCRIPT_CALL` (§8.3): the op, params, instance and user, with every byte received laid out as
@@ -1053,6 +1057,9 @@ pub fn script_call_from(mut ev: NewEvent, meta: &ScriptCallMeta<'_>, bytes: u64)
         m.insert("bytes".into(), bytes.into());
         if let Some(page) = meta.page {
             m.insert("page".into(), page.into());
+        }
+        if let Some(d) = meta.rule_drops {
+            m.insert("rule_drops".into(), d.clone());
         }
     }
     ev

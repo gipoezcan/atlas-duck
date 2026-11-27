@@ -28,7 +28,8 @@ use atlas_duck_ipc::sandbox::probe::ConfinementReport;
 use atlas_duck_ipc::sandbox::{HostCall, HostCallResult};
 use atlas_duck_registry::Product;
 use common::jira::{
-    comment, comment_page, comments_path, gets_on, mount_comment_page_delayed, mount_comments,
+    comment, comment_page, comments_path, full_issue, gets_on, mount_comment_page_delayed,
+    mount_comments, mount_issue,
 };
 use common::{TestError, TestResult, code, de, detail, exit, request_id};
 use serde_json::{Value, json};
@@ -3323,6 +3324,7 @@ struct ScriptBody {
     logs: Vec<String>,
     logs_note: Option<String>,
     stderr: String,
+    rule_dropped_items: u64,
 }
 
 fn script_body(p: &Preview) -> Result<ScriptBody, TestError> {
@@ -3335,7 +3337,9 @@ fn script_body(p: &Preview) -> Result<ScriptBody, TestError> {
             logs,
             logs_note,
             stderr,
+            rule_dropped_items,
         } => Ok(ScriptBody {
+            rule_dropped_items: *rule_dropped_items,
             item: *item,
             view: (**view).clone(),
             source: source.clone(),
@@ -6271,5 +6275,262 @@ async fn script_call_with_denied_key_rejected_denied_by_rule() -> TestResult {
         other => return Err(format!("not rejected: {other:?}").into()),
     }
     assert!(common::test_hits(requests_of(&h)?).await.is_empty());
+    Ok(())
+}
+
+// ---- M18 Task 11: rules strip a script's data --------------------------------------------------
+
+const ALLOW_ABC: &str = r#"
+[[rules]]
+instance = "jira-main"
+target = "jira_project:ABC"
+applies = "read"
+effect = "allow"
+"#;
+
+const DENY_SEC: &str = r#"
+[[rules]]
+instance = "jira-main"
+target = "jira_project:SEC"
+applies = "read"
+effect = "deny"
+"#;
+
+const ADMIN_DENY_SEC: &str = r#"
+[[admin_rules]]
+instance = "jira-main"
+target = "jira_project:SEC"
+applies = "read"
+effect = "deny"
+"#;
+
+/// A harness whose config carries `rules`.
+async fn rules_harness(
+    rules: &str,
+    plans: Vec<ScriptPlan>,
+) -> Result<(Harness, Arc<FakeScriptRunner>), TestError> {
+    let runner = FakeScriptRunner::new(plans);
+    let h = Harness::builder()
+        .jira("jira-main")
+        .scripts(runner.clone())
+        .extra_config(rules)
+        .start()
+        .await?;
+    Ok((h, runner))
+}
+
+/// One page of `POST /rest/api/2/search` with these issues (a key is the issue's own).
+async fn mount_search(h: &Harness, issues: &[Value]) -> TestResult {
+    let page = json!({
+        "startAt": 0, "maxResults": 50, "total": issues.len(), "issues": issues
+    });
+    requests_of(h)?
+        .json("/rest/api/2/search", 200, &page.to_string())
+        .await;
+    Ok(())
+}
+
+fn hit(key: &str) -> Value {
+    json!({"id": "1", "key": key, "fields": {"summary": format!("issue {key}")}})
+}
+
+fn search_call(id: u64) -> HostCall {
+    host_call(id, "jira.search", json!({ "jql": "project is not empty" }))
+}
+
+fn ok_body(r: &HostCallResult) -> Result<Value, TestError> {
+    match r {
+        HostCallResult::Ok(v) => Ok(v.clone()),
+        other => Err(format!("not ok: {other:?}").into()),
+    }
+}
+
+fn issue_keys(v: &Value) -> Vec<String> {
+    v["issues"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|i| i["key"].as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn script_search_gets_denied_issues_removed() -> TestResult {
+    let (h, runner) = rules_harness(
+        &format!("{ALLOW_ABC}{DENY_SEC}"),
+        vec![ScriptPlan::new(vec![search_call(1)], result_end(json!(1)))],
+    )
+    .await?;
+    mount_search(&h, &[hit("ABC-1"), hit("SEC-2"), hit("XYZ-3")]).await?;
+    let id = submit(&h, json!({ "source": SRC })).await?;
+    h.queued(&id, 20_000).await.ok_or("never queued")?;
+    let results = runner.results();
+    let [first] = results.as_slice() else {
+        return Err(format!("{} answers", results.len()).into());
+    };
+    let body = ok_body(first)?;
+    assert_eq!(issue_keys(&body), ["ABC-1", "XYZ-3"]);
+    assert_eq!(body["total"], 2, "the total is corrected: {body}");
+    assert!(!body.to_string().contains("SEC-2"), "{body}");
+    // The release view says how many items the rules took out of the script's data.
+    let preview = h.approver().open(&id).map_err(de)?.preview;
+    assert_eq!(script_body(&preview)?.rule_dropped_items, 1);
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn script_issue_get_denied_after_fetch_rejected() -> TestResult {
+    let calls = vec![
+        // The key names no rule; the issue Jira returns (it moved) is in a denied project.
+        host_call(1, "jira.issue.get", json!({ "key": "OLD-7" })),
+        // The pre-check: a denied target is refused without a fetch.
+        host_call(2, "jira.issue.get", json!({ "key": "SEC-1" })),
+    ];
+    let (h, runner) = rules_harness(
+        &format!("{ALLOW_ABC}{DENY_SEC}"),
+        vec![ScriptPlan::new(calls, result_end(json!(1)))],
+    )
+    .await?;
+    mount_issue(requests_of(&h)?, "OLD-7", &full_issue("SEC-7")).await;
+    let id = submit(&h, json!({ "source": SRC })).await?;
+    h.queued(&id, 20_000).await.ok_or("never queued")?;
+    let results = runner.results();
+    let [
+        HostCallResult::Rejected {
+            class: c1,
+            details: d1,
+        },
+        HostCallResult::Rejected {
+            class: c2,
+            details: d2,
+        },
+    ] = results.as_slice()
+    else {
+        return Err(format!("unexpected answers: {results:?}").into());
+    };
+    assert_eq!(c1, "denied_by_rule");
+    assert_eq!(c2, "denied_by_rule");
+    // The two cases look alike to the script, and neither shows the denied content.
+    assert_eq!(d1, d2, "{d1} vs {d2}");
+    assert_eq!(d1["layer"], "user");
+    assert!(!d1.to_string().contains("SEC-7"), "{d1}");
+    // The pre-checked call was never fetched.
+    let hits = common::test_hits(requests_of(&h)?).await;
+    assert_eq!(hits.len(), 1, "only the first call was fetched");
+    let calls = h
+        .events(&id)
+        .await?
+        .into_iter()
+        .filter(|(t, _)| *t == EventType::SCRIPT_CALL)
+        .map(|(_, p)| p)
+        .collect::<Vec<_>>();
+    assert_eq!(calls[0]["rejection"], "denied_by_rule");
+    assert!(calls[0].get("rule_drops").is_none(), "{}", calls[0]);
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn script_unclassified_dropped_only_with_a_deny_rule() -> TestResult {
+    let weird = json!({"id": "9", "key": "weird", "fields": {"summary": "w"}});
+    let issues = [hit("ABC-1"), weird];
+    // No deny rule: nothing is dropped, however the item reads.
+    let (h, runner) = rules_harness(
+        ALLOW_ABC,
+        vec![ScriptPlan::new(vec![search_call(1)], result_end(json!(1)))],
+    )
+    .await?;
+    mount_search(&h, &issues).await?;
+    let id = submit(&h, json!({ "source": SRC })).await?;
+    h.queued(&id, 20_000).await.ok_or("never queued")?;
+    let body = ok_body(runner.results().first().ok_or("no answer")?)?;
+    assert_eq!(issue_keys(&body), ["ABC-1", "weird"]);
+    assert_eq!(body["total"], 2);
+
+    // A deny rule anywhere on the instance: what cannot be classified is dropped.
+    let (h, runner) = rules_harness(
+        &format!("{ALLOW_ABC}{DENY_SEC}"),
+        vec![ScriptPlan::new(vec![search_call(1)], result_end(json!(1)))],
+    )
+    .await?;
+    mount_search(&h, &issues).await?;
+    let id = submit(&h, json!({ "source": SRC })).await?;
+    h.queued(&id, 20_000).await.ok_or("never queued")?;
+    let body = ok_body(runner.results().first().ok_or("no answer")?)?;
+    assert_eq!(issue_keys(&body), ["ABC-1"]);
+    assert_eq!(body["total"], 1);
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn script_item_that_cannot_be_dropped_denies_the_call_with_the_admin_layer() -> TestResult {
+    // An item that names no key can be neither classified nor dropped: the call is denied. No
+    // rule decided it, so the layer is `admin` when the instance has an admin deny rule.
+    let (h, runner) = rules_harness(
+        &format!("{DENY_SEC}{ADMIN_DENY_SEC}"),
+        vec![ScriptPlan::new(vec![search_call(1)], result_end(json!(1)))],
+    )
+    .await?;
+    let keyless = json!({"id": "5", "fields": {"summary": "x"}});
+    mount_search(&h, &[hit("ABC-1"), keyless]).await?;
+    let id = submit(&h, json!({ "source": SRC })).await?;
+    h.queued(&id, 20_000).await.ok_or("never queued")?;
+    match runner.results().as_slice() {
+        [HostCallResult::Rejected { class, details }] => {
+            assert_eq!(class, "denied_by_rule");
+            assert_eq!(details["layer"], "admin");
+        }
+        other => return Err(format!("unexpected answers: {other:?}").into()),
+    }
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn script_call_record_lists_dropped_ids() -> TestResult {
+    let (h, _runner) = rules_harness(
+        &format!("{ALLOW_ABC}{DENY_SEC}"),
+        vec![ScriptPlan::new(vec![search_call(1)], result_end(json!(1)))],
+    )
+    .await?;
+    mount_search(&h, &[hit("ABC-1"), hit("SEC-2")]).await?;
+    let id = submit(&h, json!({ "source": SRC })).await?;
+    h.queued(&id, 20_000).await.ok_or("never queued")?;
+    let call = record(&h, &id, EventType::SCRIPT_CALL).await?;
+    assert_eq!(call["rule_drops"], json!({"items": ["SEC-2"], "refs": []}));
+    // The record keeps the raw upstream response, the dropped issue included.
+    assert!(call.to_string().contains("SEC-2"), "{call}");
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn script_result_still_waits_for_release_under_allow() -> TestResult {
+    let (h, runner) = rules_harness(
+        ALLOW_ABC,
+        vec![ScriptPlan::new(
+            vec![search_call(1)],
+            result_end(json!({"n": 1})),
+        )],
+    )
+    .await?;
+    mount_search(&h, &[hit("ABC-1"), hit("ABC-2")]).await?;
+    let id = submit(&h, json!({ "source": SRC })).await?;
+    h.queued(&id, 20_000).await.ok_or("never queued")?;
+    let body = ok_body(runner.results().first().ok_or("no answer")?)?;
+    assert_eq!(issue_keys(&body), ["ABC-1", "ABC-2"]);
+    let st = h.status(&id).await;
+    assert_eq!(st.status, Status::Pending, "waits for a person");
+    assert_eq!(st.data, None);
+    let preview = h.approver().open(&id).map_err(de)?.preview;
+    assert_eq!(script_body(&preview)?.rule_dropped_items, 0);
+    assert!(
+        record(&h, &id, EventType::SCRIPT_CALL)
+            .await?
+            .get("rule_drops")
+            .is_none()
+    );
+    h.approver().release(&id).map_err(de)?;
+    let env = h.await_(&id, 5000).await;
+    assert_eq!(env.status, Status::Released, "{}", env.to_json_line());
     Ok(())
 }

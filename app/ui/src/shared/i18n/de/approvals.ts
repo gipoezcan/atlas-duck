@@ -141,6 +141,8 @@ export const approvals: Dict['approvals'] = {
     release_status_only: 'Nur Status übergeben',
     deny: 'Ablehnen',
     action_failed: 'Die Entscheidung konnte nicht angewendet werden',
+    script_rule_drops: (n) =>
+      n === 1 ? '1 Eintrag wurde durch Regeln aus den Daten des Skripts entfernt' : `${n} Einträge wurden durch Regeln aus den Daten des Skripts entfernt`,
     decided: 'Entscheidung erfasst',
     decided_approved: 'freigegeben',
     consequence_release: 'Der Agent erhält `failed` (Exit 6), HTTP <status> + den Text darunter',

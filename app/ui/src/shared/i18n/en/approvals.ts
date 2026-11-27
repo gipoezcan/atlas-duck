@@ -154,6 +154,9 @@ export const approvals = {
     release_status_only: 'Release status only',
     deny: 'Deny',
     action_failed: 'The decision could not be applied',
+    /** A script's release view: items the rules removed from the data the script was given. */
+    script_rule_drops: (n: number) =>
+      n === 1 ? "1 item was removed from the script's data by rules" : `${n} items were removed from the script's data by rules`,
     decided: 'Decision recorded',
     /** A write's approval, answered `pending` until the write starts (its stale check runs first). */
     decided_approved: 'approved',
