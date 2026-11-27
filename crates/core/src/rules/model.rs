@@ -252,8 +252,10 @@ impl RuleSet {
         }
         let mut writer = HashWriter(Sha256::new());
         // Cannot fail: the sink is an infallible hasher and the types serialize to plain JSON
-        // (string-keyed structs, string wire forms).
-        serde_json::to_writer(&mut writer, self).expect("rule set serializes");
+        // (string-keyed structs, string wire forms); a failure must not hash empty bytes.
+        if let Err(e) = serde_json::to_writer(&mut writer, self) {
+            unreachable!("rule set serializes: {e}");
+        }
         writer.0.finalize().into()
     }
 
