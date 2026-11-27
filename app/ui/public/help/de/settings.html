@@ -34,6 +34,7 @@
 <li><a href="#language">Sprache</a></li>
 <li><a href="#notifications">Benachrichtigungen und Aufmerksamkeit</a></li>
 <li><a href="#cli-install">Befehlszeile installieren</a></li>
+<li><a href="#rules">Regeln</a></li>
 <li><a href="#backup">Backup und Wiederherstellung</a></li>
 </ul>
 </li>
@@ -75,6 +76,8 @@
 <tr><td>Linux <code>.deb</code> und <code>.rpm</code></td><td>Nichts zu tun: Der Befehl liegt bereits im PATH, und die Einstellungen sagen das.</td></tr>
 </tbody></table></div>
 <p>Öffnen Sie nach einer Installation ein neues Terminal und starten Sie Ihre MCP-Clients neu, damit sie den Befehl finden. Liegt <code>~/.local/bin</code> nicht im PATH Ihrer Terminals, weisen die Einstellungen darauf hin, dass Sie es hinzufügen müssen. Wenn Sie die AppImage-Datei verschieben oder umbenennen, wählen Sie &quot;CLI im PATH installieren&quot; erneut: Bis dahin meldet der Wrapper, dass die AppImage nicht gefunden wurde.</p>
+<h2 id="rules">Regeln</h2>
+<p>Der Abschnitt &quot;Regeln&quot; in den Einstellungen listet Ihre Regeln zum Erlauben und Ablehnen für Jira-Projekte und Confluence-Bereiche auf. Eine Regel nennt eine Instanz, den Schlüssel eines Projekts oder Bereichs, wofür sie gilt (Lesen, Schreiben oder Lesen und Schreiben) und eine Wirkung (Erlauben oder Ablehnen). Mit &quot;Regel hinzufügen&quot; legen Sie eine Regel an, mit &quot;Entfernen&quot; nehmen Sie eine weg. Regeln, die ein Administrator festgelegt hat, stehen über Ihren und lassen sich hier nicht ändern. Was keine Regel abdeckt, fragt weiterhin Sie, und eine Regel zum Ablehnen gewinnt gegen eine zum Erlauben.</p>
 <h2 id="backup">Backup und Wiederherstellung</h2>
 <p>Der Abschnitt &quot;Wiederherstellung und Backup&quot; in den Einstellungen schützt Ihr Audit-Protokoll.</p>
 <ul>

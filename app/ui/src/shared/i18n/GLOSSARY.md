@@ -32,6 +32,9 @@ never translated. A German leaf equal to its English one needs an allowlist entr
 | approve | freigeben | the positive action on a write |
 | release | übergeben | the positive action on a read: the result goes to the agent |
 | deny | ablehnen | the user's no; "Ablehnung", "abgelehnt" |
+| allow (a rule effect) | erlauben | the effect of a rule that lets a read or write through without asking; "Erlauben" |
+| rule | Regel | an allow or deny rule for a Jira project or Confluence space; the page is "Regeln" |
+| always ask | immer fragen | the admin effect that never lets a rule decide |
 | refused / rejected by the system (an edit, a batch, a token) | zurückgewiesen | not "abgelehnt": that is the user's deny |
 | cancelled | storniert | a request or decision cancelled |
 | abandoned | abgebrochen | status `abandoned` |

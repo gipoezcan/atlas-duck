@@ -34,6 +34,8 @@ vi.mock('../ipc/invoke', () => ({
   openWindow: vi.fn(),
   quit: vi.fn(),
   settingsGet: vi.fn(),
+  rulesGet: vi.fn(() => Promise.resolve({ admin: [], user: [] })),
+  rulesSet: vi.fn(),
   settingsApply: vi.fn(),
   uiLangGet: vi.fn(),
   orphanInstalls: vi.fn(),

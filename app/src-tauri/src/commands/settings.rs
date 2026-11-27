@@ -895,6 +895,7 @@ pub fn failure_class(e: &CommandError) -> Option<(String, Option<String>)> {
         | CommandError::NotReady => return None,
         CommandError::Admin(a) => Some(a.to_string()),
         CommandError::Settings(s) => Some(s.to_string()),
+        CommandError::Rules(r) => Some(r.to_string()),
         CommandError::CliInstall(c) => Some(c.to_string()),
         CommandError::Removal(r) => Some(r.to_string()),
         CommandError::Restore(r) => Some(r.kind().to_owned()),

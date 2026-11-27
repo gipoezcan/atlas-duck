@@ -1,6 +1,7 @@
 //! The one error type every command answers with (PD-66, §2.4, §10.3).
 
 use atlas_duck_core::payloads::InvalidReason;
+use atlas_duck_core::rules::RulesAdminError;
 use atlas_duck_core::{AdminError, DecisionError, RELEASE_BLOCKED_INTERNAL, SettingsError};
 use serde::ser::SerializeMap;
 use serde::{Serialize, Serializer};
@@ -33,6 +34,10 @@ pub enum CommandError {
     /// `SettingsAdmin` refused or failed (M6 T25): nested like `Admin`, `{"kind": "settings",
     /// "error": {"kind": "invalid", "key": ..}}`. Fixed kinds, keys and the config banner; no text.
     Settings(SettingsError),
+    /// M18: the rules section's `rules_set` was refused or did not complete (`RulesAdminError`;
+    /// `not_recorded` means the change applied but its `RULES_LOADED` record is missing). Nested
+    /// like `Settings`. Kinds and indices only, no text.
+    Rules(RulesAdminError),
     /// M6 T25: the credential window is open for something else (`WindowError::Busy`); close it
     /// first. M10: also another job holding the serving state's slot (an export, a backup, a
     /// restore, a recovery-tier flow). Nothing was changed. A removal call's own claim is
@@ -336,6 +341,7 @@ impl CommandError {
             Self::Decision(_) => "decision",
             Self::Admin(_) => "admin",
             Self::Settings(_) => "settings",
+            Self::Rules(_) => "rules",
             Self::Busy => "busy",
             Self::CliInstall(_) => "cli_install",
             Self::Removal(_) => "removal",
@@ -371,6 +377,7 @@ impl Serialize for CommandError {
             Self::Decision(e) => m.serialize_entry("error", e)?,
             Self::Admin(e) => m.serialize_entry("error", e)?,
             Self::Settings(e) => m.serialize_entry("error", e)?,
+            Self::Rules(e) => m.serialize_entry("error", e)?,
             Self::CliInstall(e) => m.serialize_entry("error", e)?,
             Self::Removal(e) => m.serialize_entry("error", e)?,
             Self::Export(e) => m.serialize_entry("error", e)?,

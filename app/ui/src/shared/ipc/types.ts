@@ -135,6 +135,29 @@ export interface RecentRule {
   effect?: string;
 }
 
+/** A user or admin rule on the wire (core `Rule`): `target` is `jira_project:KEY` or `confluence_space:KEY`. */
+export interface Rule {
+  instance: string;
+  target: string;
+  applies: 'read' | 'write' | 'read_write';
+  effect: 'allow' | 'deny' | 'always_ask';
+}
+
+/** One rule as the rules page lists it (core `RuleRow`). */
+export interface RuleRow {
+  /** Stable id of the rule (the one history rows and records name it by). */
+  id: string;
+  rule: Rule;
+  /** False when no configured instance has the rule's alias. */
+  instance_known: boolean;
+}
+
+/** `rules_get` / `rules_set` answer: the admin rules (read-only) and the user's. */
+export interface RulesView {
+  admin: RuleRow[];
+  user: RuleRow[];
+}
+
 /** Why a release must not happen: a tagged object with the `name[3]` location. */
 export interface BlockReason {
   reason: string;
@@ -901,6 +924,12 @@ export type CommandError =
   | { kind: 'admin'; error: CoreError }
   /** `SettingsAdmin` refused: `error.kind` is `invalid` (+`key`), `cancelled`, `config_read_only` (+`banner`), ... */
   | { kind: 'settings'; error: CoreError }
+  /**
+   * `rules_set` was refused or did not complete: `error.kind` is `invalid` (+`reason`, `index`),
+   * `bad_instance`, `too_many`, `read_only`, `no_config_file`, `shutting_down`, `audit`, `write_failed`
+   * or `not_recorded` (the change applied, its `RULES_LOADED` record is missing).
+   */
+  | { kind: 'rules'; error: CoreError }
   /**
    * "Install CLI to PATH" or its removal failed (T27): `error.kind` is `no_stable_path`,
    * `unsafe_path`, `occupied`, `unsupported`, `registry`, `path_too_long`, `io`, `cli_toml` or

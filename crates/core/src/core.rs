@@ -329,13 +329,13 @@ pub struct Core {
     /// The one shutdown: later calls wait for it and get its report (review I-3).
     shutdown_done: tokio::sync::OnceCell<ShutdownReport>,
     notice: Vec<ReconciledWrite>,
-    engine: Arc<Engine>,
+    pub(crate) engine: Arc<Engine>,
     handler: Arc<CoreHandler>,
     decisions: Arc<CoreDecisions>,
     instances: Arc<CoreInstances>,
-    settings: Arc<CoreSettings>,
+    pub(crate) settings: Arc<CoreSettings>,
     /// Where `config.toml` is read again from (`None`: rules never reload).
-    rules_path: Option<PathBuf>,
+    pub(crate) rules_path: Option<PathBuf>,
     /// The hash of the last `RULES_LOADED` this process appended; held across a reload's append
     /// so two reloads never both record the same change.
     rules_logged: tokio::sync::Mutex<Option<[u8; 32]>>,
@@ -584,6 +584,11 @@ impl Core {
     /// backlog now" and "Verify now" (M6 Δ3).
     pub fn settings(&self) -> Arc<dyn SettingsAdmin> {
         self.settings.clone()
+    }
+
+    /// The desktop's rules page (M18): the user's rules and their one write path.
+    pub fn rules_admin(&self) -> &dyn crate::rules::RulesAdmin {
+        self
     }
 
     /// The live script runs (PD-81, §9.6): what the Running-scripts window lists.

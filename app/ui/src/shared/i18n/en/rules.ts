@@ -1,0 +1,76 @@
+/**
+ * M18: the allow/deny rules editor, shared by the desktop's Settings and the server's rules page
+ * (both modes load this namespace).
+ */
+export const rules = {
+  title: 'Rules',
+  intro:
+    'A rule lets atlas-duck release a read or approve a write for one Jira project or Confluence space without asking, or refuse it without asking. Anything no rule covers still asks you. A deny rule always wins over an allow rule.',
+  loading: 'Loading the rules',
+  load_failed: 'Could not load the rules',
+  retry: 'Try again',
+  admin_heading: 'Set by your administrator',
+  admin_note: 'These rules are read-only here.',
+  user_heading: 'Your rules',
+  none: 'You have no rules yet.',
+  admin_list_label: 'Rules set by your administrator',
+  user_list_label: 'Your rules',
+  col_instance: 'Instance',
+  col_target: 'Project or space',
+  col_applies: 'Applies to',
+  col_effect: 'Effect',
+  col_actions: 'Actions',
+  kind: {
+    jira: 'Jira project',
+    confluence: 'Confluence space',
+  },
+  applies: {
+    read: 'Read',
+    write: 'Write',
+    read_write: 'Read & write',
+  },
+  effect: {
+    allow: 'Allow',
+    deny: 'Deny',
+    always_ask: 'Always ask',
+  },
+  unknown_instance: 'Unknown instance',
+  unknown_instance_hint:
+    'No instance has this alias, so the rule has no effect until one is added. You can still remove it.',
+  remove: 'Remove',
+  /** The accessible name of a row's remove button. */
+  remove_label: (target: string, instance: string) => `Remove the rule for ${target} on ${instance}`,
+  add_heading: 'Add a rule',
+  no_instances: 'Add an instance first: a rule needs one.',
+  field_instance: 'Instance',
+  field_key: {
+    jira: 'Project key',
+    confluence: 'Space key',
+  },
+  field_applies: 'Applies to',
+  field_effect: 'Effect',
+  add: 'Add rule',
+  key_required: 'Enter a key.',
+  key_invalid: {
+    jira: 'A Jira project key starts with a letter and has only letters, digits and underscores.',
+    confluence:
+      'A Confluence space key has only letters, digits and underscores; a personal space starts with ~.',
+  },
+  duplicate: 'This rule exists already.',
+  save_failed: 'The rules could not be saved.',
+  saved: 'The rules were saved.',
+  /** The fixed text of a refused `rules_set`, keyed by Rust's error kind. */
+  errors: {
+    invalid: 'The rules were refused: a key, an effect or a repeated rule is not allowed.',
+    bad_instance: 'A rule has no instance or an instance name that is too long.',
+    too_many: 'There are too many rules.',
+    read_only: 'config.toml is read-only, so the rules cannot be changed.',
+    no_config_file: 'There is no config.toml, so the rules cannot be saved.',
+    shutting_down: 'atlas-duck is shutting down; nothing was changed.',
+    audit: 'The audit log could not record the change, so nothing was changed.',
+    write_failed: 'config.toml could not be written; the rules stay as they were.',
+    not_recorded:
+      'The change was made, but the audit log could not record the new rule set. It is recorded with the next change or the next start.',
+    other: 'The rules could not be saved.',
+  },
+} as const;

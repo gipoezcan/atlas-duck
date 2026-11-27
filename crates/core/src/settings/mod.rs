@@ -1013,7 +1013,7 @@ impl CoreSettings {
         &self.work
     }
 
-    fn enter(&self) -> Result<Job, SettingsError> {
+    pub(crate) fn enter(&self) -> Result<Job, SettingsError> {
         self.work
             .enter(&self.engine)
             .map_err(|_| SettingsError::ShuttingDown)
@@ -1361,6 +1361,7 @@ impl SettingsAdmin for CoreSettings {
         // A Settings key changes only through `apply`, an audit-policy key only through the store.
         let reserved = SETTING_KEYS.contains(&key)
             || key == crate::reconcile::KEY_ANCHOR_DIR
+            || key == crate::config::rules::KEY_RULES
             || key.starts_with("instance.");
         if !well_formed || reserved {
             return Err(SettingsError::Invalid { key: "key" });

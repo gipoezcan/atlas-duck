@@ -21,6 +21,7 @@ mod errors;
 pub mod help;
 mod names;
 pub mod onboarding;
+pub mod rules;
 pub mod running;
 pub mod settings;
 pub mod setup;
@@ -77,6 +78,8 @@ pub fn register<R: Runtime>(builder: Builder<R>) -> Builder<R> {
         credential::submit_secret,
         help::help_open,
         onboarding::onboarding_text,
+        rules::rules_get,
+        rules::rules_set,
         running::running_kill,
         running::running_list,
         settings::anchor_dir_remove,

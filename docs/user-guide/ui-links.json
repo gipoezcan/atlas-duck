@@ -11,6 +11,7 @@
   "desktop_sections": {
     "settings/language": "settings#language",
     "settings/cli": "settings#cli-install",
+    "settings/rules": "settings#rules",
     "audit/verification": "audit#verify",
     "audit/jobs": "audit#export"
   },

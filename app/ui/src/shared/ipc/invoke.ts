@@ -37,6 +37,8 @@ import type {
   RestoreCancelAnswer,
   RestoreDone,
   RetestOutcome,
+  Rule,
+  RulesView,
   RunningScriptView,
   SettingChange,
   SettingsGet,
@@ -80,6 +82,7 @@ import {
   isRestoreCancelAnswer,
   isRestoreDone,
   isRetestOutcome,
+  isRulesView,
   isRunningScriptView,
   isSettingsGet,
   isUiLang,
@@ -215,6 +218,16 @@ export function previewFetch(
       : { request_id: requestId, candidate_rev: candidateRev },
     isPreviewFetchResponse,
   );
+}
+
+/** `rules_get` (M18): the admin rules (read-only) and the user's rules. */
+export function rulesGet(): Promise<RulesView> {
+  return call('rules_get', {}, isRulesView);
+}
+
+/** `rules_set` (M18): replaces the user's rules; answers the view after the change. */
+export function rulesSet(rules: Rule[]): Promise<RulesView> {
+  return call('rules_set', { rules }, isRulesView);
 }
 
 export function settingsGet(): Promise<SettingsGet> {

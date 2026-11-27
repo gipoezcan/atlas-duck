@@ -49,6 +49,10 @@ export function errorText(e: unknown, dict: Dict = en): string {
     }
     return (typeof inner === 'string' ? own(t.errors, inner) : undefined) ?? t.errors.other ?? '';
   }
+  if (err.kind === 'rules') {
+    const inner = err.error?.kind;
+    return (typeof inner === 'string' ? own(dict.rules.errors, inner) : undefined) ?? dict.rules.errors.other ?? '';
+  }
   if (err.kind === 'cli_install') {
     const inner = err.error?.kind;
     return (typeof inner === 'string' ? own(t.cli_errors, inner) : undefined) ?? t.cli_errors.other ?? '';

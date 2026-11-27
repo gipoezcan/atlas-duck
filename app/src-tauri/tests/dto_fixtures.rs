@@ -53,7 +53,9 @@ use atlas_duck_audit::{Actor, AuditError, DecisionColumn, EventFlags, EventHeade
 use atlas_duck_core::engine::write::CONFLICT_DENY_PREFILL;
 use atlas_duck_core::payloads::InvalidReason;
 use atlas_duck_core::redact::{BlockReason, DropScope, RedactionPreset};
-use atlas_duck_core::rules::{Applies, Effect, Layer};
+use atlas_duck_core::rules::{
+    Applies, Effect, Layer, Rule, RuleError, RuleRow, RulesAdminError, RulesView, Target, rule_id,
+};
 use atlas_duck_core::running::{KillAnswer as CoreKillAnswer, RunningScriptView};
 use atlas_duck_core::validate::ValidationError;
 use atlas_duck_core::{
@@ -705,6 +707,21 @@ fn command_errors() -> Vec<CommandError> {
         CommandError::Settings(SettingsError::ConfigWrite),
         CommandError::Settings(SettingsError::Audit(AuditError::StorageLow)),
         CommandError::Settings(SettingsError::ShuttingDown),
+        // M18 T13: the rules section's refusals and the applied-but-not-recorded kind.
+        CommandError::Rules(RulesAdminError::Invalid(RuleError::BadTarget("x".into()))),
+        CommandError::Rules(RulesAdminError::Invalid(RuleError::BadEffect {
+            layer: Layer::User,
+            effect: Effect::AlwaysAsk,
+        })),
+        CommandError::Rules(RulesAdminError::Invalid(RuleError::Duplicate(1))),
+        CommandError::Rules(RulesAdminError::BadInstance(2)),
+        CommandError::Rules(RulesAdminError::TooMany),
+        CommandError::Rules(RulesAdminError::ReadOnly),
+        CommandError::Rules(RulesAdminError::NoConfigFile),
+        CommandError::Rules(RulesAdminError::ShuttingDown),
+        CommandError::Rules(RulesAdminError::Audit(AuditError::StorageLow)),
+        CommandError::Rules(RulesAdminError::Write),
+        CommandError::Rules(RulesAdminError::NotRecorded(AuditError::StorageLow)),
         CommandError::Admin(AdminError::InsecureScheme),
         CommandError::Admin(AdminError::Unconfirmed),
         // M10 T36 (L217): the kinds `add` used to report as `audit`.
@@ -1609,6 +1626,55 @@ fn prune_reports() -> Vec<PruneReport> {
     ]
 }
 
+/// `rules_get` / `rules_set` (M18 T13): a view with a known and an unknown instance, an admin
+/// rule, and the empty view.
+fn rules_views() -> Vec<RulesView> {
+    let row = |instance: &str, target: Target, applies, effect, known| {
+        let rule = Rule {
+            instance: instance.into(),
+            target,
+            applies,
+            effect,
+        };
+        RuleRow {
+            id: rule_id(&rule),
+            rule,
+            instance_known: known,
+        }
+    };
+    vec![
+        RulesView {
+            admin: vec![row(
+                "jira-main",
+                Target::JiraProject("SEC".into()),
+                Applies::ReadWrite,
+                Effect::AlwaysAsk,
+                true,
+            )],
+            user: vec![
+                row(
+                    "jira-main",
+                    Target::JiraProject("ABC".into()),
+                    Applies::Read,
+                    Effect::Allow,
+                    true,
+                ),
+                row(
+                    "gone",
+                    Target::ConfluenceSpace("~ME".into()),
+                    Applies::Write,
+                    Effect::Deny,
+                    false,
+                ),
+            ],
+        },
+        RulesView {
+            admin: vec![],
+            user: vec![],
+        },
+    ]
+}
+
 /// `verify_now` (M6 T30, PD-82): the three outcomes.
 fn verify_nows() -> Vec<VerifyNow> {
     vec![
@@ -1976,6 +2042,7 @@ fn all() -> Result<Vec<(&'static str, Value)>, serde_json::Error> {
         ("restore_done", value(&restore_dones())?),
         ("retest_outcome", value(&retest_outcomes())?),
         ("retry_started", value(&retry_started())?),
+        ("rules_view", value(&rules_views())?),
         ("running_script", value(&running_scripts())?),
         ("settings_get", value(&settings_gets())?),
         ("status_line", value(&status_lines())?),

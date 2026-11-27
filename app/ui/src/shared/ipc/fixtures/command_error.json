@@ -173,6 +173,77 @@
   },
   {
     "error": {
+      "kind": "invalid",
+      "reason": "bad_target"
+    },
+    "kind": "rules"
+  },
+  {
+    "error": {
+      "kind": "invalid",
+      "reason": "bad_effect"
+    },
+    "kind": "rules"
+  },
+  {
+    "error": {
+      "index": 1,
+      "kind": "invalid",
+      "reason": "duplicate"
+    },
+    "kind": "rules"
+  },
+  {
+    "error": {
+      "index": 2,
+      "kind": "bad_instance"
+    },
+    "kind": "rules"
+  },
+  {
+    "error": {
+      "kind": "too_many"
+    },
+    "kind": "rules"
+  },
+  {
+    "error": {
+      "kind": "read_only"
+    },
+    "kind": "rules"
+  },
+  {
+    "error": {
+      "kind": "no_config_file"
+    },
+    "kind": "rules"
+  },
+  {
+    "error": {
+      "kind": "shutting_down"
+    },
+    "kind": "rules"
+  },
+  {
+    "error": {
+      "kind": "audit"
+    },
+    "kind": "rules"
+  },
+  {
+    "error": {
+      "kind": "write_failed"
+    },
+    "kind": "rules"
+  },
+  {
+    "error": {
+      "kind": "not_recorded"
+    },
+    "kind": "rules"
+  },
+  {
+    "error": {
       "kind": "insecure_scheme"
     },
     "kind": "admin"

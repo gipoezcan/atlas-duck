@@ -56,6 +56,8 @@ import type {
   RemovalItem,
   RemovalState,
   RequestDetail,
+  RuleRow,
+  RulesView,
   RestoreCancelAnswer,
   RestoreDone,
   RestoreFailure,
@@ -431,6 +433,23 @@ export const isRetestOutcome = (v: unknown): v is RetestOutcome => {
   );
 };
 
+const isRuleRow = (v: unknown): v is RuleRow =>
+  fields(v, {
+    id: isStr,
+    rule: (r) =>
+      fields(r, {
+        instance: isStr,
+        target: isStr,
+        applies: oneOf('read', 'write', 'read_write'),
+        effect: oneOf('allow', 'deny', 'always_ask'),
+      }),
+    instance_known: isBool,
+  });
+
+/** `rules_get` / `rules_set`. */
+export const isRulesView = (v: unknown): v is RulesView =>
+  fields(v, { admin: arrayOf(isRuleRow), user: arrayOf(isRuleRow) });
+
 export const isPruneReport = (v: unknown): v is PruneReport => {
   if (!rec(v)) return false;
   if (v.result === 'pruned') {
@@ -758,6 +777,7 @@ export function toCommandError(raw: unknown): CommandError {
       case 'decision':
       case 'admin':
       case 'settings':
+      case 'rules':
       case 'cli_install':
       case 'removal':
         if (isCoreError(raw.error)) return { kind: raw.kind, error: raw.error };

@@ -13,6 +13,7 @@ import { Instances } from './Instances';
 import { Language } from './Language';
 import { Limits } from './Limits';
 import { OldInstalls, Recovery } from './Recovery';
+import { Rules } from './Rules';
 import { Removal } from './Removal';
 import { Retention } from './Retention';
 import { DegradedToggle, ScriptLimitsForm } from './Scripts';
@@ -120,6 +121,7 @@ export function Settings() {
             <Instances instances={instances} onChanged={reload} readOnly={readOnly} />
           </div>
           <InstanceForm onAdded={reload} readOnly={readOnly} />
+          <Rules instances={instances} reloadKey={data} readOnly={readOnly} />
           <Limits view={settings} onChanged={reload} readOnly={readOnly} />
           <ScriptLimitsForm view={settings} onChanged={reload} readOnly={readOnly} />
           <Retention view={settings} onChanged={reload} readOnly={readOnly} />
@@ -211,6 +213,7 @@ function sections(t: Dict): { id: string; label: string }[] {
     { id: 'settings-language', label: t.common.language },
     { id: 'settings-instances', label: t.settings.instances },
     { id: 'settings-add-instance', label: t.settings.add_heading },
+    { id: 'settings-rules', label: t.rules.title },
     { id: 'settings-limits', label: t.settings.limits },
     { id: 'settings-script-limits', label: t.settings.script_limits },
     { id: 'settings-retention', label: t.settings.retention },

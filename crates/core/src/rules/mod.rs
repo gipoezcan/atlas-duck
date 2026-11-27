@@ -1,10 +1,12 @@
 //! M18 allow/deny rules for Jira projects and Confluence spaces: the model, the evaluation and
 //! the canonical hash. Persistence lives in `config::rules`.
 
+mod admin;
 mod classify;
 mod model;
 mod strip;
 
+pub use admin::{MAX_USER_RULES, RuleRow, RulesAdmin, RulesAdminError, RulesView};
 pub use classify::{ItemTarget, ItemsAt, OpShape, request_targets, shape_of};
 pub(crate) use classify::{confluence_space, issue_project, jira_project};
 pub(crate) use model::effect_allowed;
