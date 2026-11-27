@@ -79,12 +79,13 @@ fn item_id(item: &Value, it: ItemTarget) -> Option<String> {
     }
 }
 
-fn items_of(body: &Value, at: ItemsAt) -> &[Value] {
+/// The items container; `None` when it is missing or not an array.
+fn items_of(body: &Value, at: ItemsAt) -> Option<&[Value]> {
     let v = match at {
         ItemsAt::Root => Some(body),
         ItemsAt::Key(k) => body.get(k),
     };
-    v.and_then(Value::as_array).map_or(&[], Vec::as_slice)
+    v.and_then(Value::as_array).map(Vec::as_slice)
 }
 
 fn items_of_mut(body: &mut Value, at: ItemsAt) -> Option<&mut Vec<Value>> {
@@ -107,13 +108,12 @@ struct Ctx<'a> {
 }
 
 impl Ctx<'_> {
-    fn denied(&self, target: Option<Target>) -> bool {
-        target.is_some_and(|t| {
-            matches!(
-                self.rules.verdict(self.instance, &t, self.class),
-                Verdict::Deny(_)
-            )
-        })
+    /// The deny rule that covers the target, if any.
+    fn deny_of(&self, target: Option<Target>) -> Option<MatchedRule> {
+        match self.rules.verdict(self.instance, &target?, self.class) {
+            Verdict::Deny(m) => Some(m),
+            _ => None,
+        }
     }
 }
 
@@ -135,12 +135,18 @@ fn push_unique(out: &mut Vec<String>, id: String) {
     }
 }
 
-/// Denied nested references of one remaining item.
-fn collect_refs(item: &Value, it: ItemTarget, ctx: &Ctx, out: &mut Vec<String>) {
+/// Collects the denied nested references of one remaining item. Returns the deny rule of a
+/// denied reference that cannot be removed (no id): the read must then be denied as a whole.
+fn collect_refs(
+    item: &Value,
+    it: ItemTarget,
+    ctx: &Ctx,
+    out: &mut Vec<String>,
+) -> Option<MatchedRule> {
     if is_jira(it) {
         let mut check = |key: Option<&str>| {
             if let Some(key) = key
-                && ctx.denied(issue_project(key))
+                && ctx.deny_of(issue_project(key)).is_some()
             {
                 push_unique(out, key.to_string());
             }
@@ -162,13 +168,15 @@ fn collect_refs(item: &Value, it: ItemTarget, ctx: &Ctx, out: &mut Vec<String>) 
             let space = get_path(entry, "space.key")
                 .and_then(Value::as_str)
                 .and_then(confluence_space);
-            if let Some(id) = entry.get("id").and_then(id_string)
-                && ctx.denied(space)
-            {
-                push_unique(out, id);
+            if let Some(m) = ctx.deny_of(space) {
+                match entry.get("id").and_then(id_string) {
+                    Some(id) => push_unique(out, id),
+                    None => return Some(m),
+                }
             }
         }
     }
+    None
 }
 
 /// Removes the referenced entries from one item; returns how many.
@@ -287,25 +295,47 @@ pub fn plan(
                     Verdict::Ask(m) => plan_of(Outcome::Ask, m.into_iter().collect()),
                 },
             };
-            collect_refs(body, it, &ctx, &mut p.drop_refs);
+            if let Some(m) = collect_refs(body, it, &ctx, &mut p.drop_refs) {
+                return plan_of(Outcome::Deny, vec![m]);
+            }
             p
         }
         Some(OpShape::List { items, item: it }) => {
             let items = items_of(body, items);
             if it != ItemTarget::FromParams {
-                return plan_list(items, it, &ctx, drop_unclassified);
+                return match items {
+                    Some(items) => plan_list(items, it, &ctx, drop_unclassified),
+                    None => missing_container(plan_of(Outcome::Ask, Vec::new()), drop_unclassified),
+                };
             }
             let mut p = match RuleSet::combine(requested()) {
                 Verdict::Deny(m) => return plan_of(Outcome::Deny, vec![m]),
                 Verdict::Allow(m) => plan_of(Outcome::Allow, vec![m]),
                 Verdict::Ask(m) => plan_of(Outcome::Ask, m.into_iter().collect()),
             };
+            let Some(items) = items else {
+                return missing_container(p, drop_unclassified);
+            };
             for item in items {
-                collect_refs(item, it, &ctx, &mut p.drop_refs);
+                if let Some(m) = collect_refs(item, it, &ctx, &mut p.drop_refs) {
+                    return plan_of(Outcome::Deny, vec![m]);
+                }
             }
             p
         }
     }
+}
+
+/// The items container is missing or not an array: nothing can be classified or stripped, so
+/// the read never auto-allows, and a script (`drop_unclassified`) is denied outright.
+fn missing_container(mut p: StripPlan, drop_unclassified: bool) -> StripPlan {
+    p.unclassified = 1;
+    p.outcome = if drop_unclassified {
+        Outcome::Deny
+    } else {
+        Outcome::Ask
+    };
+    p
 }
 
 fn plan_list(items: &[Value], it: ItemTarget, ctx: &Ctx, drop_unclassified: bool) -> StripPlan {
@@ -321,13 +351,15 @@ fn plan_list(items: &[Value], it: ItemTarget, ctx: &Ctx, drop_unclassified: bool
         if verdict.is_none() {
             p.unclassified += 1;
         }
-        // An item without an id cannot be dropped, so it stays and keeps the result at ask.
+        // Denied content that cannot be dropped (no id) must never be released: deny the read.
         let drop = match (&verdict, &id) {
             (Some(Verdict::Deny(m)), Some(_)) => {
                 push_rule(&mut deny_rules, m);
                 true
             }
+            (Some(Verdict::Deny(m)), None) => return plan_of(Outcome::Deny, vec![m.clone()]),
             (None, Some(_)) => drop_unclassified,
+            (None, None) if drop_unclassified => return plan_of(Outcome::Deny, Vec::new()),
             _ => false,
         };
         if drop {
@@ -345,7 +377,9 @@ fn plan_list(items: &[Value], it: ItemTarget, ctx: &Ctx, drop_unclassified: bool
             }
             Some(Verdict::Deny(_)) | None => remaining_ask = true,
         }
-        collect_refs(item, it, ctx, &mut p.drop_refs);
+        if let Some(m) = collect_refs(item, it, ctx, &mut p.drop_refs) {
+            return plan_of(Outcome::Deny, vec![m]);
+        }
     }
     if remaining_ask {
         p.matched = ask_rule.into_iter().collect();
@@ -671,5 +705,47 @@ mod tests {
             serde_json::to_vec(&b).unwrap_or_default()
         );
         assert_ne!(a, body);
+    }
+
+    #[test]
+    fn denied_item_without_id_denies_whole_read() {
+        let body =
+            json!({"results": [page("1", "DEV"), {"title": "t", "space": {"key": "SECRET"}}]});
+        let p = plan_for("confluence.search", json!({}), &body, false);
+        assert_eq!(p.outcome, Outcome::Deny);
+        assert_eq!(p.matched[0].rule.effect, Effect::Deny);
+    }
+
+    #[test]
+    fn denied_ancestor_without_id_denies_whole_read() {
+        let body = json!({"id": "10", "space": {"key": "DEV"},
+            "ancestors": [{"space": {"key": "SECRET"}}]});
+        let p = plan_for("confluence.page.get", json!({"id": "10"}), &body, false);
+        assert_eq!(p.outcome, Outcome::Deny);
+        assert_eq!(p.matched[0].rule.effect, Effect::Deny);
+    }
+
+    #[test]
+    fn missing_items_container_is_unclassified_ask() {
+        for body in [json!({"total": 1}), json!({"total": 1, "issues": "x"})] {
+            let p = plan_for("jira.search", json!({}), &body, false);
+            assert_eq!(p.outcome, Outcome::Ask);
+            assert_eq!(p.unclassified, 1);
+        }
+        let p = plan_for(
+            "confluence.page.find",
+            json!({"space": "dev"}),
+            &json!({}),
+            false,
+        );
+        assert_eq!(p.outcome, Outcome::Ask);
+        assert_eq!(p.unclassified, 1);
+    }
+
+    #[test]
+    fn missing_items_container_with_drop_unclassified_denies() {
+        let p = plan_for("jira.search", json!({}), &json!({"total": 1}), true);
+        assert_eq!(p.outcome, Outcome::Deny);
+        assert_eq!(p.unclassified, 1);
     }
 }
