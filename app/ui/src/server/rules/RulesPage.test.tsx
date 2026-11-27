@@ -13,9 +13,11 @@ const ZED = { instance: 'work', target: 'jira_project:ZED', applies: 'write', ef
 const INSTANCES = [
   { alias: 'work', product: 'jira', base_url: 'https://jira.example.test', is_default: true, pat: 'stored', identity: null },
 ];
-const view = (user: unknown[], admin: unknown[] = []) => ({
+const view = (user: unknown[], admin: unknown[] = [], flags: { unconfirmed_allows?: boolean; unreadable?: boolean } = {}) => ({
   admin: admin.map((rule, i) => ({ id: `ad${i}`, rule, instance_known: true })),
   user: user.map((rule, i) => ({ id: `u${i}`, rule, instance_known: true })),
+  unconfirmed_allows: flags.unconfirmed_allows ?? false,
+  unreadable: flags.unreadable ?? false,
 });
 
 function json(status: number, body: unknown): Response {
@@ -125,6 +127,33 @@ describe('RulesPage', () => {
     expect(screen.getByRole('alert').textContent).toBe(en.errors.server['rules/not_recorded']);
     expect(gets).toBe(1);
     expect(screen.getByRole('button', { name: T.remove_label('jira_project:ZED', 'work') })).toBeTruthy();
+  });
+
+  it('warns that stored allow rules are off, and Confirm saves the stored list again', async () => {
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (init?.method === 'PUT') return Promise.resolve(json(200, view([ABC])));
+      return Promise.resolve(
+        url === '/api/instances' ? json(200, INSTANCES) : json(200, view([ABC], [], { unconfirmed_allows: true })),
+      );
+    });
+    render(<RulesPage />);
+    await flush();
+    expect(screen.getByText(T.unconfirmed)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: T.confirm }));
+    await flush();
+    const puts = fetchMock.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === 'PUT');
+    expect(puts).toHaveLength(1);
+    expect(JSON.parse((puts[0] as [string, RequestInit])[1].body as string)).toEqual({ rules: [ABC] });
+    // The answer says the list is recorded now: the warning is gone.
+    expect(screen.queryByText(T.unconfirmed)).toBeNull();
+    expect(screen.getByText(T.saved)).toBeTruthy();
+  });
+
+  it('says so when the rules in config.toml could not be read', async () => {
+    serve(view([], [], { unreadable: true }));
+    render(<RulesPage />);
+    await flush();
+    expect(screen.getByText(T.unreadable)).toBeTruthy();
   });
 
   it('maps a refusal to its text in both languages', () => {

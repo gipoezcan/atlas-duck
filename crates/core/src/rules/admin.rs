@@ -10,7 +10,12 @@
 //! appends `RULES_LOADED`. The swap happens before that append (fail safe), so a failed append is
 //! reported as [`RulesAdminError::NotRecorded`]: the new rules are in force, only their
 //! `RULES_LOADED` record is missing (the next reload or start retries it). Callers show that to
-//! the user instead of swallowing it.
+//! the user instead of swallowing it. A reload that cannot read `config.toml` (another rules
+//! table is malformed) keeps the previous set and is [`RulesAdminError::Unreadable`].
+//!
+//! The user's allow rules are honoured only when this `CONFIG_CHANGED {source: app}` record
+//! exists for the same list (the provenance guard, `rules::provenance`): saving is also how a
+//! list written outside the app is confirmed (the page's Confirm button saves the file's list).
 
 use std::path::Path;
 use std::sync::Arc;
@@ -21,7 +26,7 @@ use serde::ser::SerializeMap;
 use serde::{Serialize, Serializer};
 use serde_json::Value;
 
-use super::{Layer, Rule, RuleError, RuleSet, rule_id, validate};
+use super::{Effect, Layer, Rule, RuleError, RuleSet, rule_id, validate};
 use crate::config::instances::MAX_ALIAS_CHARS;
 use crate::config::rules::{KEY_RULES, rule_set, write_user_rules};
 use crate::config::{ConfigState, ConfigWriteError, load_config, update_config};
@@ -48,7 +53,36 @@ pub struct RuleRow {
 pub struct RulesView {
     pub admin: Vec<RuleRow>,
     pub user: Vec<RuleRow>,
+    /// The file lists user allow rules that are not in force: the app never recorded them (they
+    /// were written outside it), so they stay off until the user confirms the list by saving it.
+    pub unconfirmed_allows: bool,
+    /// The rule tables of `config.toml` could not be read: the rules in force are not the file's
+    /// (all requests ask at the start; a running core keeps its previous set).
+    pub unreadable: bool,
 }
+
+/// Why [`Core::reload_rules`] did not swap in the file's rules.
+#[derive(Debug)]
+pub enum RulesReloadError {
+    /// `config.toml` cannot be read; the previous set stays in force.
+    Unreadable,
+    /// A `[[rules]]` or `[[admin_rules]]` table is malformed; the previous set stays in force.
+    Invalid,
+    /// The set was swapped, but its records could not be appended (retried by the next reload).
+    Audit(AuditError),
+}
+
+impl std::fmt::Display for RulesReloadError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Unreadable => f.write_str("config.toml cannot be read"),
+            Self::Invalid => f.write_str("the rule tables of config.toml are malformed"),
+            Self::Audit(e) => write!(f, "audit store: {e}"),
+        }
+    }
+}
+
+impl std::error::Error for RulesReloadError {}
 
 /// Why `set_user_rules` did not (completely) succeed. No text: kinds and indices only.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -73,6 +107,9 @@ pub enum RulesAdminError {
     /// The change applied (file written, rules swapped) but the `RULES_LOADED` record could not
     /// be appended; it is retried by the next reload.
     NotRecorded(AuditError),
+    /// The list was saved and recorded, but `config.toml` has a part that cannot be read (another
+    /// rules table is malformed), so the rules in force did not change.
+    Unreadable,
 }
 
 impl RulesAdminError {
@@ -87,6 +124,7 @@ impl RulesAdminError {
             Self::Audit(_) => "audit",
             Self::Write => "write_failed",
             Self::NotRecorded(_) => "not_recorded",
+            Self::Unreadable => "unreadable",
         }
     }
 }
@@ -147,12 +185,21 @@ fn rules_json(rules: &[Rule]) -> Value {
     serde_json::to_value(rules).unwrap_or_else(|_| Value::Array(Vec::new()))
 }
 
-/// The file's rule set; the set in force when the file's tables cannot be read.
-fn current_set(path: Option<&Path>, engine: &Engine) -> RuleSet {
-    let from_file = path
-        .and_then(|p| load_config(p).ok())
-        .and_then(|cfg| rule_set(&cfg).ok());
-    from_file.unwrap_or_else(|| (*engine.rules()).clone())
+/// The file's rule set and whether it could be read; the set in force when it cannot.
+fn current_set(path: Option<&Path>, engine: &Engine) -> (RuleSet, bool) {
+    let Some(path) = path else {
+        return ((*engine.rules()).clone(), false);
+    };
+    let from_file = load_config(path).ok().and_then(|cfg| {
+        if matches!(cfg, ConfigState::Unreadable { .. }) {
+            return None;
+        }
+        rule_set(&cfg).ok()
+    });
+    match from_file {
+        Some(set) => (set, false),
+        None => ((*engine.rules()).clone(), true),
+    }
 }
 
 /// The blocking half of a change: the records and the file write.
@@ -204,10 +251,18 @@ impl RulesAdmin for Core {
             .iter()
             .map(|i| i.alias.clone())
             .collect();
-        let set = current_set(self.rules_path.as_deref(), &self.engine);
+        let (set, unreadable) = current_set(self.rules_path.as_deref(), &self.engine);
+        let in_force = self.engine.rules();
+        let unconfirmed_allows = !unreadable
+            && set
+                .user
+                .iter()
+                .any(|r| r.effect == Effect::Allow && !in_force.user.contains(r));
         RulesView {
             admin: rows(&set.admin, &known),
             user: rows(&set.user, &known),
+            unconfirmed_allows,
+            unreadable,
         }
     }
 
@@ -234,9 +289,10 @@ impl RulesAdmin for Core {
         tokio::task::spawn_blocking(move || write_rules(&engine, &path, &rules))
             .await
             .unwrap_or(Err(RulesAdminError::Write))?;
-        self.reload_rules()
-            .await
-            .map_err(RulesAdminError::NotRecorded)?;
+        self.reload_rules().await.map_err(|e| match e {
+            RulesReloadError::Audit(e) => RulesAdminError::NotRecorded(e),
+            RulesReloadError::Unreadable | RulesReloadError::Invalid => RulesAdminError::Unreadable,
+        })?;
         Ok(self.view())
     }
 }

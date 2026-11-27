@@ -13,7 +13,8 @@ use serde_json::Value;
 
 use super::classify::{confluence_space, issue_project, jira_project};
 use super::{
-    ItemTarget, ItemsAt, MatchedRule, OpShape, RuleSet, Target, Verdict, request_targets, shape_of,
+    ItemTarget, ItemsAt, MatchedRule, OpShape, RuleSet, Target, Verdict, request_targets,
+    shape_for, shape_of,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -273,7 +274,7 @@ pub fn plan(
             .map(|t| rules.verdict(instance, t, class))
             .collect()
     };
-    match shape_of(op_id) {
+    match shape_for(op_id, params) {
         None | Some(OpShape::Neither) => plan_of(Outcome::NoTarget, Vec::new()),
         Some(OpShape::ScopedByParam) => {
             let mut ask = None;
@@ -661,6 +662,67 @@ mod tests {
         assert_eq!(p.outcome, Outcome::Ask);
         let p = plan_for("jira.comment.list", json!({}), &body, false);
         assert_eq!(p.outcome, Outcome::Ask);
+    }
+
+    #[test]
+    fn page_history_version_in_denied_space_is_denied() {
+        let hist = |space: Value| json!({"id": "9", "title": "t", "space": space});
+        let params = json!({"id": "9", "version": 2});
+        let p = plan_for(
+            "confluence.page.history",
+            params.clone(),
+            &hist(json!({"key": "SECRET"})),
+            false,
+        );
+        assert_eq!(p.outcome, Outcome::Deny);
+        assert_eq!(p.matched[0].rule.effect, Effect::Deny);
+        // An allowed space can auto-release; a body without a space never does.
+        let p = plan_for(
+            "confluence.page.history",
+            params.clone(),
+            &hist(json!({"key": "DEV"})),
+            false,
+        );
+        assert_eq!(p.outcome, Outcome::Allow);
+        let p = plan_for(
+            "confluence.page.history",
+            params,
+            &json!({"id": "9"}),
+            false,
+        );
+        assert_eq!((p.outcome, p.unclassified), (Outcome::Ask, 1));
+    }
+
+    #[test]
+    fn label_list_always_asks_even_with_deny_rule() {
+        // Metadata reads name a page id only: rules can neither deny nor allow them.
+        for (op, params) in [
+            ("confluence.label.list", json!({"id": "9"})),
+            ("confluence.page.history", json!({"id": "9"})),
+        ] {
+            let p = plan_for(op, params, &json!({"results": []}), false);
+            assert_eq!(p.outcome, Outcome::Ask, "{op}");
+            assert!(p.matched.is_empty(), "{op}");
+        }
+    }
+
+    #[test]
+    fn personal_space_keys_with_dots_dashes_and_at_classify() {
+        let r = RuleSet {
+            admin: vec![],
+            user: vec![rule("confluence_space:~john.doe-x@corp", Effect::Deny)],
+        };
+        let body = json!({"results": [page("1", "~john.doe-x@corp"), page("2", "DEV")]});
+        let p = plan(
+            "confluence.search",
+            OpClass::Read,
+            INST,
+            &json!({}),
+            &body,
+            &r,
+            false,
+        );
+        assert_eq!(p.drop_items, vec!["1"]);
     }
 
     #[test]

@@ -6,7 +6,7 @@
 use atlas_duck_registry::OperationSpec;
 use serde_json::{Value, json};
 
-use crate::rules::{Layer, OpShape, Outcome, RuleSet, StripPlan, shape_of};
+use crate::rules::{Layer, OpShape, Outcome, RuleSet, StripPlan, shape_for};
 
 /// What the rules removed from a call's result: the ids (audit only, never shown to the script)
 /// and the counts (the script's `meta.rule_drops` and the release view).
@@ -100,7 +100,7 @@ pub(super) fn strip(
     // A single item whose project or space cannot be read is dropped as a whole.
     let unreadable_single = drop_unclassified
         && plan.unclassified > 0
-        && matches!(shape_of(spec.id), Some(OpShape::Single(_)));
+        && matches!(shape_for(spec.id, params), Some(OpShape::Single(_)));
     if plan.outcome == Outcome::Deny || unreadable_single {
         return Err(layer_of(&plan, rules, alias));
     }

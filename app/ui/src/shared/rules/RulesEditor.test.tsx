@@ -60,6 +60,30 @@ describe('RulesEditor', () => {
     ]);
   });
 
+  it('accepts a personal space key with dots, dashes and at signs', async () => {
+    const onSave = setup({ user: [] });
+    fireEvent.change(screen.getByLabelText('Instance'), { target: { value: 'wiki' } });
+    fireEvent.change(screen.getByLabelText('Space key'), { target: { value: '~john.doe-x@corp' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add rule' }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(onSave).toHaveBeenCalledWith([
+      { instance: 'wiki', target: 'confluence_space:~JOHN.DOE-X@CORP', applies: 'read', effect: 'allow' },
+    ]);
+  });
+
+  it('offers to confirm unconfirmed allows and saves the list as it is', async () => {
+    const onSave = setup({ user: [row('a', ABC), row('b', DOC)], unconfirmedAllows: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm the rules' }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(onSave).toHaveBeenCalledWith([ABC, DOC]);
+  });
+
+  it('shows the unreadable-tables notice instead of the confirm offer', () => {
+    setup({ unconfirmedAllows: true, unreadable: true });
+    expect(screen.getByText(/could not be read; all requests ask/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Confirm the rules' })).toBeNull();
+  });
+
   it('removes a rule', async () => {
     const onSave = setup({ user: [row('a', ABC), row('b', DOC)] });
     fireEvent.click(screen.getByRole('button', { name: 'Remove the rule for jira_project:ABC on work' }));

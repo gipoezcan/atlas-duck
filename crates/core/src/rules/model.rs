@@ -27,11 +27,15 @@ fn jira_key_ok(key: &str) -> bool {
 }
 
 fn confluence_key_ok(key: &str) -> bool {
-    let body = key.strip_prefix('~').unwrap_or(key);
+    // Personal space keys (`~username`) take the characters of a user name (`.`, `-`, `@`).
+    let (personal, body) = match key.strip_prefix('~') {
+        Some(rest) => (true, rest),
+        None => (false, key),
+    };
     !body.is_empty()
-        && body
-            .chars()
-            .all(|c| matches!(c, 'A'..='Z' | '0'..='9' | '_'))
+        && body.chars().all(|c| {
+            matches!(c, 'A'..='Z' | '0'..='9' | '_') || (personal && matches!(c, '.' | '-' | '@'))
+        })
 }
 
 impl Target {
@@ -467,6 +471,27 @@ mod tests {
             Ok(Target::ConfluenceSpace("~ME_1".into()))
         );
         for bad in ["jira_project:AB C", "jira_project:", "jira:ABC", "1ABC", ""] {
+            assert!(
+                matches!(Target::parse(bad), Err(RuleError::BadTarget(_))),
+                "{bad:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn target_parse_personal_space_keys_take_dot_dash_at() {
+        assert_eq!(
+            Target::parse("confluence_space:~john.doe-x@corp"),
+            Ok(Target::ConfluenceSpace("~JOHN.DOE-X@CORP".into()))
+        );
+        // Only personal keys: a regular space key stays `[A-Z0-9_]+`.
+        for bad in [
+            "confluence_space:AB.C",
+            "confluence_space:A-B",
+            "confluence_space:~",
+            "confluence_space:~a b",
+            "jira_project:A.B",
+        ] {
             assert!(
                 matches!(Target::parse(bad), Err(RuleError::BadTarget(_))),
                 "{bad:?}"

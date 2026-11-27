@@ -33,7 +33,7 @@ use crate::instances::state::DeriveCtx;
 use crate::instances::{CoreInstances, InstanceAdmin, InstanceState, InstanceTable};
 use crate::metadata::FieldCache;
 use crate::payloads::{self, AppStopReason, ConfigSource};
-use crate::rules::RuleSet;
+use crate::rules::{RuleSet, RulesReloadError};
 use crate::running::{KillAnswer, RunningScriptView};
 use crate::settings::{CoreSettings, SettingsAdmin};
 use crate::similarity::SimilarityIndex;
@@ -336,6 +336,8 @@ pub struct Core {
     pub(crate) settings: Arc<CoreSettings>,
     /// Where `config.toml` is read again from (`None`: rules never reload).
     pub(crate) rules_path: Option<PathBuf>,
+    /// The user's audit store: the rules' provenance check reads its `CONFIG_CHANGED` records.
+    audit: Store,
     /// The hash of the last `RULES_LOADED` this process appended; held across a reload's append
     /// so two reloads never both record the same change.
     rules_logged: tokio::sync::Mutex<Option<[u8; 32]>>,
@@ -458,8 +460,9 @@ impl Core {
         let (app_start_extra, pats_deleted) = (deps.app_start_extra, deps.pats_deleted);
         // M18: the rules the file holds. A config that cannot be read or whose tables are
         // malformed starts with the empty set (there is no earlier set to keep); the event names
-        // say why, never the values.
-        let rules = match rule_set(&config) {
+        // say why, never the values. The user's allow rules are honoured only when the app
+        // recorded them (`rules::provenance`); the rest of the file's rules always are.
+        let file_rules = match rule_set(&config) {
             Ok(set) if !matches!(config, ConfigState::Unreadable { .. }) => set,
             Ok(_) => {
                 tracing::warn!(event = "rules_config_unreadable");
@@ -470,6 +473,19 @@ impl Core {
                 RuleSet::default()
             }
         };
+        let checked = {
+            let (store, port) = (audit.clone(), port.clone());
+            let fallback = file_rules.clone();
+            tokio::task::spawn_blocking(move || {
+                crate::rules::check_provenance(&store, &*port, file_rules)
+            })
+            .await
+            .unwrap_or_else(|_| crate::rules::Checked {
+                set: crate::rules::without_user_allows(fallback),
+                record: None,
+            })
+        };
+        let (rules, rules_unconfirmed) = (checked.set, checked.record);
         let rules_event = payloads::rules_loaded(&rules);
         let rules_hash = rules.sha256();
         let engine = Arc::new(Engine::new(EngineDeps {
@@ -499,10 +515,11 @@ impl Core {
             instances: Arc::new(CoreInstances::new(engine.clone(), config_path.clone())),
             settings: Arc::new(CoreSettings::new(
                 engine.clone(),
-                audit,
+                audit.clone(),
                 config_path,
                 &config,
             )),
+            audit,
             engine,
             rules_path: deps.config_path.clone(),
             rules_logged: tokio::sync::Mutex::new(Some(rules_hash)),
@@ -525,6 +542,8 @@ impl Core {
                 // One transaction (M3 review M-7): all or nothing.
                 let mut records = vec![start];
                 records.extend(crate::reconcile::pats_deleted_events(&pats_deleted));
+                // M18: user allow rules the file holds that the app never recorded (ignored).
+                records.extend(rules_unconfirmed);
                 // M18: `RULES_LOADED` documents the rule set this run starts with, empty or not.
                 records.push(rules_event);
                 p.append_batch(records).map(drop)
@@ -763,20 +782,24 @@ impl Core {
 
     /// Reads `config.toml` again and swaps the rule set (M18). A config that cannot be read or
     /// whose rule tables are malformed keeps the previous set, logs `rules_config_unreadable` or
-    /// `rules_config_invalid` and appends nothing. A changed set is swapped first (never keep a
-    /// stale deny), then `RULES_LOADED` is appended when its hash differs from the last one this
-    /// process appended; an append failure is returned and retried by the next reload.
-    pub async fn reload_rules(&self) -> Result<(), AuditError> {
+    /// `rules_config_invalid`, appends nothing and answers [`RulesReloadError::Unreadable`] or
+    /// [`RulesReloadError::Invalid`]. The user's allow rules take effect only when the app
+    /// recorded them (`rules::provenance`; `set_user_rules` records its list before it reloads);
+    /// otherwise they are left out of the set, and `CONFIG_CHANGED {source: file}` says so once. A
+    /// changed set is swapped first (never keep a stale deny), then `RULES_LOADED` is appended when
+    /// its hash differs from the last one this process appended; an append failure is returned
+    /// and retried by the next reload.
+    pub async fn reload_rules(&self) -> Result<(), RulesReloadError> {
         let Some(path) = self.rules_path.clone() else {
             return Ok(());
         };
         let cfg = tokio::task::spawn_blocking(move || load_config(&path))
             .await
             .unwrap_or_else(|_| Err(std::io::Error::other("rules reload task failed")));
-        let set = match cfg {
+        let file_set = match cfg {
             Ok(ConfigState::Unreadable { .. }) | Err(_) => {
                 tracing::warn!(event = "rules_config_unreadable");
-                return Ok(());
+                return Err(RulesReloadError::Unreadable);
             }
             Ok(cfg) => match rule_set(&cfg) {
                 Ok(set) => set,
@@ -786,20 +809,37 @@ impl Core {
                         table = e.table,
                         index = ?e.index
                     );
-                    return Ok(());
+                    return Err(RulesReloadError::Invalid);
                 }
             },
         };
+        let checked = {
+            let (store, port) = (self.audit.clone(), self.engine.port().clone());
+            let fallback = file_set.clone();
+            tokio::task::spawn_blocking(move || {
+                crate::rules::check_provenance(&store, &*port, file_set)
+            })
+            .await
+            .unwrap_or_else(|_| crate::rules::Checked {
+                set: crate::rules::without_user_allows(fallback),
+                record: None,
+            })
+        };
+        let set = checked.set;
         let hash = set.sha256();
         let mut logged = self.rules_logged.lock().await;
         self.engine.set_rules(set.clone());
-        if *logged == Some(hash) {
+        let mut events: Vec<_> = checked.record.into_iter().collect();
+        if *logged != Some(hash) {
+            events.push(payloads::rules_loaded(&set));
+        }
+        if events.is_empty() {
             return Ok(());
         }
-        let ev = payloads::rules_loaded(&set);
         self.engine
-            .blocking(move |p| p.append(ev).map(drop))
-            .await?;
+            .blocking(move |p| p.append_batch(events).map(drop))
+            .await
+            .map_err(RulesReloadError::Audit)?;
         *logged = Some(hash);
         Ok(())
     }

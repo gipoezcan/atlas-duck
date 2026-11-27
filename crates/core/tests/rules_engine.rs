@@ -4,7 +4,7 @@
 mod common;
 
 use atlas_duck_audit::EventType;
-use atlas_duck_core::rules::{ByRule, Layer, MatchedRule, RuleSet};
+use atlas_duck_core::rules::{ByRule, Layer, MatchedRule, RuleSet, RulesReloadError};
 use atlas_duck_core::testing::Harness;
 use common::TestResult;
 use serde_json::{Value, json};
@@ -122,7 +122,10 @@ async fn malformed_rules_keep_previous_set_and_append_nothing() -> TestResult {
         &path,
         text.replace("effect = \"deny\"", "effect = \"nonsense\""),
     )?;
-    h.core().reload_rules().await?;
+    assert!(matches!(
+        h.core().reload_rules().await,
+        Err(RulesReloadError::Invalid)
+    ));
     assert_eq!(*h.engine().rules(), *before);
     assert_eq!(h.engine().rules().admin.len(), 1);
     assert_eq!(h.events_of(EventType::RULES_LOADED).await?.len(), 1);
@@ -134,7 +137,10 @@ async fn unreadable_config_keeps_previous_set_and_append_nothing() -> TestResult
     let h = harness(ADMIN_RULE).await?;
     let path = h.config_path();
     std::fs::write(&path, "this is = = not toml")?;
-    h.core().reload_rules().await?;
+    assert!(matches!(
+        h.core().reload_rules().await,
+        Err(RulesReloadError::Unreadable)
+    ));
     assert_eq!(h.engine().rules().admin.len(), 1);
     assert_eq!(h.events_of(EventType::RULES_LOADED).await?.len(), 1);
     Ok(())

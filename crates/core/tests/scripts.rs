@@ -6503,6 +6503,74 @@ async fn script_call_record_lists_dropped_ids() -> TestResult {
     Ok(())
 }
 
+/// A single issue whose key cannot be read, on an instance with a deny rule: the item cannot be
+/// classified, so the call is rejected like a denied one and the script gets none of it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn script_single_item_with_an_unreadable_target_is_rejected_with_a_deny_rule() -> TestResult {
+    let (h, runner) = rules_harness(
+        &format!("{ALLOW_ABC}{DENY_SEC}"),
+        vec![ScriptPlan::new(
+            vec![host_call(1, "jira.issue.get", json!({ "key": "OLD-7" }))],
+            result_end(json!(1)),
+        )],
+    )
+    .await?;
+    // Jira answers with an issue whose key is not `PROJECT-number`.
+    let mut unreadable = full_issue("OLD-7");
+    unreadable["key"] = json!("weird");
+    mount_issue(requests_of(&h)?, "OLD-7", &unreadable).await;
+    let id = submit(&h, json!({ "source": SRC })).await?;
+    h.queued(&id, 20_000).await.ok_or("never queued")?;
+    match runner.results().as_slice() {
+        [HostCallResult::Rejected { class, details }] => {
+            assert_eq!(class, "denied_by_rule");
+            assert_eq!(details["layer"], "user");
+            assert!(!details.to_string().contains("weird"), "{details}");
+        }
+        other => return Err(format!("unexpected answers: {other:?}").into()),
+    }
+    Ok(())
+}
+
+/// An allowed issue that links, parents or lists subtasks in a denied project: the structured
+/// references are removed from the script's data and the call record lists them.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn script_issue_refs_to_denied_projects_are_stripped_and_recorded() -> TestResult {
+    let (h, runner) = rules_harness(
+        &format!("{ALLOW_ABC}{DENY_SEC}"),
+        vec![ScriptPlan::new(
+            vec![host_call(1, "jira.issue.get", json!({ "key": "ABC-5" }))],
+            result_end(json!(1)),
+        )],
+    )
+    .await?;
+    let mut issue = full_issue("ABC-5");
+    issue["fields"]["issuelinks"][0]["outwardIssue"]["key"] = json!("SEC-9");
+    issue["fields"]["subtasks"] = json!([{"key": "SEC-10"}, {"key": "ABC-11"}]);
+    mount_issue(requests_of(&h)?, "ABC-5", &issue).await;
+    let id = submit(&h, json!({ "source": SRC })).await?;
+    h.queued(&id, 20_000).await.ok_or("never queued")?;
+    let body = ok_body(runner.results().first().ok_or("no answer")?)?;
+    assert_eq!(body["key"], "ABC-5");
+    let text = body.to_string();
+    assert!(
+        !text.contains("SEC-9") && !text.contains("SEC-10"),
+        "{text}"
+    );
+    // The allowed link (ABC-9) and subtask (ABC-11) stay.
+    assert_eq!(
+        body["fields"]["issuelinks"].as_array().map(Vec::len),
+        Some(1)
+    );
+    assert_eq!(body["fields"]["subtasks"].as_array().map(Vec::len), Some(1));
+    let call = record(&h, &id, EventType::SCRIPT_CALL).await?;
+    assert_eq!(
+        call["rule_drops"],
+        json!({"items": [], "refs": ["SEC-9", "SEC-10"]})
+    );
+    Ok(())
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn script_result_still_waits_for_release_under_allow() -> TestResult {
     let (h, runner) = rules_harness(

@@ -28,6 +28,13 @@ export interface RulesEditorProps {
   error?: string | null;
   /** The page's own status line, e.g. "saved". */
   notice?: string | null;
+  /**
+   * The list holds allow rules written outside the app: they are off until confirmed. The banner's
+   * Confirm button saves the list as it is (`onSave` with the current rules).
+   */
+  unconfirmedAllows?: boolean;
+  /** The rule tables of config.toml could not be read: every request asks until they are fixed. */
+  unreadable?: boolean;
 }
 
 const APPLIES: readonly Rule['applies'][] = ['read', 'write', 'read_write'];
@@ -41,7 +48,17 @@ const same = (a: Rule, b: Rule): boolean =>
  * admin rules read-only, the user's rules with a remove button each, and a form to add one. Props
  * only: the page decides how a list is saved. Every change saves the whole list at once.
  */
-export function RulesEditor({ admin, user, instances, readOnly, onSave, error, notice }: RulesEditorProps) {
+export function RulesEditor({
+  admin,
+  user,
+  instances,
+  readOnly,
+  onSave,
+  error,
+  notice,
+  unconfirmedAllows = false,
+  unreadable = false,
+}: RulesEditorProps) {
   const t = useText().rules;
   const formId = useId();
   const [instance, setInstance] = useState('');
@@ -104,6 +121,19 @@ export function RulesEditor({ admin, user, instances, readOnly, onSave, error, n
   const shownError = local ?? error ?? (failed ? t.save_failed : null);
   return (
     <div className="rules-editor">
+      {unreadable ? (
+        <div className="notice notice-warning">
+          <p>{t.unreadable}</p>
+        </div>
+      ) : null}
+      {unconfirmedAllows && !unreadable ? (
+        <div className="notice notice-warning">
+          <p>{t.unconfirmed}</p>
+          <button type="button" disabled={off} onClick={() => void save(user.map((r) => r.rule))}>
+            {t.confirm}
+          </button>
+        </div>
+      ) : null}
       <p>{t.intro}</p>
       {admin.length === 0 ? null : (
         <>

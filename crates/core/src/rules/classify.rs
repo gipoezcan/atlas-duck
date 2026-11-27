@@ -79,6 +79,16 @@ pub fn shape_of(op_id: &str) -> Option<OpShape> {
     }
 }
 
+/// [`shape_of`] for one request: `confluence.page.history` with `version` is answered by the
+/// content endpoint (a historical page body that carries its `space`), so it classifies like
+/// `confluence.page.get`; without `version` it is the metadata summary and stays `ScopedByParam`.
+pub fn shape_for(op_id: &str, params: &Value) -> Option<OpShape> {
+    if op_id == "confluence.page.history" && params.get("version").is_some_and(|v| !v.is_null()) {
+        return Some(OpShape::Single(ItemTarget::SpaceKey("space.key")));
+    }
+    shape_of(op_id)
+}
+
 pub(crate) fn jira_project(key: &str) -> Option<Target> {
     let key = key.trim().to_ascii_uppercase();
     Target::parse(&format!("jira_project:{key}")).ok()

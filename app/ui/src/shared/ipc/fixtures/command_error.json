@@ -244,6 +244,12 @@
   },
   {
     "error": {
+      "kind": "unreadable"
+    },
+    "kind": "rules"
+  },
+  {
+    "error": {
       "kind": "insecure_scheme"
     },
     "kind": "admin"

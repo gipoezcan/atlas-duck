@@ -110,6 +110,8 @@ export function Rules({ instances, reloadKey, readOnly }: RulesProps) {
           onSave={save}
           error={error ?? undefined}
           notice={notice}
+          unconfirmedAllows={view.unconfirmed_allows}
+          unreadable={view.unreadable}
         />
       )}
     </section>

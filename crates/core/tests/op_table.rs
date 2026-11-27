@@ -600,7 +600,7 @@ fn page_history_uses_alt_endpoint_with_version() -> TestResult {
         vec![
             ("version", "3"),
             ("status", "historical"),
-            ("expand", "body.storage,version")
+            ("expand", "body.storage,version,space")
         ]
     );
     Ok(())

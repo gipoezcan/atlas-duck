@@ -149,6 +149,66 @@ async fn a_runtime_opened_later_gets_the_stored_rules() {
     assert_eq!(got["admin"][0]["rule"]["target"], "jira_project:ZED");
 }
 
+/// F1: an allow saved through the page (`PUT`) is recorded as the app's change, so a runtime opened
+/// again keeps it in force.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_put_saved_allow_survives_a_runtime_reopen() {
+    let h = H::new();
+    let (cookie, csrf) = h.session("alice", PW_CANARY).await;
+    let rules = json!([
+        rule("work", "jira_project:ABC", "read", "allow"),
+        rule("work", "jira_project:SEC", "read", "deny")
+    ]);
+    assert_eq!(
+        put_rules(&h, &cookie, &csrf, rules.clone()).await.status(),
+        StatusCode::OK
+    );
+    h.registry.close_all().await;
+    let uid = user_id_for("alice");
+    let rt = h
+        .registry
+        .runtime(&UserCtx::from_authenticated(&uid))
+        .await
+        .unwrap();
+    let in_force = rt.rules_admin().view();
+    assert!(!in_force.unconfirmed_allows);
+    let got =
+        json_body(admin_call(&h, Method::GET, "/api/me/rules", &cookie, &csrf, "").await).await;
+    assert_eq!(got["unconfirmed_allows"], false);
+    assert_eq!(got["user"].as_array().map(Vec::len), Some(2));
+}
+
+/// F1: a stored allow the app never recorded (the store was restored, or written outside the
+/// page) stays off at the next open until the user saves the list again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stored_allow_without_the_apps_record_stays_off_until_confirmed() {
+    let h = H::new();
+    let (cookie, csrf) = h.session("alice", PW_CANARY).await;
+    let uid = user_id_for("alice");
+    let allow = rule("work", "jira_project:ABC", "read", "allow");
+    h.store
+        .user_rules_replace(&uid, &[serde_json::from_value(allow.clone()).unwrap()])
+        .unwrap();
+    let rt = h
+        .registry
+        .runtime(&UserCtx::from_authenticated(&uid))
+        .await
+        .unwrap();
+    assert!(rt.rules_admin().view().unconfirmed_allows);
+    let got =
+        json_body(admin_call(&h, Method::GET, "/api/me/rules", &cookie, &csrf, "").await).await;
+    assert_eq!(got["unconfirmed_allows"], true, "{got}");
+    assert_eq!(got["user"][0]["rule"], allow);
+
+    // Saving the same list confirms it: recorded as the app's change, in force from then on.
+    let res = put_rules(&h, &cookie, &csrf, json!([allow])).await;
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(json_body(res).await["unconfirmed_allows"], false);
+    let got =
+        json_body(admin_call(&h, Method::GET, "/api/me/rules", &cookie, &csrf, "").await).await;
+    assert_eq!(got["unconfirmed_allows"], false);
+}
+
 /// The apply is refused and the rollback fails too: `rules/uncertain`, and GET shows the stored
 /// (new) list, the one the next runtime start applies.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

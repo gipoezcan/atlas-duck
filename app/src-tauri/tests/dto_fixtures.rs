@@ -722,6 +722,7 @@ fn command_errors() -> Vec<CommandError> {
         CommandError::Rules(RulesAdminError::Audit(AuditError::StorageLow)),
         CommandError::Rules(RulesAdminError::Write),
         CommandError::Rules(RulesAdminError::NotRecorded(AuditError::StorageLow)),
+        CommandError::Rules(RulesAdminError::Unreadable),
         CommandError::Admin(AdminError::InsecureScheme),
         CommandError::Admin(AdminError::Unconfirmed),
         // M10 T36 (L217): the kinds `add` used to report as `audit`.
@@ -1667,10 +1668,14 @@ fn rules_views() -> Vec<RulesView> {
                     false,
                 ),
             ],
+            unconfirmed_allows: true,
+            unreadable: false,
         },
         RulesView {
             admin: vec![],
             user: vec![],
+            unconfirmed_allows: false,
+            unreadable: true,
         },
     ]
 }

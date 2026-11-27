@@ -97,6 +97,8 @@ export function RulesPage() {
           onSave={save}
           error={error ?? undefined}
           notice={notice}
+          unconfirmedAllows={view.unconfirmed_allows}
+          unreadable={view.unreadable}
         />
       )}
     </main>

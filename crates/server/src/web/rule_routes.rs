@@ -83,6 +83,10 @@ pub async fn get(State(st): State<AppState>, user: SessionUser) -> Result<Respon
             })
             .collect()
     };
+    // What the user's runtime has in force says whether stored allow rules are off (written
+    // outside the app, or the store was restored): the page then offers to confirm them.
+    let runtime = st.registry.runtime(&user.ctx()).await?;
+    let in_force = runtime.rules_admin().view();
     let view = RulesView {
         admin: rows(st.store.admin_rules_list().map_err(store_err)?),
         user: rows(
@@ -90,6 +94,8 @@ pub async fn get(State(st): State<AppState>, user: SessionUser) -> Result<Respon
                 .user_rules(user.ctx().user_id())
                 .map_err(store_err)?,
         ),
+        unconfirmed_allows: in_force.unconfirmed_allows,
+        unreadable: in_force.unreadable,
     };
     Ok(Json(view).into_response())
 }
@@ -131,6 +137,8 @@ fn runtime_error(e: &RulesAdminError) -> ApiError {
         RulesAdminError::TooMany => ApiError::RULES_INVALID.with_reason("too_many"),
         RulesAdminError::ReadOnly => ApiError::RULES_READ_ONLY,
         RulesAdminError::NotRecorded(_) => ApiError::RULES_NOT_RECORDED,
+        // The runtime kept its previous rules: the page cannot know which list is in force.
+        RulesAdminError::Unreadable => ApiError::RULES_UNCERTAIN,
         RulesAdminError::NoConfigFile
         | RulesAdminError::ShuttingDown
         | RulesAdminError::Audit(_)

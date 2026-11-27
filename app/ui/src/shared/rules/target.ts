@@ -3,10 +3,13 @@ export type Kind = 'jira' | 'confluence';
 
 export const PREFIX: Record<Kind, string> = { jira: 'jira_project:', confluence: 'confluence_space:' };
 
-/** The keys core accepts (after upper-casing a-z). */
+/**
+ * The keys core accepts (after upper-casing a-z). A personal space key (`~user`) also takes the
+ * characters of a user name: `.`, `-` and `@`.
+ */
 export const KEY_OK: Record<Kind, RegExp> = {
   jira: /^[A-Z][A-Z0-9_]*$/,
-  confluence: /^~?[A-Z0-9_]+$/,
+  confluence: /^(?:[A-Z0-9_]+|~[A-Z0-9_.@-]+)$/,
 };
 
 /**

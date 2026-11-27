@@ -1032,7 +1032,7 @@ async fn v04_history(raw: &Raw, page: &str) -> TestResult {
             &[
                 ("version", "1"),
                 ("status", "historical"),
-                ("expand", "body.storage,version"),
+                ("expand", "body.storage,version,space"),
             ],
         )
         .await?;

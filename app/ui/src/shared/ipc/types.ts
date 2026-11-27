@@ -156,6 +156,13 @@ export interface RuleRow {
 export interface RulesView {
   admin: RuleRow[];
   user: RuleRow[];
+  /**
+   * `config.toml` lists user allow rules the app never recorded (written outside it): they stay
+   * off until the user confirms the list by saving it.
+   */
+  unconfirmed_allows: boolean;
+  /** The rule tables of `config.toml` could not be read. */
+  unreadable: boolean;
 }
 
 /** Why a release must not happen: a tagged object with the `name[3]` location. */
@@ -927,7 +934,8 @@ export type CommandError =
   /**
    * `rules_set` was refused or did not complete: `error.kind` is `invalid` (+`reason`, `index`),
    * `bad_instance`, `too_many`, `read_only`, `no_config_file`, `shutting_down`, `audit`, `write_failed`
-   * or `not_recorded` (the change applied, its `RULES_LOADED` record is missing).
+   * `not_recorded` (the change applied, its `RULES_LOADED` record is missing) or `unreadable`
+   * (saved, but another part of config.toml cannot be read, so the rules in force did not change).
    */
   | { kind: 'rules'; error: CoreError }
   /**

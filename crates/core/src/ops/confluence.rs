@@ -492,7 +492,7 @@ pub fn body_format(spec: &OperationSpec, params: &Value) -> Option<(BodyFormat, 
 }
 
 /// The registry read plan, with `body.storage` swapped for `body.view` in its `expand` for
-/// `format=view` (PD-100: `body.view,version,space,ancestors`, history `body.view,version`).
+/// `format=view` (PD-100: `body.view,version,space,ancestors`, history `body.view,version,space`).
 fn body_read_plan(ctx: &ExecCtx<'_>) -> Result<ExecPlan, ExecError> {
     let plan = generic::read_plan(ctx, ctx.params)?;
     if body_format(ctx.spec, ctx.params).map(|(f, _)| f) != Some(BodyFormat::View) {

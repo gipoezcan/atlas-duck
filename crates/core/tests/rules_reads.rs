@@ -395,6 +395,78 @@ async fn denied_read_with_failing_deny_record_is_never_releasable() -> TestResul
     Ok(())
 }
 
+const WIKI_ALLOW_DEV_DENY_SECRET: &str = "[[rules]]\ninstance = \"wiki\"\ntarget = \"confluence_space:DEV\"\napplies = \"read\"\neffect = \"allow\"\n\n[[rules]]\ninstance = \"wiki\"\ntarget = \"confluence_space:SECRET\"\napplies = \"read\"\neffect = \"deny\"\n";
+
+/// `confluence.page.history` with `version` returns a historical page body that carries its
+/// `space`, so rules decide it like a page read.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn page_history_version_in_denied_space_is_denied() -> TestResult {
+    let h = Harness::builder()
+        .confluence("wiki")
+        .extra_config(WIKI_ALLOW_DEV_DENY_SECRET)
+        .start()
+        .await?;
+    let mock = h.mock("wiki").ok_or("no wiki mock")?;
+    let mut page = common::confluence::page_with_storage("<p>old text</p>");
+    page["space"] = json!({"key": "SECRET"});
+    page["title"] = json!("TOPSECRET-TITLE");
+    common::confluence::mount_history_version(mock, "65537", 2, &page).await;
+    let (id, env) = decided_at_once(
+        &h,
+        "confluence.page.history",
+        json!({"id": "65537", "version": 2}),
+    )
+    .await?;
+    assert_eq!(env.status, Status::Denied, "{}", env.to_json_line());
+    assert_eq!(
+        env.error.clone().ok_or("no error")?.code,
+        ErrorCode::DeniedByRule
+    );
+    assert!(!env.to_json_line().contains("TOPSECRET-TITLE"));
+    assert_eq!(records(&h, &id, EventType::READ_DENIED).await?.len(), 1);
+    assert!(records(&h, &id, EventType::READ_RELEASED).await?.is_empty());
+
+    // The same read in an allowed space is released without a person.
+    let mut ok = common::confluence::page_with_storage("<p>old text</p>");
+    ok["space"] = json!({"key": "DEV"});
+    common::confluence::mount_history_version(mock, "65538", 2, &ok).await;
+    let (_, env) = decided_at_once(
+        &h,
+        "confluence.page.history",
+        json!({"id": "65538", "version": 2}),
+    )
+    .await?;
+    assert_eq!(env.status, Status::Released, "{}", env.to_json_line());
+    Ok(())
+}
+
+/// The history summary (and the label list, pinned in `rules::strip`'s tests) names a page id only
+/// and returns no space: rules can neither deny nor allow it, so it asks, a deny rule or not.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn page_history_summary_asks_even_with_deny_rule() -> TestResult {
+    let h = Harness::builder()
+        .confluence("wiki")
+        .extra_config(WIKI_ALLOW_DEV_DENY_SECRET)
+        .start()
+        .await?;
+    let mock = h.mock("wiki").ok_or("no wiki mock")?;
+    common::confluence::mount_history_summary(
+        mock,
+        "65537",
+        &json!({"latest": true, "createdBy": null,
+                "createdDate": "2026-08-20T10:00:00.000+0200",
+                "lastUpdated": {"when": "2026-08-20T10:00:00.000+0200", "number": 1},
+                "previousVersion": null, "contributors": {"publishers": {"users": []}}}),
+    )
+    .await;
+    // The summary asks, though the page may be in a denied space.
+    let id = queued(&h, "confluence.page.history", json!({"id": "65537"})).await?;
+    assert!(h.decisions().queue_get(&id).is_some(), "waits in the queue");
+    assert!(records(&h, &id, EventType::READ_DENIED).await?.is_empty());
+    assert!(records(&h, &id, EventType::READ_RELEASED).await?.is_empty());
+    Ok(())
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn denied_too_large_confluence_page_is_not_released_as_content() -> TestResult {
     // A denied page whose Markdown passes the release cap never gets a plan (it is never

@@ -17,7 +17,8 @@ vi.mock('../shared/ipc/invoke', () => ({
 const instances = instanceFixtures as unknown as InstanceView[];
 const alias = instances.find((i) => i.product === 'jira')?.alias ?? 'jira-main';
 const VIEW = rulesFixtures[0] as unknown as RulesView;
-const EMPTY: RulesView = { admin: [], user: [] };
+const UNREADABLE = rulesFixtures[1] as unknown as RulesView;
+const EMPTY: RulesView = { admin: [], user: [], unconfirmed_allows: false, unreadable: false };
 
 beforeEach(() => {
   vi.mocked(rulesGet).mockReset().mockResolvedValue(VIEW);
@@ -41,7 +42,7 @@ describe('Settings > Rules', () => {
     vi.mocked(rulesGet).mockResolvedValue(EMPTY);
     vi.mocked(rulesSet).mockImplementation((rules) =>
       Promise.resolve({
-        admin: [],
+        ...EMPTY,
         user: rules.map((rule, i) => ({ id: `id${i}`, rule, instance_known: true })),
       }),
     );
@@ -80,6 +81,38 @@ describe('Settings > Rules', () => {
     // The change is in force: the form is cleared and the list is read again.
     await waitFor(() => expect(rulesGet).toHaveBeenCalledTimes(2));
     expect((screen.getByLabelText('Project key') as HTMLInputElement).value).toBe('');
+  });
+
+  it('warns that allow rules written outside the app are off, and Confirm saves the list as it is', async () => {
+    vi.mocked(rulesSet).mockResolvedValue({ ...VIEW, unconfirmed_allows: false });
+    show();
+    expect(
+      await screen.findByText('Rules were changed outside atlas-duck. Allow rules stay off until you confirm them here.'),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm the rules' }));
+    await waitFor(() => expect(rulesSet).toHaveBeenCalledTimes(1));
+    // The file's own list goes back unchanged: that save is what records it as the user's.
+    expect(vi.mocked(rulesSet).mock.calls[0]?.[0]).toEqual(VIEW.user.map((r) => r.rule));
+    expect(await screen.findByText('The rules were saved.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Confirm the rules' })).toBeNull();
+  });
+
+  it('says so when the rules in config.toml could not be read, in German too', async () => {
+    vi.mocked(rulesGet).mockResolvedValue(UNREADABLE);
+    render(
+      <LangProvider lang="de">
+        <Rules instances={instances} reloadKey={0} readOnly={false} />
+      </LangProvider>,
+    );
+    expect(await screen.findByText(/Die Regeln in config\.toml konnten nicht gelesen werden/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Regeln bestätigen' })).toBeNull();
+  });
+
+  it('shows no warning for a list the app recorded', async () => {
+    vi.mocked(rulesGet).mockResolvedValue({ ...VIEW, unconfirmed_allows: false });
+    show();
+    await screen.findByRole('table', { name: 'Your rules' });
+    expect(screen.queryByRole('button', { name: 'Confirm the rules' })).toBeNull();
   });
 
   it('turns the editor off while config.toml is read-only', async () => {

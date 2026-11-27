@@ -5,6 +5,11 @@ export const rules: Dict['rules'] = {
   title: 'Regeln',
   intro:
     'Eine Regel lässt atlas-duck einen Lesezugriff übergeben oder einen Schreibzugriff genehmigen, ohne zu fragen, oder ihn ohne Rückfrage ablehnen. Gilt für etwas keine Regel, fragt atlas-duck weiterhin Sie. Eine Regel zum Ablehnen gewinnt immer gegen eine Regel zum Erlauben.',
+  unconfirmed:
+    'Die Regeln wurden außerhalb von atlas-duck geändert. Regeln zum Erlauben bleiben ausgeschaltet, bis Sie sie hier bestätigen.',
+  confirm: 'Regeln bestätigen',
+  unreadable:
+    'Die Regeln in config.toml konnten nicht gelesen werden; bis Sie sie korrigieren oder neu speichern, fragt atlas-duck bei jeder Anfrage nach.',
   loading: 'Die Regeln werden geladen',
   load_failed: 'Die Regeln konnten nicht geladen werden',
   retry: 'Erneut versuchen',
@@ -52,7 +57,7 @@ export const rules: Dict['rules'] = {
   key_invalid: {
     jira: 'Ein Jira-Projektschlüssel beginnt mit einem Buchstaben und enthält nur Buchstaben, Ziffern und Unterstriche.',
     confluence:
-      'Ein Confluence-Bereichsschlüssel enthält nur Buchstaben, Ziffern und Unterstriche; ein persönlicher Bereich beginnt mit ~.',
+      'Ein Confluence-Bereichsschlüssel enthält nur Buchstaben, Ziffern und Unterstriche; ein persönlicher Bereich beginnt mit ~ und darf zusätzlich Punkt, Bindestrich und @ enthalten.',
   },
   duplicate: 'Diese Regel gibt es schon.',
   save_failed: 'Die Regeln konnten nicht gespeichert werden.',
@@ -68,6 +73,8 @@ export const rules: Dict['rules'] = {
     write_failed: 'config.toml konnte nicht geschrieben werden; die Regeln bleiben, wie sie waren.',
     not_recorded:
       'Die Änderung wurde vorgenommen, aber das Audit-Protokoll konnte den neuen Regelsatz nicht aufzeichnen. Er wird bei der nächsten Änderung oder beim nächsten Start aufgezeichnet.',
+    unreadable:
+      'Die Regeln wurden gespeichert, aber ein anderer Teil von config.toml ließ sich nicht lesen, daher gelten weiter die bisherigen Regeln. Korrigieren Sie config.toml und speichern Sie dann erneut.',
     other: 'Die Regeln konnten nicht gespeichert werden.',
   },
 };

@@ -448,7 +448,12 @@ export const isRuleRow = (v: unknown): v is RuleRow =>
 
 /** `rules_get` / `rules_set`. */
 export const isRulesView = (v: unknown): v is RulesView =>
-  fields(v, { admin: arrayOf(isRuleRow), user: arrayOf(isRuleRow) });
+  fields(v, {
+    admin: arrayOf(isRuleRow),
+    user: arrayOf(isRuleRow),
+    unconfirmed_allows: isBool,
+    unreadable: isBool,
+  });
 
 export const isPruneReport = (v: unknown): v is PruneReport => {
   if (!rec(v)) return false;

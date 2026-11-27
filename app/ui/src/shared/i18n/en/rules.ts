@@ -6,6 +6,10 @@ export const rules = {
   title: 'Rules',
   intro:
     'A rule lets atlas-duck release a read or approve a write for one Jira project or Confluence space without asking, or refuse it without asking. Anything no rule covers still asks you. A deny rule always wins over an allow rule.',
+  unconfirmed: 'Rules were changed outside atlas-duck. Allow rules stay off until you confirm them here.',
+  confirm: 'Confirm the rules',
+  unreadable:
+    'The rules in config.toml could not be read; all requests ask until you fix or re-save them.',
   loading: 'Loading the rules',
   load_failed: 'Could not load the rules',
   retry: 'Try again',
@@ -54,7 +58,7 @@ export const rules = {
   key_invalid: {
     jira: 'A Jira project key starts with a letter and has only letters, digits and underscores.',
     confluence:
-      'A Confluence space key has only letters, digits and underscores; a personal space starts with ~.',
+      'A Confluence space key has only letters, digits and underscores; a personal space starts with ~ and may also contain dots, dashes and @.',
   },
   duplicate: 'This rule exists already.',
   save_failed: 'The rules could not be saved.',
@@ -71,6 +75,8 @@ export const rules = {
     write_failed: 'config.toml could not be written; the rules stay as they were.',
     not_recorded:
       'The change was made, but the audit log could not record the new rule set. It is recorded with the next change or the next start.',
+    unreadable:
+      'The rules were saved, but another part of config.toml could not be read, so the rules in force did not change. Fix config.toml, then save again.',
     other: 'The rules could not be saved.',
   },
 } as const;

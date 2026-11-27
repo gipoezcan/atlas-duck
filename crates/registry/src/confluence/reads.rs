@@ -425,7 +425,7 @@ pub(crate) const PAGE_HISTORY: OperationSpec = OperationSpec {
                 },
                 QueryParam {
                     name: "expand",
-                    value: QueryValue::Const("body.storage,version"),
+                    value: QueryValue::Const("body.storage,version,space"),
                 },
             ],
             body: BodySource::None,
@@ -448,7 +448,7 @@ pub(crate) const PAGE_HISTORY: OperationSpec = OperationSpec {
     redaction_rules: RedactionRules {
         copies: &[],
         mirrors: &[],
-        url_fields: &["_links.*", "self"],
+        url_fields: &["_links.*", "space._links.*", "self"],
     },
     result_example: schemas::PAGE_HISTORY_EXAMPLE,
     result_example_sparse: schemas::PAGE_HISTORY_EXAMPLE_SPARSE,

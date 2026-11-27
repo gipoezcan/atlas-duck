@@ -12,6 +12,8 @@
         }
       }
     ],
+    "unconfirmed_allows": true,
+    "unreadable": false,
     "user": [
       {
         "id": "52ced2b8e868223b",
@@ -37,6 +39,8 @@
   },
   {
     "admin": [],
+    "unconfirmed_allows": false,
+    "unreadable": true,
     "user": []
   }
 ]
