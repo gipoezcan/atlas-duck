@@ -27,7 +27,7 @@ use axum::routing::{MethodRouter, delete, get, post, put};
 
 use crate::csrf::{CSRF_HEADER, origin_ok, token_ok};
 use crate::errors::ApiError;
-use crate::health::{self, Health};
+use crate::health::Health;
 use crate::login::LoginService;
 use crate::runtime::Registry;
 use crate::session::{SessionTable, cookie_value};
@@ -173,7 +173,7 @@ pub const ROUTES: &[(&str, &str, Access)] = &[
 /// its row does (`web::tests` pins that every non-bearer row has a handler).
 pub(crate) fn handler(method: &str, path: &str) -> Option<MethodRouter<AppState>> {
     Some(match (method, path) {
-        ("GET", "/healthz") => get(health::healthz),
+        ("GET", "/healthz") => get(healthz),
         ("GET", "/readyz") => get(readyz),
         ("GET", "/assets/{name}") => get(asset),
         ("POST", "/api/login") => post(auth_routes::login),
@@ -261,6 +261,20 @@ pub fn router(state: AppState) -> Router {
             count_requests,
         ))
         .with_state(state)
+}
+
+/// Liveness: fails only when the server store has not answered for too long (outside
+/// maintenance), so the kubelet restarts a process that cannot recover on its own.
+async fn healthz(State(st): State<AppState>) -> Response {
+    if st.health.alive(st.registry.maintenance()) {
+        "ok".into_response()
+    } else {
+        (
+            axum::http::StatusCode::SERVICE_UNAVAILABLE,
+            "store_unavailable",
+        )
+            .into_response()
+    }
 }
 
 async fn readyz(State(st): State<AppState>) -> Response {

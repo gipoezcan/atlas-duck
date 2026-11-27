@@ -46,7 +46,12 @@ The server serves the end-user guide (English and German, server set) under `/do
 - Unknown pages, languages or paths answer a plain 404; the guide never reflects the request path.
 ## Health
 
-- `/healthz`: `ok` while the process serves. Used by the liveness and startup probes.
+- `/healthz`: `ok` while the process serves. Used by the liveness and startup probes. Answers
+  503 `store_unavailable` once the server store has failed every check, or one check has hung,
+  for 5 minutes (outside maintenance), so the kubelet restarts the pod. Without this, a store
+  that stops answering (the NFS volume, 2026-11-20) leaves the pod unready but alive until
+  someone restarts it by hand. The log has `store_unavailable` with SQLite's error text at the
+  start of such a spell and `store_recovered` at its end.
 - `/readyz`: JSON `{ready, reasons, degraded, checks, directory, offboarding, scripts}`.
   - 503 when `reasons` is not empty:
     - `store_unavailable`: the server store does not answer.
