@@ -75,7 +75,11 @@ fn item_id(item: &Value, it: ItemTarget) -> Option<String> {
         {
             get_path(item, p).and_then(id_string)
         }
-        _ => item.get("id").and_then(id_string),
+        // A pruned `confluence.search` result has its content id under `content.id`.
+        _ => item
+            .get("id")
+            .or_else(|| item.pointer("/content/id"))
+            .and_then(id_string),
     }
 }
 

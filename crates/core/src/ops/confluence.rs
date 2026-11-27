@@ -321,15 +321,52 @@ const SEARCH_RESULT_KEYS: [(&str, Option<&[&str]>); 7] = [
     ("space", Some(&["key"])),
 ];
 
-/// The space key of a `/display/KEY[/...]` or `/spaces/KEY[/...]` URL path (query and fragment
-/// ignored); `None` for any other shape. The key text is kept as sent (`~user` included).
+/// The space key of a `.../display/KEY[/...]` or `.../spaces/KEY[/...]` URL path (query and
+/// fragment ignored; a context-path prefix such as `/confluence` or `/wiki` is allowed); `None`
+/// for any other shape. The key text is kept as sent (`~user` included).
 fn space_key_from_display_url(url: &str) -> Option<&str> {
     let path = url.split(['?', '#']).next()?;
-    let rest = path
-        .strip_prefix("/display/")
-        .or_else(|| path.strip_prefix("/spaces/"))?;
-    let key = rest.split('/').next()?;
-    (!key.is_empty()).then_some(key)
+    let segments: Vec<&str> = path.split('/').collect();
+    let at = segments
+        .iter()
+        .position(|s| *s == "display" || *s == "spaces")?;
+    let key = segments.get(at + 1)?;
+    (!key.is_empty()).then_some(*key)
+}
+
+/// The list ops whose items carry a `space` (`expand=space`): the four ops that are not page.get.
+pub(crate) fn is_space_list_op(op_id: &str) -> bool {
+    matches!(
+        op_id,
+        "confluence.page.children"
+            | "confluence.comment.list"
+            | "confluence.attachment.list"
+            | "confluence.page.find"
+    )
+}
+
+/// Reduces each item's `space` object to `{"key": KEY}` (the full object carries absolute
+/// `_links` and names); a missing or non-string key removes `space` (the rules then fail closed).
+pub(crate) fn reduce_space_to_key(items: &mut [Value]) {
+    for item in items {
+        let Some(map) = item.as_object_mut() else {
+            continue;
+        };
+        let key = map
+            .get("space")
+            .and_then(|s| s.get("key"))
+            .and_then(Value::as_str)
+            .filter(|k| !k.is_empty())
+            .map(str::to_owned);
+        match key {
+            Some(k) => {
+                map.insert("space".to_owned(), serde_json::json!({ "key": k }));
+            }
+            None => {
+                map.remove("space");
+            }
+        }
+    }
 }
 
 /// The space of one search result: `content.space.key`, else the key parsed from
@@ -755,6 +792,9 @@ mod space_tests {
             ("/display/~jdoe/Home", "~jdoe"),
             ("/spaces/XYZ", "XYZ"),
             ("/spaces/XYZ/pages/123/Title", "XYZ"),
+            ("/confluence/display/KEY/Home", "KEY"),
+            ("/wiki/spaces/KEY/overview", "KEY"),
+            ("/spaces/KIDICAPNEOPM/overview", "KIDICAPNEOPM"),
         ] {
             let out = pruned(json!({
                 "content": {"id": "1"},
@@ -778,5 +818,20 @@ mod space_tests {
             }));
             assert!(out.get("space").is_none(), "{out}");
         }
+    }
+
+    #[test]
+    fn list_ops_reduce_space_to_key() {
+        let full = json!({"id": 5, "key": "KEY", "name": "N", "type": "global",
+            "_links": {"webui": "https://c.example/display/KEY", "self": "https://c.example/x"}});
+        let mut items = [
+            json!({"id": "1", "space": full}),
+            json!({"id": "2", "space": {"name": "no key"}}),
+            json!({"id": "3"}),
+        ];
+        super::reduce_space_to_key(&mut items);
+        assert_eq!(items[0]["space"], json!({"key": "KEY"}));
+        assert!(items[1].get("space").is_none());
+        assert!(items[2].get("space").is_none());
     }
 }

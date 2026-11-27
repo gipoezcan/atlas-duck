@@ -2135,10 +2135,18 @@ pub(super) fn result_body<'a>(
             dropped = u64::try_from(before - items.len()).unwrap_or(u64::MAX);
             confluence::prune_search(&mut body, &mut items);
         }
+        if confluence::is_space_list_op(spec.id) {
+            confluence::reduce_space_to_key(&mut items);
+        }
         if let Some(o) = body.as_object_mut() {
             o.insert(paging.items_key.to_owned(), Value::Array(items));
         }
         return Ok((body, dropped));
+    }
+    if confluence::is_space_list_op(spec.id)
+        && let Some(Value::Array(items)) = body.get_mut("results")
+    {
+        confluence::reduce_space_to_key(items);
     }
     Ok((body, 0))
 }
@@ -2339,6 +2347,77 @@ mod tests {
     use super::*;
 
     type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+    /// Normalized list and search bodies carry only `space.key`, and classify by it: a denied
+    /// space's items are dropped by the strip plan.
+    #[test]
+    fn normalized_space_lists_classify_end_to_end() -> TestResult {
+        use crate::rules::{Applies, Effect, Rule, RuleSet, Target, plan};
+        let full = |key: &str| {
+            json!({"id": 1, "key": key, "name": "N",
+                "_links": {"webui": "https://c.example/x", "self": "https://c.example/y"}})
+        };
+        let rule = |t: &str, effect| -> Result<Rule, String> {
+            Ok(Rule {
+                instance: "i".into(),
+                target: Target::parse(t).map_err(|e| format!("{e:?}"))?,
+                applies: Applies::Read,
+                effect,
+            })
+        };
+        let rules = RuleSet {
+            admin: vec![],
+            user: vec![
+                rule("confluence_space:DEV", Effect::Allow)?,
+                rule("confluence_space:SECRET", Effect::Deny)?,
+            ],
+        };
+        for op in [
+            "confluence.page.children",
+            "confluence.comment.list",
+            "confluence.attachment.list",
+            "confluence.page.find",
+            "confluence.search",
+        ] {
+            let item = |id: &str, key: &str| {
+                if op == "confluence.search" {
+                    json!({"content": {"id": id, "type": "page", "space": full(key)},
+                        "title": "t", "resultGlobalContainer": {"title": "T"}})
+                } else {
+                    json!({"id": id, "title": "t", "space": full(key)})
+                }
+            };
+            let raw = json!({"results": [item("1", "DEV"), item("2", "SECRET")]});
+            let bytes = serde_json::to_vec(&raw)?;
+            let spec = atlas_duck_registry::get(op).ok_or("spec")?;
+            let (mut body, _) = result_body(spec, [bytes.as_slice()]).map_err(|_| "body")?;
+            for r in body["results"].as_array().ok_or("results")? {
+                assert_eq!(
+                    r["space"],
+                    json!({"key": r["space"]["key"].clone()}),
+                    "{op}"
+                );
+                assert!(r["space"]["key"].is_string(), "{op}");
+            }
+            if op == "confluence.page.find" {
+                // Classified by its `space` param, not by its items.
+                continue;
+            }
+            let p = plan(
+                op,
+                atlas_duck_registry::OpClass::Read,
+                "i",
+                &json!({"id": "9", "cql": "x", "space": "DEV", "title": "t"}),
+                &body,
+                &rules,
+                true,
+            );
+            assert_eq!(p.drop_items, vec!["2"], "{op}");
+            crate::rules::apply(op, &mut body, &p);
+            assert_eq!(body["results"].as_array().map(Vec::len), Some(1), "{op}");
+        }
+        Ok(())
+    }
 
     #[test]
     fn error_text_joins_and_caps() -> TestResult {
