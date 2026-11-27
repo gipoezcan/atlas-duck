@@ -108,17 +108,38 @@ Changes to administrator rules are not written to your log. They are recorded in
 Rules decide only when atlas-duck can tell with certainty where a request lands. Otherwise the request waits for you, even under an allow rule.
 
 - **Writes that always ask.** Some writes never resolve a project or space in their preview: Jira comments, worklogs, issue links and moving issues between sprints or the backlog; Confluence labels and attachments. A write you edited yourself, and a write that came back from the stale check, also wait for you.
-- **Reads that can be denied but never allowed.** Some Jira reads do not carry the issue key in their result (lists of comments or worklogs, transitions, edit and create metadata), and neither do the Confluence label list and page history. A deny rule refuses them; an allow rule does not release them.
+- **Reads that can be denied but never allowed.** Some Jira reads do not carry the issue key in their result (lists of comments or worklogs, transitions, edit and create metadata). The request names the issue, so a deny rule refuses them; an allow rule does not release them.
+- **Reads that rules cannot decide at all.** The Confluence label list and the page history summary name only a page id, and their result carries no space. A rule can neither deny nor allow them: they always wait for you, even when the page sits in a denied space. The Jira attachment details are in the same group. A historical version of a page (page history with a version) is different: it returns the page body with its space, so it is decided like a page read.
 - **Too large to read.** A Confluence page that is too large to convert and that sits in a denied space shows as a "too large" outcome card without content. It is not denied automatically, and nothing of it reaches the agent.
 - **Several targets.** A request with several targets is denied if any target is denied; it is approved or released automatically only when every target is allowed.
 
 ## What a rule does not hide {#leaks}
 
-atlas-duck removes denied items and the structured references to them. It does not edit text, because that would change what you approve and break the promise that you decide on exactly what is sent. Three things therefore stay possible, and you should know them before you rely on a deny rule:
+atlas-duck removes denied items and the structured references to them. It does not edit text, because that would change what you approve and break the promise that you decide on exactly what is sent. A few things therefore stay possible, and you should know them before you rely on a deny rule:
 
 - **Mentions in text.** An issue key or a page title of a denied project or space inside the free text of allowed content (a description, a comment, a page body) stays. The agent can read it there.
 - **Epic links.** The epic link of a Jira issue (a custom field) is not removed, so an allowed issue can still name its epic in a denied project.
 - **Your own log.** For a search, for a page read by its id, or for a moved issue, atlas-duck can only tell that the item is denied after it has fetched it. That fetch and its preview are in your own audit chain, and never reach the agent.
+- **Boards and sprints.** The lists of boards and sprints (their names, and the project a board is located in) are not covered by rules. They always wait for you.
+- **An instance you add again.** If you remove an instance and later add one with the same alias, the old rules of that alias apply to it again, your own and an administrator's. Check the list after you add an instance back.
+
+## Rules written outside atlas-duck {#outside-edits}
+
+An allow rule only counts if you saved it on the Rules page. The rules live in the file `config.toml`, which other programs can change too, an agent that runs as you among them. atlas-duck therefore keeps your deny rules from the file whatever happened to it, but ignores allow rules it did not see you save: it compares the file with the list you last saved on the Rules page, and if they differ, every allow rule stays off. The difference is recorded in your audit log as a change to the configuration that was not applied.
+
+When that happens the Rules page says "Rules were changed outside atlas-duck. Allow rules stay off until you confirm them here." Check the list, then choose "Confirm the rules" to switch your allow rules on. Saving any change to the list confirms it as well. If the rules in `config.toml` cannot be read at all (a table is damaged), the page says so, and atlas-duck asks about every request until you fix the file or save the rules again.
+
+::: server
+
+On the server the same happens when your rules in the server's store do not match what you last saved on the page, for example after a restore from a backup: the allow rules stay off until you confirm them on the Rules page.
+
+:::
+
+::: server
+
+If saving fails, the [Error reference](error-reference#err-rules-read-only) explains the rules codes, for example `rules/read_only` and `rules/not_recorded`.
+
+:::
 
 ::: server
 

@@ -115,13 +115,23 @@ key material, PATs or audit contents.
   (`INSTANCE_ADDED` / `INSTANCE_REMOVED`), and users see the base URL before storing a PAT.
 - **Admin rules are a trust-relevant control (M18).** An admin deny or always-ask rule changes
   what every user's agents can read or write, and a user cannot override it. Rule changes are
-  anchored (`RULE_ADDED` / `RULE_REMOVED`, with instance, target, applies and effect) and never
-  written to users' chains; each user's chain records the effective set it applied
+  anchored (`RULE_ADDED` / `RULE_REMOVED`, with instance, target, applies and effect) before the
+  change is made, so a change whose anchor row cannot be written is refused and changes nothing
+  (`store/unavailable`); they are never written to users' chains. Each user's chain records the
+  effective set it applied
   (`RULES_LOADED`) and, with every automatic decision, the deciding rule. Admins can only deny or
   make a person decide: they cannot allow, so a rule can never release or approve anything for
   a user. They still cannot see users' own rules or which requests a rule decided. Accepted
   leaks (free-text mentions of a denied key or title inside allowed content, Jira epic links) are
   listed in ADR 0005.
+- **A user's allow rules need the app's own record (M18).** A user's rules reach the runtime as
+  `[[rules]]` in its generated `config.toml`, and on the desktop the agent can edit that file as
+  the same OS user. A runtime therefore honours user allow rules only when the file's list equals
+  the list of the latest app-recorded change in that user's chain (`CONFIG_CHANGED`, source `app`,
+  key `rules`); deny rules always count. Otherwise the allows are ignored, a `source: file` record
+  is written, and the rules page asks the user to confirm. In server mode the store is the
+  truth and the page's save is the app's record, so a stored list that was not saved there (a
+  restored backup) keeps its allows off until the user saves it again. ADR 0005 has the details.
 
 - **OAuth clients choose their own name.** Any MCP client can register (rate limited per IP,
   capped in total); its name is its own claim, and the consent page says so. What protects the

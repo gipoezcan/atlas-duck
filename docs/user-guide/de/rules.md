@@ -108,17 +108,38 @@ Im Audit-Protokoll ist eine automatische Entscheidung ein Eintrag wie eine manue
 Eine Regel entscheidet nur, wenn atlas-duck sicher sagen kann, wohin eine Anfrage zielt. Andernfalls wartet die Anfrage auf Sie, auch bei einer Regel zum Erlauben.
 
 - **Schreibvorgänge, die immer fragen.** Bei manchen Schreibvorgängen ergibt die Vorschau nie ein Projekt oder einen Bereich: Jira-Kommentare, Arbeitszeiterfassungen, Vorgangsverknüpfungen und das Verschieben von Vorgängen zwischen Sprints oder ins Backlog; Confluence-Labels und Anhänge. Auch ein Schreibvorgang, den Sie selbst bearbeitet haben, und einer, der von der Prüfung auf Änderungen zurückkam, wartet auf Sie.
-- **Lesezugriffe, die sich ablehnen, aber nie erlauben lassen.** Manche Jira-Lesezugriffe tragen den Vorgangsschlüssel nicht in ihrem Ergebnis (Listen von Kommentaren oder Arbeitszeiten, Übergänge, Metadaten zum Bearbeiten und Anlegen), ebenso die Label-Liste und der Seitenverlauf in Confluence. Eine Regel zum Ablehnen weist sie ab; eine Regel zum Erlauben gibt sie nicht frei.
+- **Lesezugriffe, die sich ablehnen, aber nie erlauben lassen.** Manche Jira-Lesezugriffe tragen den Vorgangsschlüssel nicht in ihrem Ergebnis (Listen von Kommentaren oder Arbeitszeiten, Übergänge, Metadaten zum Bearbeiten und Anlegen). Die Anfrage nennt den Vorgang, deshalb weist eine Regel zum Ablehnen sie ab; eine Regel zum Erlauben gibt sie nicht frei.
+- **Lesezugriffe, über die Regeln gar nicht entscheiden können.** Die Label-Liste und die Verlaufsübersicht einer Seite in Confluence nennen nur eine Seiten-ID, und ihr Ergebnis enthält keinen Bereich. Eine Regel kann sie weder ablehnen noch erlauben: Sie warten immer auf Sie, auch wenn die Seite in einem abgelehnten Bereich liegt. Die Details eines Jira-Anhangs gehören in dieselbe Gruppe. Anders ist eine frühere Version einer Seite (Seitenverlauf mit Version): Sie liefert den Seitentext samt Bereich und wird deshalb wie das Lesen einer Seite entschieden.
 - **Zu groß zum Lesen.** Eine Confluence-Seite, die zu groß für die Umwandlung ist und in einem abgelehnten Bereich liegt, erscheint als Ergebniskarte „zu groß“ ohne Inhalt. Sie wird nicht automatisch abgelehnt, und nichts davon erreicht den Agenten.
 - **Mehrere Ziele.** Eine Anfrage mit mehreren Zielen wird abgelehnt, sobald ein Ziel abgelehnt ist; automatisch genehmigt oder freigegeben wird sie nur, wenn jedes Ziel erlaubt ist.
 
 ## Was eine Regel nicht verbirgt {#leaks}
 
-atlas-duck entfernt abgelehnte Einträge und die strukturierten Verweise darauf. Text bearbeitet es nicht, denn das würde verändern, was Sie genehmigen, und das Versprechen brechen, dass Sie über genau das entscheiden, was gesendet wird. Drei Dinge bleiben deshalb möglich, und Sie sollten sie kennen, bevor Sie sich auf eine Regel zum Ablehnen verlassen:
+atlas-duck entfernt abgelehnte Einträge und die strukturierten Verweise darauf. Text bearbeitet es nicht, denn das würde verändern, was Sie genehmigen, und das Versprechen brechen, dass Sie über genau das entscheiden, was gesendet wird. Einige Dinge bleiben deshalb möglich, und Sie sollten sie kennen, bevor Sie sich auf eine Regel zum Ablehnen verlassen:
 
 - **Erwähnungen im Text.** Ein Vorgangsschlüssel oder ein Seitentitel eines abgelehnten Projekts oder Bereichs im Freitext erlaubter Inhalte (einer Beschreibung, einem Kommentar, einem Seitentext) bleibt stehen. Der Agent kann ihn dort lesen.
 - **Epic-Verknüpfungen.** Die Epic-Verknüpfung eines Jira-Vorgangs (ein benutzerdefiniertes Feld) wird nicht entfernt. Ein erlaubter Vorgang kann also weiterhin sein Epic in einem abgelehnten Projekt nennen.
 - **Ihr eigenes Protokoll.** Bei einer Suche, bei einer Seite, die über ihre ID gelesen wird, oder bei einem verschobenen Vorgang kann atlas-duck erst nach dem Abruf feststellen, dass der Eintrag abgelehnt ist. Dieser Abruf und seine Vorschau stehen in Ihrer eigenen Audit-Kette und erreichen den Agenten nie.
+- **Boards und Sprints.** Die Listen der Boards und Sprints (ihre Namen und das Projekt, in dem ein Board liegt) decken Regeln nicht ab. Sie warten immer auf Sie.
+- **Eine Instanz, die Sie erneut hinzufügen.** Entfernen Sie eine Instanz und fügen später eine mit demselben Alias hinzu, gelten die alten Regeln dieses Alias wieder für sie, Ihre eigenen und die eines Administrators. Prüfen Sie die Liste, nachdem Sie eine Instanz wieder hinzugefügt haben.
+
+## Regeln, die außerhalb von atlas-duck geschrieben wurden {#outside-edits}
+
+Eine Regel zum Erlauben zählt nur, wenn Sie sie auf der Seite „Regeln“ gespeichert haben. Die Regeln stehen in der Datei `config.toml`, die auch andere Programme ändern können, darunter ein Agent, der unter Ihrem Konto läuft. atlas-duck übernimmt deshalb Ihre Regeln zum Ablehnen aus der Datei, was auch mit ihr geschehen ist, ignoriert aber Regeln zum Erlauben, die es Sie nicht hat speichern sehen: Es vergleicht die Datei mit der Liste, die Sie zuletzt auf der Seite „Regeln“ gespeichert haben, und weichen beide voneinander ab, bleiben alle Regeln zum Erlauben ausgeschaltet. Der Unterschied steht in Ihrem Audit-Protokoll als nicht angewendete Änderung der Konfiguration.
+
+Dann sagt die Seite „Regeln“: „Die Regeln wurden außerhalb von atlas-duck geändert. Regeln zum Erlauben bleiben ausgeschaltet, bis Sie sie hier bestätigen.“ Prüfen Sie die Liste und wählen Sie dann „Regeln bestätigen“, um Ihre Regeln zum Erlauben einzuschalten. Auch jede gespeicherte Änderung der Liste bestätigt sie. Lassen sich die Regeln in `config.toml` gar nicht lesen (eine Tabelle ist beschädigt), sagt die Seite das, und atlas-duck fragt bei jeder Anfrage nach, bis Sie die Datei korrigieren oder die Regeln neu speichern.
+
+::: server
+
+Auf dem Server geschieht dasselbe, wenn Ihre Regeln im Speicher des Servers nicht zu dem passen, was Sie zuletzt auf der Seite gespeichert haben, zum Beispiel nach dem Einspielen einer Sicherung: Die Regeln zum Erlauben bleiben ausgeschaltet, bis Sie sie auf der Seite „Regeln“ bestätigen.
+
+:::
+
+::: server
+
+Schlägt das Speichern fehl, erklärt die [Fehlerreferenz](error-reference#err-rules-read-only) die Regel-Codes, zum Beispiel `rules/read_only` und `rules/not_recorded`.
+
+:::
 
 ::: server
 

@@ -10,7 +10,7 @@
     {"id": "scripts", "title": "Skripte", "file": "scripts.html", "anchors": ["what-are-scripts", "running-scripts", "limits", "stopping"]},
     {"id": "audit", "title": "Audit-Protokoll", "file": "audit.html", "anchors": ["audit-log", "verify", "export", "verify-export", "retention", "integrity-incident"]},
     {"id": "settings", "title": "Einstellungen", "file": "settings.html", "anchors": ["language", "notifications"]},
-    {"id": "rules", "title": "Regeln", "file": "rules.html", "anchors": ["rules", "rule-fields", "precedence", "what-happens", "agent-view", "history", "limits", "leaks", "admin-rules"]},
+    {"id": "rules", "title": "Regeln", "file": "rules.html", "anchors": ["rules", "rule-fields", "precedence", "what-happens", "agent-view", "history", "limits", "leaks", "outside-edits", "admin-rules"]},
     {"id": "admin", "title": "Administration", "file": "admin.html", "anchors": ["users-and-roles", "instances-admin", "maintenance"]},
     {"id": "auditor", "title": "Auditor", "file": "auditor.html", "anchors": ["auditor-role", "reading-the-audit", "auditor-exports"]},
     {"id": "troubleshooting", "title": "Fehlerbehebung", "file": "troubleshooting.html", "anchors": ["cannot-connect", "token-rejected", "nothing-happens", "locked", "audit-storage"]},
