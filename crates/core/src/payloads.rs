@@ -1216,15 +1216,26 @@ pub fn write_approved(
     requests: &[RequestRecord],
     edited: bool,
 ) -> NewEvent {
-    let ev = event(
-        ctx,
-        EventType::WRITE_APPROVED,
-        json!({
-            "candidate_rev": rev_json(rev),
-            "request_set_hash": hex::encode(request_set_hash(requests)),
-            "requests": requests_to_json(requests),
-        }),
-    );
+    write_approved_by(ctx, rev, requests, edited, None)
+}
+
+/// [`write_approved`] of a decision a rule made (`by_rule`), or of a person's (`None`).
+pub fn write_approved_by(
+    ctx: &EventCtx,
+    rev: &CandidateRev,
+    requests: &[RequestRecord],
+    edited: bool,
+    by_rule: Option<&ByRule>,
+) -> NewEvent {
+    let mut payload = json!({
+        "candidate_rev": rev_json(rev),
+        "request_set_hash": hex::encode(request_set_hash(requests)),
+        "requests": requests_to_json(requests),
+    });
+    if let (Some(by), Some(o)) = (by_rule, payload.as_object_mut()) {
+        o.insert("by_rule".into(), by.json());
+    }
+    let ev = event(ctx, EventType::WRITE_APPROVED, payload);
     if edited {
         flagged(
             decided(ev, DecisionColumn::ApproveEdited),
@@ -1235,14 +1246,25 @@ pub fn write_approved(
     }
 }
 
-/// `WRITE_DENIED {reason, hint}` (the attached hint, if any, §5.4 step 2), decision `deny`.
+/// `WRITE_DENIED {reason, hint}` (the attached hint, if any, §5.4 step 2), decision `deny`. A
+/// rule's denial carries `by_rule` (and no reason).
 pub fn write_denied(ctx: &EventCtx, reason: Option<&str>, hint: Option<&Value>) -> NewEvent {
+    write_denied_by(ctx, reason, hint, None)
+}
+
+/// [`write_denied`] of a decision a rule made (`by_rule`), or of a person's (`None`).
+pub fn write_denied_by(
+    ctx: &EventCtx,
+    reason: Option<&str>,
+    hint: Option<&Value>,
+    by_rule: Option<&ByRule>,
+) -> NewEvent {
+    let mut payload = json!({ "reason": reason, "hint": hint });
+    if let (Some(by), Some(o)) = (by_rule, payload.as_object_mut()) {
+        o.insert("by_rule".into(), by.json());
+    }
     decided(
-        event(
-            ctx,
-            EventType::WRITE_DENIED,
-            json!({ "reason": reason, "hint": hint }),
-        ),
+        event(ctx, EventType::WRITE_DENIED, payload),
         DecisionColumn::Deny,
     )
 }

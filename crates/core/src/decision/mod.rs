@@ -460,13 +460,13 @@ fn decidable(p: Phase) -> bool {
 /// never stored with a revision. Both are Caution; neither disables Approve, both keep the item
 /// out of a batch approval.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-struct Flags {
+pub(crate) struct Flags {
     duplicate_of: Option<String>,
     similar: Option<SimHit>,
 }
 
 impl Flags {
-    fn of(engine: &Engine, e: &RequestEntry) -> Flags {
+    pub(crate) fn of(engine: &Engine, e: &RequestEntry) -> Flags {
         let index = engine.similarity();
         let duplicate_of = index
             .duplicates(&e.params_sha256, &e.head.request_id)
@@ -481,7 +481,7 @@ impl Flags {
         }
     }
 
-    fn any(&self) -> bool {
+    pub(crate) fn any(&self) -> bool {
         self.duplicate_of.is_some() || self.similar.is_some()
     }
 
@@ -1642,10 +1642,37 @@ async fn approve_write(
     entry: &Arc<RequestEntry>,
     rev: CandidateRev,
 ) -> Result<DecisionOutcome, DecisionError> {
+    approve_write_as(engine, entry, rev, None).await
+}
+
+/// The current revision of a write the rules decided to approve: the manual approval's machinery
+/// (same list, hash check, `WRITE_APPROVED`, stale check), as [`Event::AutoApprove`] (no opened
+/// check) with `by_rule` in the record. A step that is refused records nothing: no person
+/// submitted anything, and the write stays for one.
+pub(crate) async fn auto_approve_write(
+    engine: &Arc<Engine>,
+    entry: &Arc<RequestEntry>,
+    by: ByRule,
+) -> Result<DecisionOutcome, DecisionError> {
+    let rev = current_candidate_rev(entry);
+    approve_write_as(engine, entry, rev, Some(&by)).await
+}
+
+async fn approve_write_as(
+    engine: &Arc<Engine>,
+    entry: &Arc<RequestEntry>,
+    rev: CandidateRev,
+    by: Option<&ByRule>,
+) -> Result<DecisionOutcome, DecisionError> {
     let dec = SubmittedDecision::Approve;
-    let event = Event::Approve { rev: rev.counter };
+    let auto = by.is_some();
+    let event = if auto {
+        Event::AutoApprove { rev: rev.counter }
+    } else {
+        Event::Approve { rev: rev.counter }
+    };
     if let Err(rej) = dry_step(entry, |_| event, Some(&rev)) {
-        return Err(rejected(engine, entry, rej, rev.counter, dec).await);
+        return Err(refuse(engine, entry, rej, rev.counter, dec, auto).await);
     }
     let Some((records, hash, edited)) = write::approval(entry) else {
         return Err(DecisionError::NotDecidable);
@@ -1656,11 +1683,18 @@ async fn approve_write(
         let r = Rejection::StaleRev {
             current: at.current.counter,
         };
-        return Err(rejected(engine, entry, (r, at), rev.counter, dec).await);
+        return Err(refuse(engine, entry, (r, at), rev.counter, dec, auto).await);
     }
     let ctx = entry.ctx.clone();
+    let by_rule = by.cloned();
     let record = move |_: &crate::lifecycle::model::Model| {
-        vec![payloads::write_approved(&ctx, &rev, &records, edited)]
+        vec![payloads::write_approved_by(
+            &ctx,
+            &rev,
+            &records,
+            edited,
+            by_rule.as_ref(),
+        )]
     };
     match engine
         .transition_with(
@@ -1677,6 +1711,10 @@ async fn approve_write(
             write::start_stale_check(engine, entry, rev.counter);
             Ok(outcome(entry))
         }
+        Err(e) if auto => Err(match e {
+            TransitionError::Audit(e) => DecisionError::Audit(e),
+            _ => DecisionError::NotDecidable,
+        }),
         Err(e) => Err(transition_failed(engine, entry, e, rev.counter, dec).await),
     }
 }
@@ -2097,6 +2135,35 @@ async fn deny_write(
             Ok(outcome(entry))
         }
         Err(e) => Err(transition_failed(engine, entry, e, rev.counter, dec).await),
+    }
+}
+
+/// A write the rules deny after its enrichment: `WRITE_DENIED {reason: null, hint:
+/// {code: denied_by_rule, details: {layer}}, by_rule}`, then `Deny`. No person is involved: the
+/// record carries no reason and the refusal of a step records nothing.
+pub(crate) async fn auto_deny_write(
+    engine: &Arc<Engine>,
+    entry: &Arc<RequestEntry>,
+    by: ByRule,
+) -> Result<DecisionOutcome, DecisionError> {
+    let rev = current_candidate_rev(entry);
+    let event = Event::Deny { rev: rev.counter };
+    if dry_step(entry, |_| event, Some(&rev)).is_err() {
+        return Err(DecisionError::NotDecidable);
+    }
+    let hint = serde_json::json!({
+        "code": "denied_by_rule",
+        "message": crate::engine::envelope::MSG_DENIED_BY_RULE,
+        "details": { "layer": by.layer },
+    });
+    let record = payloads::write_denied_by(&entry.ctx, None, Some(&hint), Some(&by));
+    match engine.transition(entry, event, move |_| record).await {
+        Ok(_) => {
+            queue_changed(engine, entry);
+            Ok(outcome(entry))
+        }
+        Err(TransitionError::Audit(e)) => Err(DecisionError::Audit(e)),
+        Err(_) => Err(DecisionError::NotDecidable),
     }
 }
 

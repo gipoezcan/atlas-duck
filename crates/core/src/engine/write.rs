@@ -76,6 +76,7 @@ use crate::payloads::{
     self, EventCtx, FetchRecord, OutcomeKind, PreviewFetchPurpose, WriteFailure, WriteStaleReason,
 };
 use crate::proxy::ResolvedProxy;
+use crate::rules::{ByRule, RuleSet, Verdict};
 use crate::validate::{ValidationError, echo};
 
 /// §5.4 step 2 (verbatim): the deny reason the approvals UI pre-fills for a conflict (M6).
@@ -2221,16 +2222,92 @@ async fn enriched(
     };
     if applied {
         entry.set_fetch_control(None);
-        queue_changed(engine, entry);
-        // A refresh already drew attention when the write came back.
-        if !refresh {
-            attention(engine, AttentionKind::New);
+        // M18: a write coming back from a stale check is never decided by a rule again; it is
+        // the person's to review.
+        let auto = if refresh {
+            Auto::Ask
+        } else {
+            Auto::of(engine, entry)
+        };
+        let denied_by_rule = matches!(auto, Auto::Deny(_));
+        let decided = match auto {
+            Auto::Approve(by) => crate::decision::auto_approve_write(engine, entry, by)
+                .await
+                .is_ok(),
+            Auto::Deny(by) => crate::decision::auto_deny_write(engine, entry, by)
+                .await
+                .is_ok(),
+            Auto::Ask => false,
+        };
+        // A denial that could not be recorded fails the request closed: the write never waits
+        // for a person (an approval that could not be recorded already did, or stays for one).
+        if !decided && denied_by_rule {
+            if is_pending(entry.state().model.phase()) {
+                engine.fail_unlogged(entry);
+            }
+            return;
+        }
+        if !decided {
+            queue_changed(engine, entry);
+            // A refresh already drew attention when the write came back.
+            if !refresh {
+                attention(engine, AttentionKind::New);
+            }
         }
         let missed = pending
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take();
         follow_pending(engine, entry, missed).await;
+    }
+}
+
+/// What the rules decide for an enriched write (M18): the automatic decision, if any.
+enum Auto {
+    Approve(ByRule),
+    Deny(ByRule),
+    /// The queue, as without rules.
+    Ask,
+}
+
+impl Auto {
+    /// The verdict over the targets enrichment resolved (`None`: ask). `Deny` always denies.
+    /// `Allow` approves only what a person could approve right now without having looked: an
+    /// approvable `Preview` of an unedited write that no duplicate or similar-request flag
+    /// holds back.
+    fn of(engine: &Arc<Engine>, entry: &Arc<RequestEntry>) -> Auto {
+        let rules = engine.rules();
+        if rules.is_empty() {
+            return Auto::Ask;
+        }
+        let (targets, plain) = {
+            let st = entry.state();
+            let Some(w) = st.write.as_ref() else {
+                return Auto::Ask;
+            };
+            let plain = st.model.approvable()
+                && st.model.phase() == Phase::AwaitingApproval(Hold::Preview)
+                && w.verdict.hold == Hold::Preview
+                && !w.requests.is_empty()
+                && w.edit.is_none();
+            (w.verdict.targets.clone(), plain)
+        };
+        let Some(targets) = targets else {
+            return Auto::Ask;
+        };
+        let alias = &entry.head.instance;
+        let verdict = RuleSet::combine(
+            targets
+                .iter()
+                .map(|t| rules.verdict(alias, t, entry.spec.class)),
+        );
+        match verdict {
+            Verdict::Deny(m) => Auto::Deny(ByRule::from_matched(&m, &rules)),
+            Verdict::Allow(m) if plain && !crate::decision::Flags::of(engine, entry).any() => {
+                Auto::Approve(ByRule::from_matched(&m, &rules))
+            }
+            _ => Auto::Ask,
+        }
     }
 }
 

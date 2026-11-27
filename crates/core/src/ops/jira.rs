@@ -641,6 +641,9 @@ fn create_judge(ctx: &EnrichCtx<'_>, answers: &[Value]) -> EnrichVerdict {
     }
     verdict.missing_fields = missing;
     verdict.missing_fields_total = total;
+    let targets = crate::rules::jira_project(&project.key)
+        .into_iter()
+        .collect::<Vec<_>>();
     verdict.summary = Some(WriteSummaryFacts {
         project_key: Some(project.key),
         project_name: project.name.as_deref().map(capped),
@@ -649,7 +652,7 @@ fn create_judge(ctx: &EnrichCtx<'_>, answers: &[Value]) -> EnrichVerdict {
         field_names: set_field_names(ctx.params, pages),
         ..WriteSummaryFacts::default()
     });
-    verdict
+    verdict.with_targets(targets)
 }
 
 /// `POST /rest/api/2/issue` `{"fields": {project: {key}, issuetype: {id}, summary,
@@ -889,7 +892,7 @@ fn edit_judge(ctx: &EnrichCtx<'_>, responses: &[Value]) -> EnrichVerdict {
         verdict.conflict = Some(summary);
         verdict.diff_text = cap_diff_text(&diff);
     }
-    verdict
+    verdict.with_targets(super::returned_issue_targets(responses.first()))
 }
 
 /// `PUT /rest/api/2/issue/{key}` `{"fields"?, "update"?}`; at least one of them.
@@ -988,7 +991,8 @@ fn transition_judge(ctx: &EnrichCtx<'_>, responses: &[Value]) -> EnrichVerdict {
             if let Some(transition) = transition {
                 transition_summary(&mut verdict, ctx.params, transition, responses);
             }
-            verdict
+            // The second answer is the issue itself (`fields=status`).
+            verdict.with_targets(super::returned_issue_targets(responses.get(1)))
         }
         Resolution::Unresolved(n, candidates) => unresolved("transition", wanted, n, candidates),
     }

@@ -213,7 +213,7 @@ fn assign_judge(ctx: &EnrichCtx<'_>, answers: &[Value]) -> EnrichVerdict {
         assignee_to: to,
         ..WriteSummaryFacts::default()
     });
-    verdict
+    verdict.with_targets(super::returned_issue_targets(issue))
 }
 
 /// `PUT /rest/api/2/issue/{key}/assignee` `{"name": <resolved name>}`, or `{"name": null}` to

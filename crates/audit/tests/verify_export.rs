@@ -20,6 +20,7 @@ use std::time::Duration;
 
 use atlas_duck_audit::anchor_dir::{AnchorLine, file_name, to_line};
 use atlas_duck_audit::clock::Clock;
+use atlas_duck_audit::request_set::{request_set_hash, requests_to_json};
 use atlas_duck_audit::testing::{self, FakePrune, FixtureKind, MemKeyring};
 use atlas_duck_audit::types::{Confirmed, EventType, RustChosenPath};
 use atlas_duck_audit::verify_export::{FsRead, Limits, OsFs, verify_export_with};
@@ -2232,4 +2233,77 @@ fn max_size_payload_round_trips() {
     let bound = documented_bound(MAX_EXPORT_LINE_BYTES);
     eprintln!("verify_export of a 96 MiB payload: peak {peak} bytes (bound {bound})");
     assert!(peak <= bound, "peak {peak} > {bound}");
+}
+
+/// M18: records an automatic decision wrote carry `by_rule` (and a read's `rule_drops`). They are
+/// ordinary additive payload fields: the export verifies, and a write's approval still binds its
+/// request list through `request_set_hash`.
+#[test]
+fn export_with_by_rule_verifies() {
+    let by_rule = json!({
+        "layer": "user",
+        "rule": {"instance": "jira-main", "target": "jira_project:ABC",
+                 "applies": "read_write", "effect": "allow"},
+        "rule_set_sha256": "ab".repeat(32),
+    });
+    let reqs = requests(0);
+    let approved = ev(
+        EventType::WRITE_APPROVED,
+        Some("w1"),
+        json!({
+            "candidate_rev": 1,
+            "request_set_hash": hex::encode(request_set_hash(&reqs)),
+            "requests": requests_to_json(&reqs),
+            "by_rule": by_rule,
+        }),
+    );
+    let denied = ev(
+        EventType::WRITE_DENIED,
+        Some("w2"),
+        json!({
+            "reason": null,
+            "hint": {"code": "denied_by_rule", "message": "Denied by a rule.",
+                     "details": {"layer": "user"}},
+            "by_rule": by_rule,
+        }),
+    );
+    let released = ev(
+        EventType::READ_RELEASED,
+        Some("r1"),
+        json!({
+            "candidate_rev": 1,
+            "by_rule": by_rule,
+            "rule_drops": {"items": ["SEC-1"], "refs": []},
+        }),
+    );
+    let read_denied = ev(
+        EventType::READ_DENIED,
+        Some("r2"),
+        json!({"reason": null, "by_rule": by_rule}),
+    );
+    let (store, _f) = new_store(fake_clock(START), MemKeyring::new());
+    store
+        .append_batch(vec![approved, denied, released, read_denied])
+        .expect("append");
+    let ex = export_all(&store);
+    let v = verify_export(&ex.dir, None, Some(ex.hash));
+    expect(&v, 0, "the by_rule records verify");
+    assert_eq!(last(&v), MANIFEST_OK);
+
+    // The approval still binds the list: another hash with `by_rule` present is a tamper.
+    let bad = ev(
+        EventType::WRITE_APPROVED,
+        Some("w3"),
+        json!({
+            "candidate_rev": 1,
+            "request_set_hash": hex::encode(request_set_hash(&requests(1))),
+            "requests": requests_to_json(&reqs),
+            "by_rule": by_rule,
+        }),
+    );
+    let (store, _f) = new_store(fake_clock(START), MemKeyring::new());
+    store.append_batch(vec![bad]).expect("append");
+    let ex = export_all(&store);
+    let v = verify_export(&ex.dir, None, Some(ex.hash));
+    expect(&v, 21, "a wrong request_set_hash with by_rule");
 }

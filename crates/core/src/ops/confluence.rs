@@ -700,7 +700,7 @@ fn page_update_judge(ctx: &EnrichCtx<'_>, responses: &[Value]) -> EnrichVerdict 
         confluence: Some(facts),
         ..WriteSummaryFacts::default()
     });
-    verdict
+    verdict.with_targets(super::space_targets(space_key))
 }
 
 /// A stage-2 answer is the base version of the page: its `id`, its `version.number` when it
