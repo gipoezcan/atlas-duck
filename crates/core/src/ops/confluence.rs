@@ -311,14 +311,42 @@ const SEARCH_ROOT_KEYS: [&str; 6] = ["results", "start", "limit", "size", "total
 
 /// PD-101: the keys a search result keeps, each with the keys its object keeps (`None`: the
 /// value as sent).
-const SEARCH_RESULT_KEYS: [(&str, Option<&[&str]>); 6] = [
+const SEARCH_RESULT_KEYS: [(&str, Option<&[&str]>); 7] = [
     ("content", Some(&["id", "type"])),
     ("title", None),
     ("resultGlobalContainer", Some(&["title"])),
     ("url", None),
     ("lastModified", None),
     ("excerpt", None),
+    ("space", Some(&["key"])),
 ];
+
+/// The space key of a `/display/KEY[/...]` or `/spaces/KEY[/...]` URL path (query and fragment
+/// ignored); `None` for any other shape. The key text is kept as sent (`~user` included).
+fn space_key_from_display_url(url: &str) -> Option<&str> {
+    let path = url.split(['?', '#']).next()?;
+    let rest = path
+        .strip_prefix("/display/")
+        .or_else(|| path.strip_prefix("/spaces/"))?;
+    let key = rest.split('/').next()?;
+    (!key.is_empty()).then_some(key)
+}
+
+/// The space of one search result: `content.space.key`, else the key parsed from
+/// `resultGlobalContainer.displayUrl`; `None` leaves the result unclassified.
+fn search_result_space_key(result: &Value) -> Option<String> {
+    let from_content = result
+        .pointer("/content/space/key")
+        .and_then(Value::as_str)
+        .filter(|k| !k.is_empty());
+    let from_url = || {
+        result
+            .pointer("/resultGlobalContainer/displayUrl")
+            .and_then(Value::as_str)
+            .and_then(space_key_from_display_url)
+    };
+    from_content.or_else(from_url).map(str::to_owned)
+}
 
 /// PD-101: a search answer pruned to the §7.4 release list: the root to [`SEARCH_ROOT_KEYS`],
 /// each result to [`SEARCH_RESULT_KEYS`] (a nested object keeps only its listed keys; a listed
@@ -329,9 +357,14 @@ pub(crate) fn prune_search(root: &mut Value, results: &mut [Value]) {
         map.retain(|k, _| SEARCH_ROOT_KEYS.contains(&k.as_str()));
     }
     for result in results {
+        let space = search_result_space_key(result);
         let Some(map) = result.as_object_mut() else {
             continue;
         };
+        map.remove("space");
+        if let Some(key) = space {
+            map.insert("space".to_owned(), serde_json::json!({ "key": key }));
+        }
         map.retain(
             |key, value| match SEARCH_RESULT_KEYS.iter().find(|(k, _)| k == key) {
                 None => false,
@@ -687,4 +720,63 @@ pub fn page_update_executor(ctx: &ExecCtx<'_>) -> Result<ExecPlan, ExecError> {
         "version": {"number": next},
     });
     json_request(ctx, &body)
+}
+
+#[cfg(test)]
+mod space_tests {
+    use super::prune_search;
+    use serde_json::{Value, json};
+
+    fn pruned(result: Value) -> Value {
+        let mut root = json!({});
+        let mut results = [result];
+        prune_search(&mut root, &mut results);
+        let [out] = results;
+        out
+    }
+
+    #[test]
+    fn prune_search_keeps_space_key_from_content() {
+        let out = pruned(json!({
+            "content": {"id": "1", "type": "page", "space": {"key": "ABC", "name": "Alpha"}},
+            "resultGlobalContainer": {"title": "T", "displayUrl": "/display/OTHER"},
+            "title": "x",
+        }));
+        assert_eq!(out["space"], json!({"key": "ABC"}));
+        assert_eq!(out["content"], json!({"id": "1", "type": "page"}));
+        assert!(out["resultGlobalContainer"].get("displayUrl").is_none());
+    }
+
+    #[test]
+    fn prune_search_derives_space_from_display_url() {
+        for (url, key) in [
+            ("/display/ABC", "ABC"),
+            ("/display/ABC/Release+notes", "ABC"),
+            ("/display/~jdoe/Home", "~jdoe"),
+            ("/spaces/XYZ", "XYZ"),
+            ("/spaces/XYZ/pages/123/Title", "XYZ"),
+        ] {
+            let out = pruned(json!({
+                "content": {"id": "1"},
+                "resultGlobalContainer": {"title": "T", "displayUrl": url},
+            }));
+            assert_eq!(out["space"], json!({"key": key}), "{url}");
+        }
+    }
+
+    #[test]
+    fn prune_search_without_space_leaves_it_absent() {
+        for container in [
+            json!({"title": "T"}),
+            json!({"title": "T", "displayUrl": "/elsewhere/ABC"}),
+            json!({"title": "T", "displayUrl": "/display/"}),
+        ] {
+            let out = pruned(json!({
+                "content": {"id": "1"},
+                "resultGlobalContainer": container,
+                "space": {"key": "FORGED"},
+            }));
+            assert!(out.get("space").is_none(), "{out}");
+        }
+    }
 }

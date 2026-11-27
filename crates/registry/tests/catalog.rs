@@ -744,3 +744,34 @@ fn confluence_search_never_inherits_the_server_excerpt_default() {
         Some((25, 200))
     );
 }
+
+fn expand_of(id: &str) -> &'static str {
+    let op = get(id).unwrap_or_else(|| panic!("{id}"));
+    match op.endpoint.query.iter().find(|q| q.name == "expand") {
+        Some(QueryParam {
+            value: QueryValue::Const(v),
+            ..
+        }) => v,
+        other => panic!("{id}: no const expand: {other:?}"),
+    }
+}
+
+#[test]
+fn children_comment_attachment_find_expand_space() {
+    for id in [
+        "confluence.page.children",
+        "confluence.attachment.list",
+        "confluence.page.find",
+    ] {
+        assert_eq!(expand_of(id), "space", "{id}");
+    }
+    assert_eq!(
+        expand_of("confluence.comment.list"),
+        "body.storage,history,ancestors,version,space"
+    );
+}
+
+#[test]
+fn search_expands_content_space() {
+    assert_eq!(expand_of("confluence.search"), "content.space");
+}
