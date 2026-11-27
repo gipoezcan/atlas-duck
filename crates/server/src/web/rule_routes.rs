@@ -14,8 +14,8 @@
 
 use atlas_duck_core::config::instances::MAX_ALIAS_CHARS;
 use atlas_duck_core::rules::{
-    Applies, Effect, Layer, MAX_USER_RULES, Rule, RuleError, RulesAdminError, RulesView, Target,
-    validate,
+    Applies, Effect, Layer, MAX_USER_RULES, Rule, RuleError, RuleRow, RulesAdminError, RulesView,
+    Target, rule_id, validate,
 };
 use axum::Json;
 use axum::extract::{Request, State};
@@ -62,13 +62,41 @@ fn parse_rules(rules: Vec<RuleBody>) -> Result<Vec<Rule>, ApiError> {
 /// One edit at a time: the rollback of a failed apply must not undo a later edit.
 static EDIT: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
+/// The rules as the store holds them: the truth the next runtime start applies (after a failed
+/// apply the engine may still run the previous list; see `rules/uncertain`).
 pub async fn get(State(st): State<AppState>, user: SessionUser) -> Result<Response, ApiError> {
-    let rt = st.registry.runtime(&user.ctx()).await?;
-    let view: RulesView = rt.rules_admin().view();
+    let store_err = |_| ApiError::STORE_UNAVAILABLE;
+    let known: Vec<String> = st
+        .store
+        .instance_list()
+        .map_err(store_err)?
+        .into_iter()
+        .map(|i| i.alias)
+        .collect();
+    let rows = |rules: Vec<Rule>| -> Vec<RuleRow> {
+        rules
+            .into_iter()
+            .map(|r| RuleRow {
+                id: rule_id(&r),
+                instance_known: known.contains(&r.instance),
+                rule: r,
+            })
+            .collect()
+    };
+    let view = RulesView {
+        admin: rows(st.store.admin_rules_list().map_err(store_err)?),
+        user: rows(
+            st.store
+                .user_rules(user.ctx().user_id())
+                .map_err(store_err)?,
+        ),
+    };
     Ok(Json(view).into_response())
 }
 
-/// The core's refusal of the input, before anything is stored.
+/// The core's refusal of the input, before anything is stored. It intentionally mirrors the
+/// checks of core's `set_user_rules` (`validate` and the instance and count bounds) so that a
+/// refusal happens before the store is written.
 fn check(rules: &[Rule]) -> Result<(), ApiError> {
     if rules.len() > MAX_USER_RULES {
         return Err(ApiError::RULES_INVALID.with_reason("too_many"));
@@ -125,23 +153,34 @@ pub async fn put(
     let ctx = user.ctx();
     let user_id = ctx.user_id().to_owned();
     let rt = st.registry.runtime(&ctx).await?;
-    let _edit = EDIT.lock().await;
-    let store_err = |_| ApiError::STORE_UNAVAILABLE;
-    let previous = st.store.user_rules(&user_id).map_err(store_err)?;
-    st.store
-        .user_rules_replace(&user_id, &rules)
-        .map_err(store_err)?;
-    match rt.rules_admin().set_user_rules(rules).await {
-        Ok(view) => Ok(Json(view).into_response()),
-        Err(RulesAdminError::NotRecorded(e)) => {
-            tracing::warn!(event = "rules_not_recorded", error = %e);
-            Err(ApiError::RULES_NOT_RECORDED)
-        }
-        Err(e) => {
-            if st.store.user_rules_replace(&user_id, &previous).is_err() {
-                tracing::error!(event = "rules_rollback_failed", user_id = %user_id);
+    // Store, apply and rollback run in a task of their own: a client that goes away (the handler
+    // future is dropped) cannot stop them halfway.
+    let task = tokio::spawn(async move {
+        let _edit = EDIT.lock().await;
+        let store_err = |_| ApiError::STORE_UNAVAILABLE;
+        let previous = st.store.user_rules(&user_id).map_err(store_err)?;
+        st.store
+            .user_rules_replace(&user_id, &rules)
+            .map_err(store_err)?;
+        match rt.rules_admin().set_user_rules(rules).await {
+            Ok(view) => Ok(view),
+            Err(RulesAdminError::NotRecorded(e)) => {
+                tracing::warn!(event = "rules_not_recorded", error = %e);
+                Err(ApiError::RULES_NOT_RECORDED)
             }
-            Err(runtime_error(&e))
+            Err(e) => {
+                if st.store.user_rules_replace(&user_id, &previous).is_err() {
+                    // The store keeps the new list and the next runtime start applies it.
+                    tracing::error!(event = "rules_rollback_failed", user_id = %user_id);
+                    return Err(ApiError::RULES_UNCERTAIN);
+                }
+                Err(runtime_error(&e))
+            }
         }
+    });
+    match task.await {
+        Ok(Ok(view)) => Ok(Json(view).into_response()),
+        Ok(Err(e)) => Err(e),
+        Err(_) => Err(ApiError::INTERNAL),
     }
 }

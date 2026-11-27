@@ -229,6 +229,8 @@
 <p>HTTP 409. Die Regeln lassen sich gerade nicht ändern, es wurde nichts geändert. Die Konfiguration Ihres Kontos ist neuer als dieser Server oder nicht lesbar. Versuchen Sie es später noch einmal, und informieren Sie Ihren Administrator, wenn es bleibt.</p>
 <h3 id="err-rules-not-recorded"><code>rules/not_recorded</code></h3>
 <p>HTTP 503. Die Regeln wurden gespeichert und gelten bereits, aber ihr Eintrag im Audit-Protokoll konnte noch nicht geschrieben werden. Er wird mit der nächsten Änderung oder dem nächsten Start nachgetragen. Laden Sie die Seite neu, um die gültige Liste zu sehen.</p>
+<h3 id="err-rules-uncertain"><code>rules/uncertain</code></h3>
+<p>HTTP 503. Die Änderung konnte nicht bestätigt werden. Der Server konnte sie nicht anwenden und die vorherigen Regeln auch nicht zurückschreiben, daher ist möglicherweise die neue Liste gespeichert und wird später wirksam, zum Beispiel bei Ihrem nächsten Start. Laden Sie die Seite neu: Sie zeigt die gespeicherten Regeln, und diese gelten künftig. Ändern Sie sie erneut, wenn sie nicht Ihren Wünschen entsprechen.</p>
 <h3 id="err-store-unavailable"><code>store/unavailable</code></h3>
 <p>HTTP 503. Der Speicher ist nicht verfügbar. Versuchen Sie es gleich noch einmal. Bleibt es bestehen, informieren Sie Ihren Administrator.</p>
 <h3 id="err-oauth-disabled"><code>oauth/disabled</code></h3>

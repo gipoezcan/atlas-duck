@@ -43,6 +43,7 @@ export const SERVER_ERROR_CODES = [
   'rules/invalid',
   'rules/read_only',
   'rules/not_recorded',
+  'rules/uncertain',
   'store/unavailable',
   'oauth/disabled',
   'oauth/request_unknown',

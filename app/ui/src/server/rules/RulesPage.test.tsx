@@ -102,6 +102,10 @@ describe('RulesPage', () => {
     fireEvent.click(screen.getByRole('button', { name: T.add }));
     await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(en.errors.server['rules/read_only']));
     expect((screen.getByLabelText(T.field_key.jira) as HTMLInputElement).value).toBe('zed');
+    // The page read the rules again after the refusal (it shows what is stored).
+    const calls = fetchMock.mock.calls.map(([u, init]) => `${(init as RequestInit | undefined)?.method ?? 'GET'} ${u as string}`);
+    const put = calls.lastIndexOf('PUT /api/me/rules');
+    expect(calls.slice(put + 1)).toContain('GET /api/me/rules');
   });
 
   it('says what happened when the change is in force but not recorded, and reads the rules again', async () => {

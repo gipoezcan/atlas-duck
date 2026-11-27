@@ -178,6 +178,13 @@ impl ApiError {
         "rules/not_recorded",
         "The rules were changed, but the change could not be recorded yet.",
     );
+    /// M18: the apply failed and the stored list could not be put back, so the store holds the
+    /// new list and the next runtime start applies it. `GET` shows what is stored.
+    pub const RULES_UNCERTAIN: ApiError = e(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "rules/uncertain",
+        "The change could not be confirmed and may take effect later. Reload to see the saved rules.",
+    );
     pub const STORE_UNAVAILABLE: ApiError = e(
         StatusCode::SERVICE_UNAVAILABLE,
         "store/unavailable",
@@ -346,6 +353,7 @@ mod tests {
             (ApiError::RULES_INVALID, 400),
             (ApiError::RULES_READ_ONLY, 409),
             (ApiError::RULES_NOT_RECORDED, 503),
+            (ApiError::RULES_UNCERTAIN, 503),
             (ApiError::STORE_UNAVAILABLE, 503),
             (ApiError::OAUTH_DISABLED, 404),
             (ApiError::OAUTH_REQUEST_UNKNOWN, 404),

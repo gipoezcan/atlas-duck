@@ -373,6 +373,10 @@ HTTP 409. The rules cannot be changed right now, and nothing was changed. The co
 
 HTTP 503. The rules were saved and are already in force, but their entry in the audit log could not be written yet. It is added with the next change or the next start. Reload the page to see the list in force.
 
+### `rules/uncertain` {#err-rules-uncertain}
+
+HTTP 503. The change could not be confirmed. The server could not apply it and could not put the previous rules back either, so the saved list may be the new one and take effect later, for example at your next start. Reload the page: it shows the rules that are saved, and those are the ones that will apply. Change them again if they are not what you want.
+
 ### `store/unavailable` {#err-store-unavailable}
 
 HTTP 503. The store is not available. Try again in a moment. If it persists, tell your administrator.

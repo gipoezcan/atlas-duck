@@ -86,6 +86,8 @@ export const errors: Dict['errors'] = {
     'rules/read_only': 'Die Regeln lassen sich gerade nicht ändern.',
     'rules/not_recorded':
       'Die Regeln wurden geändert, die Änderung konnte aber noch nicht protokolliert werden. Sie wird mit der nächsten Änderung oder dem nächsten Start protokolliert.',
+    'rules/uncertain':
+      'Die Änderung konnte nicht bestätigt werden und wird möglicherweise später wirksam. Laden Sie neu, um die gespeicherten Regeln zu sehen.',
     'store/unavailable': 'Der Speicher ist nicht verfügbar.',
     'oauth/disabled': 'OAuth ist auf diesem Server nicht aktiviert.',
     'oauth/request_unknown': 'Diese Autorisierungsanfrage ist unbekannt.',

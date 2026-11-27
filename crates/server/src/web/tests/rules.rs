@@ -112,12 +112,15 @@ async fn put_rules_records_config_changed_and_applies() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_runtime_opened_later_gets_the_stored_rules() {
     let h = H::new();
+    let mock = jira_mock().await;
+    put_work(&h, &mock.base_url());
     let uid = user_id_for("alice");
     let (cookie, csrf) = h.session("alice", PW_CANARY).await;
+    store_pat(&h, "alice", &mock);
     h.store
         .user_rules_replace(
             &uid,
-            &[serde_json::from_value(rule("work", "jira_project:ABC", "write", "deny")).unwrap()],
+            &[serde_json::from_value(rule("work", "jira_project:ABC", "read", "deny")).unwrap()],
         )
         .unwrap();
     h.store
@@ -126,10 +129,69 @@ async fn a_runtime_opened_later_gets_the_stored_rules() {
                 .unwrap(),
         )
         .unwrap();
+    // The runtime opened now enforces the stored deny (not only the GET view): the read is
+    // denied by the rule and never reaches the instance.
+    let env = submit_read_envelope(&h, "alice").await;
+    assert_eq!(env["status"], "failed", "{env}");
+    assert_eq!(env["error"]["code"], "denied_by_rule", "{env}");
+    assert_eq!(env["error"]["details"]["layer"], "user", "{env}");
+    assert!(
+        !mock
+            .received()
+            .await
+            .iter()
+            .any(|r| r.url.path() == "/rest/api/2/issue/ABC-1"),
+        "a denied read never reaches the instance"
+    );
     let got =
         json_body(admin_call(&h, Method::GET, "/api/me/rules", &cookie, &csrf, "").await).await;
     assert_eq!(got["user"][0]["rule"]["target"], "jira_project:ABC");
     assert_eq!(got["admin"][0]["rule"]["target"], "jira_project:ZED");
+}
+
+/// The apply is refused and the rollback fails too: `rules/uncertain`, and GET shows the stored
+/// (new) list, the one the next runtime start applies.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_failed_rollback_is_uncertain_and_get_shows_what_is_stored() {
+    let h = H::new();
+    let (cookie, csrf) = h.session("alice", PW_CANARY).await;
+    let uid = user_id_for("alice");
+    let old = rule("work", "jira_project:ABC", "read", "allow");
+    let new = rule("work", "jira_project:ZED", "write", "deny");
+    assert_eq!(
+        put_rules(&h, &cookie, &csrf, json!([old])).await.status(),
+        StatusCode::OK
+    );
+    // The apply is refused (config.toml newer than this binary) ...
+    let path = crate::users::user_dir(&h.registry.deps().data_dir, &uid).join("config.toml");
+    let text = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(
+        &path,
+        text.replace("schema_version = 1", "schema_version = 99"),
+    )
+    .unwrap();
+    // ... and putting the old rule back fails: a store double for the rollback.
+    rusqlite::Connection::open(&h.db)
+        .unwrap()
+        .execute_batch(
+            "CREATE TRIGGER no_rollback BEFORE INSERT ON user_rules
+             WHEN NEW.target = 'jira_project:ABC'
+             BEGIN SELECT RAISE(ABORT, 'rollback fails'); END;",
+        )
+        .unwrap();
+    let res = put_rules(&h, &cookie, &csrf, json!([new])).await;
+    let (s, c) = code(res).await;
+    assert_eq!(
+        (s, c.as_str()),
+        (StatusCode::SERVICE_UNAVAILABLE, "rules/uncertain")
+    );
+    let got =
+        json_body(admin_call(&h, Method::GET, "/api/me/rules", &cookie, &csrf, "").await).await;
+    assert_eq!(got["user"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        got["user"][0]["rule"], new,
+        "the stored list is the new one"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

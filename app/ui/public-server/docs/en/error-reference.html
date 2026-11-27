@@ -229,6 +229,8 @@
 <p>HTTP 409. The rules cannot be changed right now, and nothing was changed. The configuration of your account is newer than this server or cannot be read. Try again later, and tell your administrator if it persists.</p>
 <h3 id="err-rules-not-recorded"><code>rules/not_recorded</code></h3>
 <p>HTTP 503. The rules were saved and are already in force, but their entry in the audit log could not be written yet. It is added with the next change or the next start. Reload the page to see the list in force.</p>
+<h3 id="err-rules-uncertain"><code>rules/uncertain</code></h3>
+<p>HTTP 503. The change could not be confirmed. The server could not apply it and could not put the previous rules back either, so the saved list may be the new one and take effect later, for example at your next start. Reload the page: it shows the rules that are saved, and those are the ones that will apply. Change them again if they are not what you want.</p>
 <h3 id="err-store-unavailable"><code>store/unavailable</code></h3>
 <p>HTTP 503. The store is not available. Try again in a moment. If it persists, tell your administrator.</p>
 <h3 id="err-oauth-disabled"><code>oauth/disabled</code></h3>

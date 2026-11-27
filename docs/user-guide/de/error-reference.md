@@ -373,6 +373,10 @@ HTTP 409. Die Regeln lassen sich gerade nicht ändern, es wurde nichts geändert
 
 HTTP 503. Die Regeln wurden gespeichert und gelten bereits, aber ihr Eintrag im Audit-Protokoll konnte noch nicht geschrieben werden. Er wird mit der nächsten Änderung oder dem nächsten Start nachgetragen. Laden Sie die Seite neu, um die gültige Liste zu sehen.
 
+### `rules/uncertain` {#err-rules-uncertain}
+
+HTTP 503. Die Änderung konnte nicht bestätigt werden. Der Server konnte sie nicht anwenden und die vorherigen Regeln auch nicht zurückschreiben, daher ist möglicherweise die neue Liste gespeichert und wird später wirksam, zum Beispiel bei Ihrem nächsten Start. Laden Sie die Seite neu: Sie zeigt die gespeicherten Regeln, und diese gelten künftig. Ändern Sie sie erneut, wenn sie nicht Ihren Wünschen entsprechen.
+
 ### `store/unavailable` {#err-store-unavailable}
 
 HTTP 503. Der Speicher ist nicht verfügbar. Versuchen Sie es gleich noch einmal. Bleibt es bestehen, informieren Sie Ihren Administrator.

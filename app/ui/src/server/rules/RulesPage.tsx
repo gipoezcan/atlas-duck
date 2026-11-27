@@ -64,11 +64,11 @@ export function RulesPage() {
       return;
     }
     setError(rulesErrorText(t, r.code, r.reason));
-    if (r.code === 'rules/not_recorded') {
-      // The change is in force; only its record is missing. Say so, and read the rules again.
-      await load();
-      return;
-    }
+    // After any error read the rules again: the page shows what is stored (the list that applies),
+    // not what was last sent.
+    await load();
+    // `rules/not_recorded`: the change is in force and only its record is missing.
+    if (r.code === 'rules/not_recorded') return;
     throw new Error('refused');
   };
 
