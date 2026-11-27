@@ -58,14 +58,15 @@
 <tr><td>Agent</td><td>Ein KI-Programm, das über atlas-duck in Ihrem Auftrag handelt. Es schlägt Schreibvorgänge vor, gibt aber nie etwas frei.</td></tr>
 <tr><td>Instanz</td><td>Ein Jira- oder Confluence-Data-Center-Server, mit dem atlas-duck spricht, bekannt unter einem Alias.</td></tr>
 <tr><td>Persönliches Zugriffstoken (PAT)</td><td>Ihr eigenes Jira- oder Confluence-Token. atlas-duck handelt immer als Sie, nie als gemeinsames Dienstkonto.</td></tr>
-<tr><td>Freigabe</td><td>Ihr ausdrückliches Ja oder Nein zu einem vorgeschlagenen Schreibvorgang, bevor er eine Instanz erreicht. Jeder Schreibvorgang braucht eine, in beiden Modi.</td></tr>
+<tr><td>Freigabe</td><td>Ihr ausdrückliches Ja oder Nein zu einem vorgeschlagenen Schreibvorgang, bevor er eine Instanz erreicht. Jeder Schreibvorgang braucht eine, in beiden Modi, es sei denn, eine von Ihnen festgelegte Regel entscheidet.</td></tr>
+<tr><td>Regel</td><td>Eine Einstellung für ein Jira-Projekt oder einen Confluence-Bereich, die Anfragen dort ohne Rückfrage genehmigt, freigibt oder ablehnt. Siehe <a href="rules.html">Regeln</a>.</td></tr>
 <tr><td>Audit-Kette</td><td>Ihr manipulationssicherer Nachweis über alles, was atlas-duck für Sie getan hat. Jeder Benutzer hat eine, in beiden Modi.</td></tr>
 </tbody></table></div>
 <h2 id="how-it-works">So läuft eine Anfrage ab</h2>
 <ol>
 <li>Ein Agent bittet atlas-duck um etwas, zum Beispiel ein Jira-Ticket zu lesen oder zu ändern.</li>
 <li>Die Anfrage erscheint in Ihren Freigaben. Noch erreicht nichts die Instanz.</li>
-<li>Sie entscheiden. Sie geben einen Schreibvorgang frei, übergeben das Ergebnis eines Lesezugriffs oder eines Skripts an den Agent oder lehnen die Anfrage ab. Ein Agent kann nie etwas freigeben.</li>
+<li>Sie entscheiden. Sie geben einen Schreibvorgang frei, übergeben das Ergebnis eines Lesezugriffs oder eines Skripts an den Agent oder lehnen die Anfrage ab. Ein Agent kann nie etwas freigeben. Deckt eine von Ihnen festgelegte <a href="rules.html">Regel</a> die Anfrage ab, entscheidet stattdessen die Regel, und die Entscheidung wird mit ihr festgehalten.</li>
 <li>Nach Ihrer Freigabe sendet atlas-duck die Anfrage als Sie an die Instanz, mit Ihrem eigenen persönlichen Zugriffstoken.</li>
 <li>atlas-duck hält fest, was geschehen ist, und zwar in Ihrer Audit-Kette.</li>
 </ol>

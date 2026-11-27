@@ -7,7 +7,7 @@ order: 50
 
 ## Die Warteschlange {#queue}
 
-Nichts, was ein Agent anfordert, verlässt atlas-duck ohne Ihre Entscheidung. Jede Anfrage, die eine Entscheidung braucht, wartet in der Warteschlange unter „Ausstehende Freigaben“. Wartet nichts, steht dort „Keine ausstehenden Anfragen“.
+Nichts, was ein Agent anfordert, verlässt atlas-duck ohne Ihre Entscheidung, es sei denn, eine Ihrer Regeln entscheidet für Sie, siehe [Regeln](rules#rules). Jede Anfrage, die eine Entscheidung braucht, wartet in der Warteschlange unter „Ausstehende Freigaben“. Wartet nichts, steht dort „Keine ausstehenden Anfragen“.
 
 ::: desktop
 
@@ -132,7 +132,7 @@ Um gesammelt abzulehnen, verwenden Sie „Ausgewählte ablehnen“ oder „Alle 
 
 ## Braucht Aufmerksamkeit {#needs-attention}
 
-Unter der Warteschlange listet „Zuletzt entschieden (24 Std.)“ auf, was in den letzten 24 Stunden entschieden wurde. Einträge unter „Braucht Aufmerksamkeit“ sind freigegebene Schreibzugriffe, die nicht gut ausgegangen sind: Der Schreibzugriff ist fehlgeschlagen, endete mit unbekanntem Ergebnis oder traf auf einen Versionskonflikt. „Ziel prüfen“ heißt: Sehen Sie sich das Jira- oder Confluence-Objekt selbst an, denn bei unbekanntem Ergebnis kann atlas-duck nicht sagen, ob die Änderung stattgefunden hat.
+Unter der Warteschlange listet „Zuletzt entschieden (24 Std.)“ auf, was in den letzten 24 Stunden entschieden wurde. Was eine Regel ohne Sie entschieden hat, steht dort als „Durch Regel genehmigt“, „Durch Regel freigegeben“ oder „Durch Regel abgelehnt“ und nennt die Regel, siehe [Wo Sie Entscheidungen sehen](rules#history). Einträge unter „Braucht Aufmerksamkeit“ sind freigegebene Schreibzugriffe, die nicht gut ausgegangen sind: Der Schreibzugriff ist fehlgeschlagen, endete mit unbekanntem Ergebnis oder traf auf einen Versionskonflikt. „Ziel prüfen“ heißt: Sehen Sie sich das Jira- oder Confluence-Objekt selbst an, denn bei unbekanntem Ergebnis kann atlas-duck nicht sagen, ob die Änderung stattgefunden hat.
 
 Auch ein Schreibzugriff, der in die Warteschlange zurückgegeben wurde, weil sich die Anfrage vor der Ausführung geändert hat („zur erneuten Prüfung zurückgegeben“), steht dort. Mit „Zur Kenntnis nehmen“ nehmen Sie einen Eintrag aus der Liste, mit „Alle zur Kenntnis nehmen“ alle. Die Kenntnisnahme wird nicht gespeichert: Nach einem Neustart von atlas-duck können die Einträge wieder erscheinen. Wurde nichts entschieden, steht in der Liste „In den letzten 24 Stunden wurde nichts entschieden“.
 

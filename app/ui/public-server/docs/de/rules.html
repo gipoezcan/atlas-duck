@@ -33,6 +33,14 @@
 <li><a href="/docs/de/rules" aria-current="page">Regeln</a>
 <ul>
 <li><a href="#rules">Regeln</a></li>
+<li><a href="#rule-fields">Was eine Regel festlegt</a></li>
+<li><a href="#precedence">Welche Regel gewinnt</a></li>
+<li><a href="#what-happens">Was mit einer Anfrage geschieht</a></li>
+<li><a href="#agent-view">Was der Agent sieht</a></li>
+<li><a href="#history">Wo Sie Entscheidungen sehen</a></li>
+<li><a href="#limits">Was Regeln nicht abdecken</a></li>
+<li><a href="#leaks">Was eine Regel nicht verbirgt</a></li>
+<li><a href="#admin-rules">Regeln für alle Benutzer</a></li>
 </ul>
 </li>
 <li><a href="/docs/de/admin">Administration</a></li>
@@ -44,7 +52,77 @@
 <main id="content" tabindex="-1">
 <h1>Regeln</h1>
 <h2 id="rules">Regeln</h2>
-<p>Mit einer Regel gibt atlas-duck einen Lesezugriff oder eine Schreibfreigabe für ein Jira-Projekt oder einen Confluence-Space ohne Rückfrage frei, oder lehnt ihn ohne Rückfrage ab. Was keine Regel abdeckt, fragt weiterhin Sie, und eine Ablehnung gilt immer vor einer Zulassung. Auf dem Server öffnen Sie &quot;Regeln&quot; in der Kopfzeile, um Ihre Regeln zu sehen und zu ändern. Die Regeln Ihres Administrators stehen über Ihren und sind schreibgeschützt.</p>
+<p>Mit einer Regel gibt atlas-duck einen Lesezugriff oder eine Schreibfreigabe für ein Jira-Projekt oder einen Confluence-Bereich (Space) ohne Rückfrage frei, oder lehnt ihn ohne Rückfrage ab. Was keine Regel abdeckt, fragt weiterhin Sie, und eine Regel zum Ablehnen gilt immer vor einer Regel zum Erlauben.</p>
+<p>Regeln sind für Stellen gedacht, an denen Sie den ganzen Tag dieselbe Antwort anklicken würden (Erlauben), oder an denen Agents gar nichts zu suchen haben (Ablehnen). Jede automatische Entscheidung wird in Ihrer Audit-Kette mit der Regel vermerkt, die sie getroffen hat. So können Sie hinterher immer nachsehen, was ohne Sie entschieden wurde.</p>
+<p>Öffnen Sie „Regeln“ in der Kopfzeile, um Ihre Regeln zu sehen und zu ändern. Die Regeln Ihres Administrators stehen über Ihren, unter „Von Ihrem Administrator festgelegt“, und sind nur lesbar. An ihnen sehen Sie, warum eine Regel von Ihnen womöglich keine Wirkung hat.</p>
+<h2 id="rule-fields">Was eine Regel festlegt</h2>
+<p>Eine Regel besteht aus vier Angaben:</p>
+<div class="tablebox"><table>
+<thead><tr><th>Angabe</th><th>Bedeutung</th></tr></thead>
+<tbody>
+<tr><td>Instanz</td><td>Die Instanz (der Alias), für die die Regel gilt. Eine Regel für eine Instanz gilt nicht für eine andere.</td></tr>
+<tr><td>Projekt oder Bereich</td><td>Ein Jira-Projektschlüssel oder ein Confluence-Bereichsschlüssel. Groß- und Kleinschreibung spielt keine Rolle, gespeichert wird in Großbuchstaben. Eine Regel gilt für das ganze Projekt oder den ganzen Bereich; es gibt weder Muster noch Regeln für einzelne Seiten oder Seitenbäume.</td></tr>
+<tr><td>Gilt für</td><td>„Lesen“, „Schreiben“ oder „Lesen &amp; Schreiben“.</td></tr>
+<tr><td>Wirkung</td><td>Für Sie: „Erlauben“ oder „Ablehnen“.</td></tr>
+</tbody></table></div>
+<p>Ein Administrator kann außerdem die Wirkung „Immer fragen“ festlegen: Die Anfrage wartet auf Ihre Entscheidung, und Ihre eigene Regel zum Erlauben kann das nicht überspringen. Siehe <a href="/docs/de/rules#admin-rules">Regeln für alle Benutzer</a>.</p>
+<h2 id="precedence">Welche Regel gewinnt</h2>
+<p>Passen mehrere Regeln, entscheidet die erste in dieser Liste:</p>
+<ol>
+<li>Die Regel eines Administrators zum Ablehnen: Die Anfrage wird abgelehnt.</li>
+<li>Ihre Regel zum Ablehnen: Die Anfrage wird abgelehnt.</li>
+<li>Die Regel eines Administrators zum Immer-fragen: Die Anfrage wartet auf Ihre Entscheidung.</li>
+<li>Ihre Regel zum Erlauben: Die Anfrage wird ohne Sie entschieden.</li>
+<li>Keine Regel: Die Anfrage wartet wie bisher auf Ihre Entscheidung.</li>
+</ol>
+<p>Regeln werden angewendet, wenn die Anfrage entschieden wird. Eine Regel, die Sie hinzufügen oder entfernen, gilt für neue Anfragen; Anfragen, die schon in der Warteschlange stehen, werden nicht neu entschieden.</p>
+<h2 id="what-happens">Was mit einer Anfrage geschieht</h2>
+<p><strong>Schreibvorgänge.</strong> Ist das Ziel eines Schreibvorgangs abgelehnt, wird der Vorgang abgelehnt. Ist es erlaubt und könnte atlas-duck den Vorgang für Sie genehmigen (er ist genehmigungsfähig, nicht als mögliches Duplikat oder ähnliche Anfrage markiert und ohne Konflikt), wird er automatisch genehmigt. Die Genehmigung bindet genau das, was Sie selbst genehmigt hätten, und der Vorgang läuft dann wie immer: als Sie, mit Ihrem Token und mit der Prüfung, dass sich das Ziel zwischenzeitlich nicht geändert hat. Findet diese Prüfung eine Änderung, geht der Vorgang als geändert markiert zurück in Ihre Warteschlange. In allen anderen Fällen wartet der Vorgang auf Sie.</p>
+<p>Einen Schreibvorgang, den Sie selbst bearbeitet haben, genehmigt nie eine Regel.</p>
+<p><strong>Lesezugriffe.</strong> Das Ergebnis eines Lesezugriffs wird Eintrag für Eintrag geprüft. Einträge aus einem abgelehnten Projekt oder Bereich werden entfernt, bevor irgendetwas den Agenten erreicht, ebenso Verweise darauf innerhalb der übrigen Einträge: Jira-Vorgangsverknüpfungen, Unteraufgaben und der übergeordnete Vorgang sowie Confluence-Vorgängerseiten und Unterseiten. Summen und Zähler werden angepasst. Diese Entfernungen können Sie beim Freigeben nicht rückgängig machen.</p>
+<ul>
+<li>Sind alle übrigen Einträge erlaubt und konnte keiner nicht zugeordnet werden, wird das Ergebnis automatisch freigegeben, ohne die entfernten Einträge.</li>
+<li>Wurde ein einzelner Eintrag angefordert und ist er abgelehnt, wird der Lesezugriff abgelehnt.</li>
+<li>Sonst wartet der Lesezugriff auf Sie, mit den bereits angewendeten Entfernungen. Seine Details zeigen, wie viele Einträge eine Regel entfernt hat.</li>
+</ul>
+<p>Eine Anfrage, die ein abgelehntes Projekt oder einen abgelehnten Bereich nennt (zum Beispiel einen Vorgangsschlüssel oder einen Bereichsschlüssel), wird abgelehnt, bevor irgendetwas von Jira oder Confluence abgerufen wird.</p>
+<p><strong>Skripte.</strong> Das Endergebnis eines Skripts wartet immer auf Ihre Freigabe; keine Regel gibt es frei. Die Daten, die das Skript liest, werden wie jeder Lesezugriff geprüft: Abgelehnte Einträge werden entfernt, bevor das Skript sie sieht, und hat die Instanz irgendeine Regel zum Ablehnen, werden auch Einträge entfernt, die sich nicht zuordnen lassen. Die Ansicht zur Freigabe nennt Ihnen, wie viele Einträge aus den Daten des Skripts entfernt wurden. Ein Skriptaufruf, der ein abgelehntes Projekt oder einen abgelehnten Bereich nennt, erhält den Fehler <code>denied_by_rule</code>.</p>
+<p><strong>Anfragen ohne Projekt oder Bereich</strong> (zum Beispiel „Wer bin ich?“ oder die Liste der Felder) fallen nicht unter Regeln und warten immer auf Sie.</p>
+<h2 id="agent-view">Was der Agent sieht</h2>
+<ul>
+<li>Wenn eine Regel genehmigt oder freigibt, erhält der Agent dieselbe Antwort wie nach Ihrer eigenen Entscheidung.</li>
+<li>Wenn eine Regel ablehnt, erhält der Agent <code>denied_by_rule</code> (Exit 3, nicht wiederholbar). In <code>details.layer</code> steht, ob die Regel von einem Administrator (<code>admin</code>) oder von Ihnen (<code>user</code>) stammt. Die Liste der Regeln und die passende Regel sieht der Agent nie. Der Agent soll Ihnen sagen, dass eine Regel die Anfrage blockiert hat, und nicht versuchen, sie zu umgehen.</li>
+<li>Ein Lesezugriff mit entfernten Einträgen sagt das in seinen <code>meta</code>-Angaben: <code>meta.rule_drops</code> enthält Zahlen, nicht die Einträge.</li>
+</ul>
+<h2 id="history">Wo Sie Entscheidungen sehen</h2>
+<p>Bei den Freigaben zeigt „Zuletzt entschieden (24 Std.)“, was eine Regel entschieden hat: „Durch Regel genehmigt“, „Durch Regel freigegeben“ oder „Durch Regel abgelehnt“, mit der Regel, zum Beispiel „Regel: confluence_space:DOC (Lesen, Sie)“. Das letzte Wort nennt, wessen Regel es war: Ihre („Sie“) oder die eines Administrators („Admin“).</p>
+<p>Im Audit-Protokoll ist eine automatische Entscheidung ein Eintrag wie eine manuelle, vermerkt aber, dass keine Person ihn angesehen hat, und nennt die entscheidende Regel. Zwei weitere Arten von Einträgen gehören zu den Regeln:</p>
+<ul>
+<li>Die geltenden Regeln werden beim Start von atlas-duck und bei jeder Änderung festgehalten, zusammen mit einer Prüfsumme über den ganzen Satz (<code>RULES_LOADED</code>). Ihr Protokoll allein erklärt so jede Entscheidung.</li>
+<li>Eine Änderung Ihrer eigenen Regeln wird als Konfigurationsänderung festgehalten (Schlüssel <code>rules</code>).</li>
+</ul>
+<p>Änderungen an Administrator-Regeln stehen nicht in Ihrem Protokoll. Sie werden in der Ankerkette des Servers festgehalten.</p>
+<h2 id="limits">Was Regeln nicht abdecken</h2>
+<p>Eine Regel entscheidet nur, wenn atlas-duck sicher sagen kann, wohin eine Anfrage zielt. Andernfalls wartet die Anfrage auf Sie, auch bei einer Regel zum Erlauben.</p>
+<ul>
+<li><strong>Schreibvorgänge, die immer fragen.</strong> Bei manchen Schreibvorgängen ergibt die Vorschau nie ein Projekt oder einen Bereich: Jira-Kommentare, Arbeitszeiterfassungen, Vorgangsverknüpfungen und das Verschieben von Vorgängen zwischen Sprints oder ins Backlog; Confluence-Labels und Anhänge. Auch ein Schreibvorgang, den Sie selbst bearbeitet haben, und einer, der von der Prüfung auf Änderungen zurückkam, wartet auf Sie.</li>
+<li><strong>Lesezugriffe, die sich ablehnen, aber nie erlauben lassen.</strong> Manche Jira-Lesezugriffe tragen den Vorgangsschlüssel nicht in ihrem Ergebnis (Listen von Kommentaren oder Arbeitszeiten, Übergänge, Metadaten zum Bearbeiten und Anlegen), ebenso die Label-Liste und der Seitenverlauf in Confluence. Eine Regel zum Ablehnen weist sie ab; eine Regel zum Erlauben gibt sie nicht frei.</li>
+<li><strong>Zu groß zum Lesen.</strong> Eine Confluence-Seite, die zu groß für die Umwandlung ist und in einem abgelehnten Bereich liegt, erscheint als Ergebniskarte „zu groß“ ohne Inhalt. Sie wird nicht automatisch abgelehnt, und nichts davon erreicht den Agenten.</li>
+<li><strong>Mehrere Ziele.</strong> Eine Anfrage mit mehreren Zielen wird abgelehnt, sobald ein Ziel abgelehnt ist; automatisch genehmigt oder freigegeben wird sie nur, wenn jedes Ziel erlaubt ist.</li>
+</ul>
+<h2 id="leaks">Was eine Regel nicht verbirgt</h2>
+<p>atlas-duck entfernt abgelehnte Einträge und die strukturierten Verweise darauf. Text bearbeitet es nicht, denn das würde verändern, was Sie genehmigen, und das Versprechen brechen, dass Sie über genau das entscheiden, was gesendet wird. Drei Dinge bleiben deshalb möglich, und Sie sollten sie kennen, bevor Sie sich auf eine Regel zum Ablehnen verlassen:</p>
+<ul>
+<li><strong>Erwähnungen im Text.</strong> Ein Vorgangsschlüssel oder ein Seitentitel eines abgelehnten Projekts oder Bereichs im Freitext erlaubter Inhalte (einer Beschreibung, einem Kommentar, einem Seitentext) bleibt stehen. Der Agent kann ihn dort lesen.</li>
+<li><strong>Epic-Verknüpfungen.</strong> Die Epic-Verknüpfung eines Jira-Vorgangs (ein benutzerdefiniertes Feld) wird nicht entfernt. Ein erlaubter Vorgang kann also weiterhin sein Epic in einem abgelehnten Projekt nennen.</li>
+<li><strong>Ihr eigenes Protokoll.</strong> Bei einer Suche, bei einer Seite, die über ihre ID gelesen wird, oder bei einem verschobenen Vorgang kann atlas-duck erst nach dem Abruf feststellen, dass der Eintrag abgelehnt ist. Dieser Abruf und seine Vorschau stehen in Ihrer eigenen Audit-Kette und erreichen den Agenten nie.</li>
+</ul>
+<h2 id="admin-rules">Regeln für alle Benutzer</h2>
+<p>Als Administrator können Sie Regeln festlegen, die für jeden Benutzer und jeden Agenten gelten und die kein Benutzer außer Kraft setzen kann. Sie können nur ablehnen oder „Immer fragen“ verlangen: Ein Administrator kann nichts im Namen eines Benutzers erlauben.</p>
+<p>Öffnen Sie „Administration“ in der Kopfzeile und gehen Sie zu „Regeln für alle Benutzer“. Eine Regel legen Sie an wie ein Benutzer (Instanz, Schlüssel, Gilt für, Wirkung „Ablehnen“ oder „Immer fragen“). Mit „Entfernen“ nehmen Sie eine Regel weg; atlas-duck fragt vorher nach, weil sie dann für alle Benutzer auf einmal nicht mehr gilt. In der Befehlszeile im Server-Container sind das <code>admin rules list</code>, <code>admin rules add</code> und <code>admin rules remove</code>.</p>
+<p>Eine Änderung gilt sofort für die neuen Anfragen aller Benutzer. Jede Änderung wird in der Ankerkette des Servers als „Regel hinzugefügt“ oder „Regel entfernt“ festgehalten. In das Audit-Protokoll eines Benutzers wird sie nicht geschrieben, aber dessen Kette hält die geltenden Regeln fest, sobald er sie das nächste Mal lädt.</p>
+<p>Sie sehen nur die hier festgelegten Regeln. Die Regeln der Benutzer sehen Sie nie, ebenso wenig, welche Anfragen eine Regel entschieden oder abgelehnt hat. Entfernen Sie eine Instanz, bleiben ihre Regeln als „Unbekannte Instanz“ in der Liste und lassen sich entfernen; fügen Sie eine Instanz mit demselben Alias wieder hinzu, gelten sie wieder.</p>
+<p>Lässt sich eine Änderung nicht überall bestätigen, sagt die Seite, dass sie gespeichert ist und für neue Sitzungen gilt, siehe <code>rules/uncertain</code> in der <a href="/docs/de/error-reference#err-rules-uncertain">Fehlerreferenz</a>.</p>
 </main>
 </div>
 </body>

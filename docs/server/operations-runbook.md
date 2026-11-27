@@ -40,6 +40,16 @@ Admin commands run one at a time, and the scheduler's jobs take the same lock.
 | `anchor head` | `{seq, hash}` of the anchor chain's last row: a pin for `verify-export --anchor-chain-head` ([auditing.md](auditing.md)) |
 | `sandbox probe` | The script sandbox state (`met`, `not_met`, `probing`, `disabled`) and the probe's evidence ([scripts.md](scripts.md)) |
 
+## Admin rules
+
+Admin rules (`rules list|add|remove`, or the admin page) deny a Jira project or Confluence space, or force a person to decide for it (`always_ask`), for every user and agent; users' allow rules cannot override them. Precedence: admin deny, user deny, admin always-ask, user allow, ask. Keys are case-insensitive and stored upper-case; a rule covers a whole project or space, for read, write or both.
+
+- **Audit.** Each add or remove is anchored (`RULE_ADDED` / `RULE_REMOVED`) and never written to users' chains. Every open runtime applies the change at once and records `RULES_LOADED` in its own chain; a user's automatic decision records the deciding rule (`by_rule`) and the rule-set hash. `anchor verify` covers these anchor rows like any other.
+- **Visibility.** You see only the rules set here, never users' rules or which requests a rule decided, and there are no per-rule counters.
+- **When it applies.** To new requests; items already waiting in a queue are not re-decided. A denied request is refused before anything is fetched when it names the project or space, otherwise the fetched result is stripped.
+- **Instances.** Removing an instance keeps its admin rules (shown as unknown instance, removable by id); adding an instance with the same alias revives them.
+- **Errors.** `rules/invalid` (bad key, `allow`, unknown instance), `rules/duplicate`, `rules/not_found`. `rules/uncertain` means the change is saved but some running sessions could not confirm it; they apply it at their next start, and the list is read again. See the [error reference](../user-guide/en/error-reference.md).
+
 ## The user guide (`/docs`)
 
 The server serves the end-user guide (English and German, server set) under `/docs/<lang>/` and `/docs/<lang>/assets/…`, with `/docs` redirecting to the language the browser asks for. It is public: no session, no cookie, no data of any user or instance, only the static pages that were baked into the image (`/app/web/docs`, built from `app/ui/public-server/docs`, which is generated from `docs/user-guide`). Nothing is read from the data volume, so it needs no configuration and adds no state. The pages carry the same CSP as the other pages and `Cache-Control: no-cache`.

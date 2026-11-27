@@ -42,6 +42,8 @@ Choose "Add instance". The messages tell you what is wrong: the alias exists alr
 
 Instances can also be managed from the command line inside the server container with `admin instances list`, `add` and `remove`.
 
+On the same page, "Rules for all users" lets you deny a Jira project or Confluence space for everybody, or make every user decide for it; see [Rules for all users](rules#admin-rules).
+
 ## Maintenance {#maintenance}
 
 Some work needs the server to stand still, for example restoring a backup. The operator switches the server into maintenance mode with `admin maintenance on`. While it is on, every page and request except the health probes and the metrics answers with 503, and the pages say "The server is in maintenance." Nothing is lost; try again later. The operator switches maintenance off after the work.

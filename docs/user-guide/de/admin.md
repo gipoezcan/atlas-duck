@@ -42,6 +42,8 @@ Wählen Sie „Instanz hinzufügen“. Die Meldungen sagen Ihnen, was nicht stim
 
 Instanzen lassen sich auch in der Befehlszeile im Server-Container verwalten, mit `admin instances list`, `add` und `remove`.
 
+Auf derselben Seite können Sie unter „Regeln für alle Benutzer“ ein Jira-Projekt oder einen Confluence-Bereich für alle ablehnen oder dafür sorgen, dass jeder Benutzer selbst entscheiden muss; siehe [Regeln für alle Benutzer](rules#admin-rules).
+
 ## Wartung {#maintenance}
 
 Manche Arbeiten brauchen einen stillstehenden Server, zum Beispiel das Wiederherstellen eines Backups. Der Betreiber schaltet den Server mit `admin maintenance on` in den Wartungsmodus. Solange er aktiv ist, antwortet jede Seite und jede Anfrage außer den Health-Probes und den Metriken mit 503, und die Seiten sagen „Der Server befindet sich in Wartung.“ Es geht nichts verloren; versuchen Sie es später erneut. Nach der Arbeit schaltet der Betreiber die Wartung wieder ab.

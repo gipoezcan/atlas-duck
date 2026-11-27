@@ -33,8 +33,24 @@ A user's own Jira or Confluence token; atlas-duck always acts as that user, neve
 _Avoid_: credential (too broad), service account
 
 **Approval**:
-A user's explicit yes or no to one proposed write before it reaches an instance; required for every write in both modes.
+A user's explicit yes or no to one proposed write before it reaches an instance; required for every write in both modes unless a **Rule** decides it (ADR 0005).
 _Avoid_: confirmation, consent
+
+**Rule**:
+A per-instance setting on one Jira project key or one Confluence space key, for read, write or both, that decides a request without a person: an **Allow rule**, a **Deny rule** or an **Always-ask rule**. Precedence: admin deny, user deny, admin always-ask, user allow, ask (desktop: user deny, user allow, ask). Every automatic decision is audited with the rule that made it.
+_Avoid_: policy, whitelist, blacklist, auto-approve setting
+
+**Allow rule**:
+A **User**'s **Rule** that approves a write or releases a read for one project or space without asking; never for a script's result, which always asks.
+_Avoid_: whitelist, pre-approval
+
+**Deny rule**:
+A **Rule** that refuses a request for one project or space without asking and removes denied items from reads; set by a **User** for themselves, or by an **Admin** for everyone in **Server mode**, where it wins over any user's allow rule.
+_Avoid_: blacklist, block list
+
+**Always-ask rule**:
+An **Admin**'s **Rule** in **Server mode** that keeps a project or space in the queue, so no user's **Allow rule** can skip the person's decision there.
+_Avoid_: force-approval, policy
 
 **Domain login**:
 Server-mode sign-in where the user types their organisation directory username and password, checked against the directory and never stored.
@@ -95,7 +111,9 @@ _Avoid_: admin docs (an **Admin** is a user role, not an operator)
 - A **User** owns zero or more **PATs**, one per **Instance** they use.
 - In **Server mode** an **Admin** defines the **Instances** for everyone; users only add their **PATs**. In **Desktop mode** each **User** defines their own.
 - A deactivated **User** loses their **PATs** at once; their **Audit chain** stays readable by **Auditors** for the retention period.
-- An **Agent** acts for exactly one **User**; each write it proposes needs that **User**'s **Approval**.
+- An **Agent** acts for exactly one **User**; each write it proposes needs that **User**'s **Approval**, unless one of that **User**'s **Allow rules** covers it and no **Deny rule** or **Always-ask rule** does.
+- An **Admin** sets **Deny rules** and **Always-ask rules** for all **Users**; a **User** can never allow what an **Admin** denies. Admins never see users' rules or which requests a **Rule** decided.
+- Each automatic decision and each change to a **Rule** is recorded in the **User**'s **Audit chain**; an **Admin**'s rule changes are recorded in the **Server anchor chain**.
 
 - An **Agent** reaches **Server mode** through remote MCP (signed in by its **User**) or an **API key**.
 - Every **User** has one **Audit chain**; the **Server anchor chain** records all chain heads.

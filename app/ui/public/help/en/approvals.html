@@ -48,7 +48,7 @@
 <main id="content" tabindex="-1">
 <h1>Approvals</h1>
 <h2 id="queue">The approval queue</h2>
-<p>Nothing an agent asks for leaves atlas-duck without your decision. Every request that needs one waits in the queue under &quot;Pending approvals&quot;. When nothing waits, the list says &quot;No pending requests&quot;.</p>
+<p>Nothing an agent asks for leaves atlas-duck without your decision, unless one of your rules decides it for you, see <a href="rules.html#rules">Rules</a>. Every request that needs a decision waits in the queue under &quot;Pending approvals&quot;. When nothing waits, the list says &quot;No pending requests&quot;.</p>
 <p>The Approvals window is the main window of the desktop app. Its header gives you the other windows: Settings, Audit, Running scripts, Onboarding and Quit. A banner under the header starts with &quot;Caution:&quot; or &quot;Info:&quot; when something needs your notice.</p>
 <p>Requests are grouped by session, so you see which agent run sent what. Each row shows:</p>
 <ul>
@@ -136,7 +136,7 @@
 <p>A request that you want to look at yourself can be taken out of the batch: it then shows &quot;Not part of the batch&quot;, or you choose &quot;individually&quot;.</p>
 <p>To say no in bulk, use &quot;Deny selected&quot; or &quot;Deny all pending from this session&quot;. Both ask for a reason for the agent and send it with &quot;Send deny&quot;.</p>
 <h2 id="needs-attention">Needs attention</h2>
-<p>Below the queue, &quot;Recently decided (24 h)&quot; lists what was decided in the last day. Entries under &quot;Needs attention&quot; are approved writes that did not end well: the write failed, ended with an unknown outcome, or met a version conflict. &quot;check target&quot; tells you to look at the Jira or Confluence object yourself, because for an unknown outcome atlas-duck cannot tell whether the change happened.</p>
+<p>Below the queue, &quot;Recently decided (24 h)&quot; lists what was decided in the last day. What a rule decided without you is labelled &quot;Approved by rule&quot;, &quot;Released by rule&quot; or &quot;Denied by rule&quot; and names the rule, see <a href="rules.html#history">Where you see decisions</a>. Entries under &quot;Needs attention&quot; are approved writes that did not end well: the write failed, ended with an unknown outcome, or met a version conflict. &quot;check target&quot; tells you to look at the Jira or Confluence object yourself, because for an unknown outcome atlas-duck cannot tell whether the change happened.</p>
 <p>A write that was sent back to the queue because the request changed before it ran (&quot;returned for re-review&quot;) is pinned there as well. Use &quot;Acknowledge&quot; to take an entry off the list, or &quot;Acknowledge all&quot;. Acknowledging is not saved: after atlas-duck restarts, the entries can appear again. When nothing was decided, the list says &quot;Nothing decided in the last 24 hours&quot;.</p>
 <p>The status labels you will meet are: pending, executing, succeeded, released, denied, expired, cancelled, failed, abandoned, outcome unknown and &quot;returned for re-review&quot;.</p>
 <h2 id="unverified-text">Unverified text</h2>

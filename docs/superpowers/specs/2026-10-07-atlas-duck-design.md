@@ -34,7 +34,7 @@ atlas-duck is a cross-platform desktop application that acts as a **human-in-the
 | CLI waiting | Block with timeout; on timeout print the request id and exit 4; `await <id>` resumes. |
 | Script language | JavaScript in embedded QuickJS-NG (rquickjs), in a separate sandbox process. |
 | Agent auth | None. IPC restricted to the current OS user. Agent name is self-declared and **unverified**; OS peer pid/exe captured for display and audit. |
-| Auto-approve | None in v1. Every write and every read result is approved individually. Batch approve/deny of selected queue items is allowed (§5.6); each item is logged individually. |
+| Auto-approve | None in v1. Every write and every read result is approved individually. Batch approve/deny of selected queue items is allowed (§5.6); each item is logged individually. [2026-11-27, M18] Acknowledged exceptions: allow, deny and (server) always-ask rules per Jira project or Confluence space can decide a request without a person; see `2026-11-27-allow-deny-rules-design.md` and ADR 0005. Approval still binds the wire, and every automatic decision is audited with its rule. |
 | Audit depth | Full payloads, encrypted at rest, hash-chained, retained ≥ 92 days (covers any 3 calendar months). |
 | Approval UX | Approve / deny with reason / **edit** (writes) / **redact** (reads). |
 | Operations | Core + extended reads and writes for both products (§7). |
@@ -43,7 +43,7 @@ atlas-duck is a cross-platform desktop application that acts as a **human-in-the
 
 ### 1.3 Non-goals (v1)
 
-Atlassian Cloud; auto-approve rules/policies; per-agent authentication; auto-update; multi-user/shared/server deployments; agents on other hosts or in containers/VMs (the CLI must run as the same OS user on the same OS instance as the app; WSL on Windows uses the Windows CLI through interop, §12.4); Jira attachment upload; cross-space Confluence page moves; arbitrary HTTP passthrough; delete operations; Markdown-generated mentions (§7.6); idempotency keys (duplicates are flagged instead, §5.6); [2026-10-08 decision, ledger L42] PAC/WPAD proxy auto-configuration and authenticated (NTLM/Negotiate/Basic) proxies: v1 supports an explicit per-instance `host:port` proxy, the OS static proxy setting, or a direct connection (§7.2).
+Atlassian Cloud; auto-approve rules/policies [2026-11-27: now built as allow/deny rules per project or space, M18, `2026-11-27-allow-deny-rules-design.md`, ADR 0005; still out: patterns, per-agent rules, allow rules for script runs]; per-agent authentication; auto-update; multi-user/shared/server deployments; agents on other hosts or in containers/VMs (the CLI must run as the same OS user on the same OS instance as the app; WSL on Windows uses the Windows CLI through interop, §12.4); Jira attachment upload; cross-space Confluence page moves; arbitrary HTTP passthrough; delete operations; Markdown-generated mentions (§7.6); idempotency keys (duplicates are flagged instead, §5.6); [2026-10-08 decision, ledger L42] PAC/WPAD proxy auto-configuration and authenticated (NTLM/Negotiate/Basic) proxies: v1 supports an explicit per-instance `host:port` proxy, the OS static proxy setting, or a direct connection (§7.2).
 
 ### 1.4 Success criteria
 
@@ -1161,7 +1161,7 @@ A Settings page generates copy-paste instructions (for CLAUDE.md / AGENTS.md / M
 - "for writes, submit human names (project, issue type, transition, user, link type, parent page); the app resolves and validates them — do not pre-read createmeta, transitions or assignable users; if you need metadata, fetch it in one script";
 - "batch many reads into one script instead of many parallel calls; on exit 11 back off";
 - "run every new or changed script with `--dry-run=sparse` and `--dry-run=full` first (no approval needed; results come from documented examples, `meta.dry_run: true`), then run it for real once";
-- "branch on `status` + `error.code` + `error.retryable`, never on the exit code alone. Resubmit only if `retryable` is true, with these exceptions: `denied` — resubmit (changed) only if the message asks for a change; `expired` — only if the user asks; `resolution_failed` — fix the named param. `pending` (exit 4, also after `connection_lost`) — `await` the id, never resubmit";
+- "branch on `status` + `error.code` + `error.retryable`, never on the exit code alone. Resubmit only if `retryable` is true, with these exceptions: `denied` — resubmit (changed) only if the message asks for a change; `denied_by_rule` — do not resubmit, tell the user a rule blocked it; `expired` — only if the user asks; `resolution_failed` — fix the named param. `pending` (exit 4, also after `connection_lost`) — `await` the id, never resubmit";
 - "on `outcome_unknown`, check the target before retrying";
 - "on exit 9 (`locked`, `needs_token`, `not_configured`), do not retry in a loop: tell the user what the app needs (unlock, recover, re-enter the token, configure), wait until they confirm, then retry once";
 - "Confluence pages with macros: edit with `body_format=storage`. A Markdown body that still contains `page get` placeholders (`[macro: …]`, `confluence:` links or images, `@user:<key>`) is rejected with `markdown_placeholders`: fetch with `--format storage` and submit `body_format=storage`";

@@ -63,7 +63,7 @@ Use `request_list` with `agent` and `state` (`pending` or `recent`) and `match_p
 
 ## Other rules for the client prompt
 
-> "branch on `status` + `error.code` + `error.retryable`, never on the exit code alone. Resubmit only if `retryable` is true, with these exceptions: `denied` — resubmit (changed) only if the message asks for a change; `expired` — only if the user asks; `resolution_failed` — fix the named param. `pending` (exit 4, also after `connection_lost`) — `await` the id, never resubmit" (§12.4)
+> "branch on `status` + `error.code` + `error.retryable`, never on the exit code alone. Resubmit only if `retryable` is true, with these exceptions: `denied` — resubmit (changed) only if the message asks for a change; `denied_by_rule` — do not resubmit, tell the user a rule blocked it; `expired` — only if the user asks; `resolution_failed` — fix the named param. `pending` (exit 4, also after `connection_lost`) — `await` the id, never resubmit" (§12.4)
 
 > "on `outcome_unknown`, check the target before retrying" (§12.4)
 

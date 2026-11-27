@@ -113,6 +113,15 @@ key material, PATs or audit contents.
 - **Admins choose the instances.** An admin can point an alias at a host of their choosing and
   collect the PATs users then enter for it. Instance changes are recorded in the anchor chain
   (`INSTANCE_ADDED` / `INSTANCE_REMOVED`), and users see the base URL before storing a PAT.
+- **Admin rules are a trust-relevant control (M18).** An admin deny or always-ask rule changes
+  what every user's agents can read or write, and a user cannot override it. Rule changes are
+  anchored (`RULE_ADDED` / `RULE_REMOVED`, with instance, target, applies and effect) and never
+  written to users' chains; each user's chain records the effective set it applied
+  (`RULES_LOADED`) and, with every automatic decision, the deciding rule. Admins can only deny or
+  make a person decide: they cannot allow, so a rule can never release or approve anything for
+  a user. They still cannot see users' own rules or which requests a rule decided. Accepted
+  leaks (free-text mentions of a denied key or title inside allowed content, Jira epic links) are
+  listed in ADR 0005.
 
 - **OAuth clients choose their own name.** Any MCP client can register (rate limited per IP,
   capped in total); its name is its own claim, and the consent page says so. What protects the

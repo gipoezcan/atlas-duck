@@ -33,6 +33,14 @@
 <li><a href="/docs/en/rules" aria-current="page">Rules</a>
 <ul>
 <li><a href="#rules">Rules</a></li>
+<li><a href="#rule-fields">What a rule says</a></li>
+<li><a href="#precedence">Which rule wins</a></li>
+<li><a href="#what-happens">What happens to a request</a></li>
+<li><a href="#agent-view">What the agent sees</a></li>
+<li><a href="#history">Where you see decisions</a></li>
+<li><a href="#limits">What rules do not cover</a></li>
+<li><a href="#leaks">What a rule does not hide</a></li>
+<li><a href="#admin-rules">Rules for all users</a></li>
 </ul>
 </li>
 <li><a href="/docs/en/admin">Administration</a></li>
@@ -44,7 +52,77 @@
 <main id="content" tabindex="-1">
 <h1>Rules</h1>
 <h2 id="rules">Rules</h2>
-<p>A rule lets atlas-duck release a read or approve a write for one Jira project or Confluence space without asking you, or refuse it without asking. Anything no rule covers still asks you, and a deny rule always wins over an allow rule. On the server, open &quot;Rules&quot; in the header to see and change your rules. The rules your administrator set are listed above yours and are read-only.</p>
+<p>A rule lets atlas-duck release a read or approve a write for one Jira project or Confluence space without asking you, or refuse it without asking. Anything no rule covers still asks you, and a deny rule always wins over an allow rule.</p>
+<p>Rules are for places where you would click the same answer all day (an allow rule), or where agents must not go at all (a deny rule). Every automatic decision is recorded in your audit chain with the rule that made it, so you can always see afterwards what happened without you.</p>
+<p>Open &quot;Rules&quot; in the header to see and change your rules. The rules your administrator set are listed above yours, under &quot;Set by your administrator&quot;, and are read-only. They show you why a rule of yours may have no effect.</p>
+<h2 id="rule-fields">What a rule says</h2>
+<p>A rule has four parts:</p>
+<div class="tablebox"><table>
+<thead><tr><th>Part</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td>Instance</td><td>The instance (alias) the rule is for. A rule for one instance does not apply to another.</td></tr>
+<tr><td>Project or space</td><td>A Jira project key or a Confluence space key. Keys are not case-sensitive and are stored in upper case. A rule covers the whole project or space; there are no patterns and no rules for single pages or page trees.</td></tr>
+<tr><td>Applies to</td><td>&quot;Read&quot;, &quot;Write&quot; or &quot;Read &amp; write&quot;.</td></tr>
+<tr><td>Effect</td><td>&quot;Allow&quot; or &quot;Deny&quot; for you.</td></tr>
+</tbody></table></div>
+<p>An administrator can also set the effect &quot;Always ask&quot;: the request waits for your decision, and your own allow rule cannot skip that. See <a href="/docs/en/rules#admin-rules">Rules for all users</a>.</p>
+<h2 id="precedence">Which rule wins</h2>
+<p>When several rules match, the first one in this list decides:</p>
+<ol>
+<li>An administrator's deny rule: the request is refused.</li>
+<li>Your deny rule: the request is refused.</li>
+<li>An administrator's always-ask rule: the request waits for your decision.</li>
+<li>Your allow rule: the request is decided without you.</li>
+<li>No rule: the request waits for your decision, as before.</li>
+</ol>
+<p>Rules are looked at when the request is decided. A rule you add or remove applies to new requests; requests already waiting in the queue are not decided again.</p>
+<h2 id="what-happens">What happens to a request</h2>
+<p><strong>Writes.</strong> If the target of a write is denied, the write is denied. If it is allowed and atlas-duck could approve it for you (it is approvable, not flagged as a possible duplicate or similar request, and has no conflict), it is approved automatically. The approval binds exactly what you would have approved, and the write then runs as always: as you, with your token, and with the check that the target did not change in between. If that check finds a change, the write returns to the queue for you, flagged as changed. In every other case the write waits for you.</p>
+<p>A write you edited yourself is never approved by a rule.</p>
+<p><strong>Reads.</strong> A read result is checked item by item. Items from a denied project or space are removed before anything reaches the agent, and so are references to them inside the other items: Jira issue links, subtasks and the parent; Confluence ancestors and child pages. Totals and counts are corrected. You cannot undo these removals when you release.</p>
+<ul>
+<li>If every remaining item is allowed and none could not be classified, the result is released automatically, without the removed items.</li>
+<li>If the read asked for a single item and that item is denied, the read is denied.</li>
+<li>Otherwise the read waits for you, with the removals already applied. Its detail shows how many items a rule removed.</li>
+</ul>
+<p>A request that names a denied project or space (for example an issue key or a space key of a denied place) is refused before anything is fetched from Jira or Confluence.</p>
+<p><strong>Scripts.</strong> The final result of a script always waits for your release; no rule releases it. The data the script reads is checked like any read: denied items are removed before the script sees them, and when the instance has any deny rule, items that cannot be classified are removed as well. The release view tells you how many items were removed from the script's data. A script call that names a denied project or space gets the error <code>denied_by_rule</code>.</p>
+<p><strong>Requests without a project or space</strong> (for example &quot;who am I&quot; or the list of fields) are not covered by rules and always wait for you.</p>
+<h2 id="agent-view">What the agent sees</h2>
+<ul>
+<li>When a rule approves or releases, the agent gets the same answer as after your own decision.</li>
+<li>When a rule denies, the agent gets <code>denied_by_rule</code> (exit 3, not retryable). Its <code>details.layer</code> says whether the rule is an administrator's (<code>admin</code>) or your own (<code>user</code>). The agent never sees the list of rules or which rule matched. The agent should tell you that a rule blocked the request, and not try to get around it.</li>
+<li>A read with removed items says so in its <code>meta</code>: <code>meta.rule_drops</code> holds counts, not the items.</li>
+</ul>
+<h2 id="history">Where you see decisions</h2>
+<p>In the approvals, &quot;Recently decided (24 h)&quot; shows what a rule decided as &quot;Approved by rule&quot;, &quot;Released by rule&quot; or &quot;Denied by rule&quot;, with the rule, for example &quot;Rule: confluence_space:DOC (read, you)&quot;. The last word says whose rule it was: yours (<code>you</code>) or an administrator's (<code>admin</code>).</p>
+<p>In the audit log, an automatic decision is a record like a manual one, but it says that no person looked at it and names the deciding rule. Two more kinds of record belong to rules:</p>
+<ul>
+<li>the rules in force are recorded when atlas-duck starts and whenever they change, together with a fingerprint of the whole set (<code>RULES_LOADED</code>), so your log alone explains each decision;</li>
+<li>a change to your own rules is recorded as a configuration change (key <code>rules</code>).</li>
+</ul>
+<p>Changes to administrator rules are not written to your log. They are recorded in the server's anchor chain.</p>
+<h2 id="limits">What rules do not cover</h2>
+<p>Rules decide only when atlas-duck can tell with certainty where a request lands. Otherwise the request waits for you, even under an allow rule.</p>
+<ul>
+<li><strong>Writes that always ask.</strong> Some writes never resolve a project or space in their preview: Jira comments, worklogs, issue links and moving issues between sprints or the backlog; Confluence labels and attachments. A write you edited yourself, and a write that came back from the stale check, also wait for you.</li>
+<li><strong>Reads that can be denied but never allowed.</strong> Some Jira reads do not carry the issue key in their result (lists of comments or worklogs, transitions, edit and create metadata), and neither do the Confluence label list and page history. A deny rule refuses them; an allow rule does not release them.</li>
+<li><strong>Too large to read.</strong> A Confluence page that is too large to convert and that sits in a denied space shows as a &quot;too large&quot; outcome card without content. It is not denied automatically, and nothing of it reaches the agent.</li>
+<li><strong>Several targets.</strong> A request with several targets is denied if any target is denied; it is approved or released automatically only when every target is allowed.</li>
+</ul>
+<h2 id="leaks">What a rule does not hide</h2>
+<p>atlas-duck removes denied items and the structured references to them. It does not edit text, because that would change what you approve and break the promise that you decide on exactly what is sent. Three things therefore stay possible, and you should know them before you rely on a deny rule:</p>
+<ul>
+<li><strong>Mentions in text.</strong> An issue key or a page title of a denied project or space inside the free text of allowed content (a description, a comment, a page body) stays. The agent can read it there.</li>
+<li><strong>Epic links.</strong> The epic link of a Jira issue (a custom field) is not removed, so an allowed issue can still name its epic in a denied project.</li>
+<li><strong>Your own log.</strong> For a search, for a page read by its id, or for a moved issue, atlas-duck can only tell that the item is denied after it has fetched it. That fetch and its preview are in your own audit chain, and never reach the agent.</li>
+</ul>
+<h2 id="admin-rules">Rules for all users</h2>
+<p>As an admin you can set rules that bind every user and every agent, and that no user can override. They can only deny or always ask: an admin cannot allow anything on behalf of a user.</p>
+<p>Open &quot;Admin&quot; in the header and go to &quot;Rules for all users&quot;. Add a rule as for a user (instance, key, applies to, effect &quot;Deny&quot; or &quot;Always ask&quot;). &quot;Remove&quot; takes a rule away; atlas-duck asks first, because it stops applying to every user at once. On the command line inside the server container the same is <code>admin rules list</code>, <code>admin rules add</code> and <code>admin rules remove</code>.</p>
+<p>A change applies to new requests of every user straight away. Each change is recorded in the server's anchor chain as &quot;rule added&quot; or &quot;rule removed&quot;. It is not written to any user's audit chain, but each user's chain records the rules in force the next time it loads them.</p>
+<p>You see only the rules set here. You never see the rules of users, or which requests a rule decided or refused. If you remove an instance, its rules stay in the list as &quot;Unknown instance&quot; and can be removed; adding an instance with the same alias again makes them apply again.</p>
+<p>When a change cannot be confirmed everywhere, the page says that it is saved and applies to new sessions, see <code>rules/uncertain</code> in the <a href="/docs/en/error-reference#err-rules-uncertain">Error reference</a>.</p>
 </main>
 </div>
 </body>

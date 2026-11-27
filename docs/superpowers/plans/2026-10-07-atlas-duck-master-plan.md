@@ -872,6 +872,14 @@ Each milestone entry lists: scope (§14, with the placements this plan makes whe
 - **Exit criterion:** the desktop bundles (Windows, macOS, Linux) open the guide offline; production serves it from the menu entry; the docs checks are green in CI; every UI page links to its section.
 - **Status:** done 2026-10-30: plan 2026-10-29-atlas-duck-m16-user-guide.md (Tasks 1–12, PD-321..330); merged to master at 81de9ac after a final Opus review (READY); GitHub CI run 40968898592 green; GitLab pipeline 43452 deployed to production; live check: `/docs/en/`, `/docs/de/` with CSP, `/docs` redirects by Accept-Language, search assets load, login and server Help link ship. Open: screenshots (PD-330 follow-up), manual check of the desktop Help window in a real webview and of help.css visually, macOS RLIMIT_AS unverified.
 
+### M18 — Allow and deny rules
+
+- **Decided (design interview 2026-11-27):** rules per instance on a Jira project key or Confluence space key (whole space, no page trees), for read, write or both. Users set allow and deny rules (desktop and server); server admins set deny and always-ask rules that every user's rules sit under. Precedence: admin deny, user deny, admin always-ask, user allow, ask. Approach C: deny before fetching when the request names a denied target, otherwise decide on the fetched result or the write preview. Denied items and structured references to them are stripped from reads and script data; free-text mentions are an accepted leak (ADR 0005). Script results still always ask.
+- **Depends on:** M17.
+- **Exit criterion:** rules decide automatically with every decision audited with its rule; denied content never reaches an agent through structured data; both modes have a Rules page, the admin CLI and page manage admin rules; user guide (en, de), ADR 0005 and runbook updated.
+- **Status:** built 2026-11-27 on branch `m18-allow-deny-rules`: spec `docs/superpowers/specs/2026-11-27-allow-deny-rules-design.md`, plan `docs/superpowers/plans/2026-11-27-atlas-duck-m18-allow-deny-rules.md`. Final review, merge and deploy pending.
+- **Known limits (documented):** writes whose preview resolves no target always ask (Jira comments, worklogs, issue links, sprint and backlog moves; Confluence labels and attachments); reads whose result lacks the issue key or space (comment and worklog lists, transitions, metadata, label lists, page history) can be denied but never auto-allowed; epic links are not stripped; rules apply to new requests only.
+
 **Open after M13/M14** (operational, no code task):
 
 - `GROUP_AUDITORS` is not set in production: there are no auditors yet.
