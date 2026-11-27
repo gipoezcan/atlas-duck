@@ -30,6 +30,7 @@ use sha2::{Digest, Sha256};
 use crate::lifecycle::model::CancelReason;
 use crate::normalize::{normalize_hello, normalize_reason};
 use crate::redact::RedactionOp;
+use crate::rules::ByRule;
 
 /// The plaintext columns a record carries besides its type, decision and flags.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -801,6 +802,15 @@ pub fn read_fetched(
     event(ctx, EventType::READ_FETCHED, Value::Object(m))
 }
 
+/// What a rule contributed to a read's decision, for its `READ_RELEASED` / `READ_DENIED`:
+/// the rule behind an automatic decision (`by_rule`) and the ids the rule set removed from the
+/// result (`rule_drops`, `{"items": [..], "refs": [..]}`). Audit-only: the agent sees neither.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct RuleNote<'a> {
+    pub by_rule: Option<&'a ByRule>,
+    pub rule_drops: Option<&'a Value>,
+}
+
 /// `READ_RELEASED` of data: the released bytes, the redaction ops that produced them and their
 /// SHA-256 (the `DELIVERED.payload_sha256` of the hand-off, inv. 2) and the `candidate_rev` of the
 /// released revision (PD-57: U-32 compares it with the `PREVIEW_SHOWN` of the same request).
@@ -810,9 +820,10 @@ pub fn read_released(
     rev: &CandidateRev,
     released: &[u8],
     redaction_ops: &[RedactionOp],
+    note: &RuleNote<'_>,
 ) -> Result<NewEvent, serde_json::Error> {
     let ops = serde_json::to_value(redaction_ops)?;
-    let ev = event(
+    let mut ev = event(
         ctx,
         EventType::READ_RELEASED,
         json!({
@@ -822,6 +833,14 @@ pub fn read_released(
             "released_sha256": sha256_hex(released),
         }),
     );
+    if let Some(o) = ev.payload.as_object_mut() {
+        if let Some(by) = note.by_rule {
+            o.insert("by_rule".into(), by.json());
+        }
+        if let Some(d) = note.rule_drops {
+            o.insert("rule_drops".into(), d.clone());
+        }
+    }
     Ok(if redaction_ops.is_empty() {
         decided(ev, DecisionColumn::Release)
     } else {
@@ -857,10 +876,10 @@ pub fn read_released_item(
     rev: &CandidateRev,
     released: &[u8],
     redaction_ops: &[RedactionOp],
-    item: ReleasedItem,
-    meta: &Value,
+    (item, meta): (ReleasedItem, &Value),
+    note: &RuleNote<'_>,
 ) -> Result<NewEvent, serde_json::Error> {
-    let mut ev = read_released(ctx, rev, released, redaction_ops)?;
+    let mut ev = read_released(ctx, rev, released, redaction_ops, note)?;
     if let Some(o) = ev.payload.as_object_mut() {
         o.insert("item".into(), item.as_str().into());
         o.insert("meta".into(), meta.clone());
@@ -885,10 +904,14 @@ pub fn read_released_outcome(
     )
 }
 
-/// `READ_DENIED {reason}`, decision `deny`.
-pub fn read_denied(ctx: &EventCtx, reason: Option<&str>) -> NewEvent {
+/// `READ_DENIED {reason}`, decision `deny`; a rule's denial carries `by_rule` (and no reason).
+pub fn read_denied(ctx: &EventCtx, reason: Option<&str>, by_rule: Option<&ByRule>) -> NewEvent {
+    let mut payload = json!({ "reason": reason });
+    if let (Some(by), Some(o)) = (by_rule, payload.as_object_mut()) {
+        o.insert("by_rule".into(), by.json());
+    }
     decided(
-        event(ctx, EventType::READ_DENIED, json!({ "reason": reason })),
+        event(ctx, EventType::READ_DENIED, payload),
         DecisionColumn::Deny,
     )
 }
@@ -1132,7 +1155,7 @@ pub fn script_released(
     item: ScriptReleasedItem,
     meta: Option<&Value>,
 ) -> Result<NewEvent, serde_json::Error> {
-    let mut ev = read_released(ctx, rev, released, redaction_ops)?;
+    let mut ev = read_released(ctx, rev, released, redaction_ops, &RuleNote::default())?;
     ev.event_type = EventType::SCRIPT_RELEASED;
     if let Some(o) = ev.payload.as_object_mut() {
         o.insert("item".into(), item.as_str().into());
@@ -1146,7 +1169,7 @@ pub fn script_released(
 
 /// `SCRIPT_DENIED {reason}`, decision `deny`.
 pub fn script_denied(ctx: &EventCtx, reason: Option<&str>) -> NewEvent {
-    let mut ev = read_denied(ctx, reason);
+    let mut ev = read_denied(ctx, reason, None);
     ev.event_type = EventType::SCRIPT_DENIED;
     ev
 }
@@ -1696,7 +1719,7 @@ mod tests {
 
     #[test]
     fn with_batch_sets_flag_and_id() {
-        let ev = with_batch(read_denied(&EventCtx::default(), None), "bat_1");
+        let ev = with_batch(read_denied(&EventCtx::default(), None, None), "bat_1");
         assert!(ev.flags.contains(EventFlags::BATCH));
         assert_eq!(ev.payload["batch_id"], "bat_1");
         assert_eq!(ev.decision, Some(DecisionColumn::Deny));

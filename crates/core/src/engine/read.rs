@@ -59,6 +59,7 @@ use crate::ops::{
 use crate::payloads::{self, CapOrBudget, EventCtx, OutcomeKind, PreviewFetchPurpose, ReadFetched};
 use crate::proxy::{PAC_HINT, ResolvedProxy};
 use crate::redact::RedactionMeta;
+use crate::rules::{ByRule, Outcome, RuleSet, StripCounts, StripPlan};
 use crate::users;
 
 /// §5.2 step 6: the fixed hint a released outcome item carries. Plan wording: the spec names the
@@ -128,6 +129,13 @@ pub struct ReadState {
     pub redaction_meta: Option<RedactionMeta>,
     /// "also appears in" of the current revision's masks (§6.3; UI only).
     pub also_appears_in: Vec<String>,
+    /// M18: what the rules decided about this result at build time. Every rebuild applies this
+    /// stored plan (rules are never evaluated again, so a rule change cannot alter a candidate
+    /// whose hash is already committed). `None`: nothing was planned (no rules, an outcome or
+    /// upstream-error item).
+    pub strip_plan: Option<StripPlan>,
+    /// What the plan removed from the result (`meta.rule_drops`); `None` if it removed nothing.
+    pub rule_drops: Option<StripCounts>,
 }
 
 /// Counts and kinds only (§7.7): field names and paths can be Atlassian data.
@@ -1557,6 +1565,10 @@ async fn settle(engine: &Arc<Engine>, entry: &Arc<RequestEntry>, classified: Cla
                 .unwrap_or(Value::Null);
             let (alias, target) = (entry.head.instance.clone(), entry.target_display.clone());
             let field_names = preview_field_names(engine, entry);
+            // The rule set is read once, here: the plan and the automatic decision it leads to
+            // are made against this one snapshot (rules are evaluated at decision time).
+            let rules = engine.rules();
+            let plan_rules = rules.clone();
             // Normalizing up to 50 MiB of pages and building the preview is CPU work.
             let built = tokio::task::spawn_blocking(move || {
                 let cx = ReadContext {
@@ -1569,7 +1581,7 @@ async fn settle(engine: &Arc<Engine>, entry: &Arc<RequestEntry>, classified: Cla
                 // A 2xx body the client accepted that the candidate cannot be built from (e.g.
                 // JSON nested deeper than `serde_json::Value` parses) depends on the content:
                 // gated as an unparsable outcome, never a direct failure (review I-2).
-                build_item(&cx, &ctx, rec, clamped).or_else(|responses| {
+                build_item(&cx, &ctx, rec, clamped, &plan_rules).or_else(|responses| {
                     let rec = ItemRecord::outcome(
                         responses,
                         OutcomeKind::Unparsable,
@@ -1577,12 +1589,12 @@ async fn settle(engine: &Arc<Engine>, entry: &Arc<RequestEntry>, classified: Cla
                         CardKind::JsonBodyUnreadable,
                         Vec::new(),
                     );
-                    build_item(&cx, &ctx, rec, clamped)
+                    build_item(&cx, &ctx, rec, clamped, &plan_rules)
                 })
             })
             .await;
             match built {
-                Ok(Ok(b)) => item(engine, entry, b).await,
+                Ok(Ok(b)) => item(engine, entry, b, &rules).await,
                 Ok(Err(responses)) => {
                     let d = Direct::internal("the response could not be processed", responses);
                     direct(engine, entry, d).await;
@@ -1637,7 +1649,33 @@ async fn direct(engine: &Arc<Engine>, entry: &Arc<RequestEntry>, d: Direct) {
         .await;
 }
 
-async fn item(engine: &Arc<Engine>, entry: &Arc<RequestEntry>, b: Built) {
+/// What the rules decide for a built read (M18): the automatic decision, if any.
+enum Auto {
+    Release(ByRule),
+    Deny(ByRule),
+    /// The queue, as without rules.
+    Ask,
+}
+
+impl Auto {
+    /// `Allow` releases only what a person could release: a result (never an outcome or an
+    /// upstream error) whose candidate is approvable. `Deny` always denies.
+    fn of(state: &ReadState, mirror_blocked: bool, rules: &RuleSet) -> Auto {
+        let Some(plan) = state.strip_plan.as_ref() else {
+            return Auto::Ask;
+        };
+        let by = plan.matched.first().map(|m| ByRule::from_matched(m, rules));
+        match (plan.outcome, by) {
+            (Outcome::Deny, Some(by)) => Auto::Deny(by),
+            (Outcome::Allow, Some(by)) if state.item == ReleaseItem::Result && !mirror_blocked => {
+                Auto::Release(by)
+            }
+            _ => Auto::Ask,
+        }
+    }
+}
+
+async fn item(engine: &Arc<Engine>, entry: &Arc<RequestEntry>, b: Built, rules: &RuleSet) {
     let Built {
         record,
         candidate,
@@ -1645,6 +1683,10 @@ async fn item(engine: &Arc<Engine>, entry: &Arc<RequestEntry>, b: Built) {
         caution,
         mirror_blocked,
     } = b;
+    let auto = Auto::of(&state, mirror_blocked, rules);
+    // A denied result is never offered: nothing of it is cached, and until the denial lands
+    // (the next step; nothing else is awaited in between) nobody can release it.
+    let denied = matches!(auto, Auto::Deny(_));
     let item = state.item;
     let (cache, id) = (engine.clone(), entry.head.request_id.clone());
     let owner = entry.clone();
@@ -1659,11 +1701,13 @@ async fn item(engine: &Arc<Engine>, entry: &Arc<RequestEntry>, b: Built) {
                 st.redaction_ops = Vec::new();
                 // §5.1 inv. 6: a fresh read candidate has no ops; only the mirror check (§5.3)
                 // can block it, as a rebuild failure does (`internal` banner, only Deny).
-                st.rebuild_failed = mirror_blocked;
+                st.rebuild_failed = mirror_blocked || denied;
                 st.caution_count = caution;
                 st.read = Some(state);
-                st.model.set_approvable(!mirror_blocked);
-                cache.candidates().insert(&id, candidate);
+                st.model.set_approvable(!mirror_blocked && !denied);
+                if !denied {
+                    cache.candidates().insert(&id, candidate);
+                }
                 // The raw fetch is freed once `READ_FETCHED` is committed (§5.2 memory budget),
                 // in this gated step: a cancel or expiry after it must not find a control to
                 // record a second time (Task 24 review I-1).
@@ -1671,16 +1715,31 @@ async fn item(engine: &Arc<Engine>, entry: &Arc<RequestEntry>, b: Built) {
             },
         )
         .await;
-    if applied.is_ok() {
-        let ui = engine.ui();
-        ui.emit(UiEvent::QueueChanged {
-            request_ids: vec![entry.head.request_id.clone()],
-        });
-        ui.emit(UiEvent::Attention {
-            kind: AttentionKind::New,
-            count: 1,
-        });
+    if applied.is_err() {
+        return;
     }
+    // An automatic decision that cannot be recorded leaves the item where it is: a person
+    // decides it from the queue (a denied one can only be denied there).
+    let decided = match auto {
+        Auto::Release(by) => crate::decision::auto_release(engine, entry, by)
+            .await
+            .is_ok(),
+        Auto::Deny(by) => crate::decision::auto_deny_read(engine, entry, by)
+            .await
+            .is_ok(),
+        Auto::Ask => false,
+    };
+    if decided {
+        return;
+    }
+    let ui = engine.ui();
+    ui.emit(UiEvent::QueueChanged {
+        request_ids: vec![entry.head.request_id.clone()],
+    });
+    ui.emit(UiEvent::Attention {
+        kind: AttentionKind::New,
+        count: 1,
+    });
 }
 
 /// The record, the candidate built from that record's payload and the queue facts. `Err` holds
@@ -1690,6 +1749,7 @@ fn build_item(
     ctx: &EventCtx,
     mut rec: ItemRecord,
     clamped: bool,
+    rules: &RuleSet,
 ) -> Result<Built, Vec<UpstreamResponse>> {
     let shape = ReadShape::of(cx.spec, cx.params);
     // §5.2 steps 3–4: the map is committed in the record the candidate is built from, so the
@@ -1699,11 +1759,33 @@ fn build_item(
     // §5.3 mirror check on the unredacted candidate (T10 review I-1): a candidate that fails it
     // is still shown, but Release stays disabled (`rebuild_failed`: `internal` banner, only Deny
     // remains) until a redaction drops the orphan entry.
-    let first = match normalize_with_drops(cx.spec, shape, &record.payload) {
-        Ok(n) => match build_unredacted(cx.spec, n.body) {
-            Ok((c, blocked)) => Some((c, n.dropped, n.conversion, blocked)),
-            Err(_) => return Err(rec.responses),
-        },
+    // M18: the rules classify the normalized result and strip what they deny, before the
+    // candidate (and so its hash) exists. Only a data result is classified.
+    let mut strip: Option<(StripPlan, StripCounts)> = None;
+    let first = match normalize_with_drops(cx.spec, shape, &record.payload, None) {
+        Ok(mut n) => {
+            if rec.item == ReleaseItem::Result && !rules.is_empty() {
+                let plan = crate::rules::plan(
+                    cx.spec.id,
+                    cx.spec.class,
+                    cx.alias,
+                    cx.params,
+                    &n.body,
+                    rules,
+                    false,
+                );
+                // A denial always names its rule; one that does not cannot be recorded.
+                if plan.outcome == Outcome::Deny && plan.matched.is_empty() {
+                    return Err(rec.responses);
+                }
+                let counts = crate::rules::apply(cx.spec.id, &mut n.body, &plan);
+                strip = Some((plan, counts));
+            }
+            match build_unredacted(cx.spec, n.body) {
+                Ok((c, blocked)) => Some((c, n.dropped, n.conversion, blocked)),
+                Err(_) => return Err(rec.responses),
+            }
+        }
         // A Markdown body that would pass the release cap stops converting there (T10 review
         // B-1): the 16 MiB outcome below, never a candidate built past the cap.
         Err(Unnormalized::TooLarge) => None,
@@ -1724,7 +1806,9 @@ fn build_item(
                 Vec::new(),
             );
             record = rec.record(ctx, None);
-            let built = normalize_with_drops(cx.spec, shape, &record.payload)
+            // The outcome card holds no content: only a denial survives it.
+            strip = strip.filter(|(p, _)| p.outcome == Outcome::Deny);
+            let built = normalize_with_drops(cx.spec, shape, &record.payload, None)
                 .ok()
                 .and_then(|n| build_candidate(cx.spec, n.body, &[]).ok());
             match built {
@@ -1751,6 +1835,11 @@ fn build_item(
         conversion,
         redaction_meta: None,
         also_appears_in: Vec::new(),
+        rule_drops: strip
+            .as_ref()
+            .map(|(_, c)| *c)
+            .filter(|c| c.items + c.refs > 0),
+        strip_plan: strip.map(|(p, _)| p),
     };
     let caution = caution_count(&preview_model(cx, &state, &candidate));
     Ok(Built {
@@ -1893,22 +1982,40 @@ pub fn normalize(
     params: &Value,
     payload: &Value,
 ) -> Result<Value, RebuildError> {
-    normalize_with_drops(spec, ReadShape::of(spec, params), payload)
+    normalize_with_drops(spec, ReadShape::of(spec, params), payload, None)
         .map(|n| n.body)
         .map_err(Unnormalized::rebuild)
 }
 
 /// [`normalize`] for `Engine::candidate`, with the shape decided from `params` up front.
+///
+/// A read's rule drops are part of its candidate: `plan` (the one stored when the candidate was
+/// built, never a fresh evaluation) is applied to the normalized body, so every rebuild and every
+/// new redaction revision starts from the same stripped body.
 pub(crate) fn normalizer(
     spec: &'static OperationSpec,
     params: &Value,
+    plan: Option<StripPlan>,
 ) -> impl FnOnce(&Value) -> Result<Value, RebuildError> + Send + 'static {
     let shape = ReadShape::of(spec, params);
     move |payload| {
-        normalize_with_drops(spec, shape, payload)
+        normalize_with_drops(spec, shape, payload, plan.as_ref())
             .map(|n| n.body)
             .map_err(Unnormalized::rebuild)
     }
+}
+
+/// [`normalizer`] for `entry`'s read, with the strip plan its candidate was built with.
+pub(crate) fn entry_normalizer(
+    entry: &RequestEntry,
+) -> impl FnOnce(&Value) -> Result<Value, RebuildError> + Send + 'static {
+    let plan = entry
+        .state()
+        .read
+        .as_ref()
+        .and_then(|r| r.strip_plan.clone());
+    let params = entry.validated.as_ref().map_or(&Value::Null, |v| &v.params);
+    normalizer(entry.spec, params, plan)
 }
 
 /// [`normalize`] plus the number of results it removed (§7.4) and the conversion report; a
@@ -1917,6 +2024,7 @@ fn normalize_with_drops(
     spec: &OperationSpec,
     shape: ReadShape,
     payload: &Value,
+    plan: Option<&StripPlan>,
 ) -> Result<Normalized, Unnormalized> {
     if let Some(outcome) = payload.get("outcome") {
         let code = outcome
@@ -1937,13 +2045,17 @@ fn normalize_with_drops(
         let last = responses.last().ok_or(RebuildError::Malformed)?;
         return Ok(Normalized::plain(error_candidate(last.status, &last.body)));
     }
-    result_value(
+    let mut n = result_value(
         spec,
         shape,
         responses.iter().map(|r| &*r.body),
         payload.get("user_resolutions"),
         read_markdown_budget(),
-    )
+    )?;
+    if let Some(plan) = plan {
+        crate::rules::apply(spec.id, &mut n.body, plan);
+    }
+    Ok(n)
 }
 
 /// The result of a read's 2xx pages in its [`ReadShape`] (the direct read's candidate, a script
@@ -2320,12 +2432,15 @@ pub(crate) fn release_meta(spec: &OperationSpec, read: &ReadState, released: &Va
             .get(paging.items_key)
             .and_then(Value::as_array)
             .map_or(0, |a| len_u64(a.len()));
+        // The stripped result: the server's total loses the items a rule removed, as the body's
+        // own `total` does.
+        let removed = read.rule_drops.map_or(0, |d| d.items);
         meta.insert(
             "page".into(),
             json!({
                 "start": p.start,
                 "returned": returned,
-                "total": p.total,
+                "total": p.total.map(|t| t.saturating_sub(removed)),
                 "truncated": p.next_start.is_some(),
                 "next_start": p.next_start,
             }),
@@ -2337,6 +2452,13 @@ pub(crate) fn release_meta(spec: &OperationSpec, read: &ReadState, released: &Va
         meta.insert(
             "redactions".into(),
             serde_json::to_value(r).unwrap_or(Value::Null),
+        );
+    }
+    // Rule drops are counted apart from the cap and redaction drops above.
+    if let (ReleaseItem::Result, Some(d)) = (read.item, read.rule_drops) {
+        meta.insert(
+            "rule_drops".into(),
+            json!({ "items": d.items, "refs": d.refs }),
         );
     }
     Value::Object(meta)
