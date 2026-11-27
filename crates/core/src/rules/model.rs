@@ -161,7 +161,7 @@ pub fn rule_id(r: &Rule) -> String {
     hex::encode(&h.finalize()[..8])
 }
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct MatchedRule {
     pub layer: Layer,
     pub rule: Rule,

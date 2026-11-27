@@ -79,18 +79,18 @@ pub fn shape_of(op_id: &str) -> Option<OpShape> {
     }
 }
 
-fn jira_project(key: &str) -> Option<Target> {
+pub(super) fn jira_project(key: &str) -> Option<Target> {
     let key = key.trim().to_ascii_uppercase();
     Target::parse(&format!("jira_project:{key}")).ok()
 }
 
-fn confluence_space(key: &str) -> Option<Target> {
+pub(super) fn confluence_space(key: &str) -> Option<Target> {
     let key = key.trim().to_ascii_uppercase();
     Target::parse(&format!("confluence_space:{key}")).ok()
 }
 
 /// The project of an issue key (`abc-12` gives `ABC`); `None` when the value is not one.
-fn issue_project(key: &str) -> Option<Target> {
+pub(super) fn issue_project(key: &str) -> Option<Target> {
     let (project, number) = key.trim().rsplit_once('-')?;
     if number.is_empty() || !number.bytes().all(|b| b.is_ascii_digit()) {
         return None;

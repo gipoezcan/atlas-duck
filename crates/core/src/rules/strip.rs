@@ -1,0 +1,675 @@
+//! Result classification and stripping for reads (M18): which items of a result a rule set
+//! denies, what remains to be reviewed, and the deterministic removal of denied items and of
+//! nested references to denied projects or spaces.
+//!
+//! Only structural fields are classified (issue key, project key, space key, `issuelinks`,
+//! `subtasks`, `parent`, `ancestors`, `children.page.results`); free text is never touched.
+
+use std::collections::HashSet;
+
+use atlas_duck_registry::OpClass;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use super::classify::{confluence_space, issue_project, jira_project};
+use super::{
+    ItemTarget, ItemsAt, MatchedRule, OpShape, RuleSet, Target, Verdict, request_targets, shape_of,
+};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Outcome {
+    Allow,
+    Ask,
+    Deny,
+    NoTarget,
+}
+
+/// What `apply` removes plus the verdict over the rest. `matched[0]` is the deciding rule.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct StripPlan {
+    /// Jira issue key, project or space key, or Confluence content id.
+    pub drop_items: Vec<String>,
+    /// Jira issue keys or Confluence content ids.
+    pub drop_refs: Vec<String>,
+    pub outcome: Outcome,
+    pub matched: Vec<MatchedRule>,
+    pub unclassified: u64,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize)]
+pub struct StripCounts {
+    pub items: u64,
+    pub refs: u64,
+}
+
+fn get_path<'a>(v: &'a Value, path: &str) -> Option<&'a Value> {
+    path.split('.').try_fold(v, |v, part| v.get(part))
+}
+
+fn id_string(v: &Value) -> Option<String> {
+    match v {
+        Value::String(s) if !s.is_empty() => Some(s.clone()),
+        Value::Number(n) => Some(n.to_string()),
+        _ => None,
+    }
+}
+
+/// The target one item names itself.
+fn item_target(item: &Value, it: ItemTarget) -> Option<Target> {
+    let text = |path| get_path(item, path).and_then(Value::as_str);
+    match it {
+        ItemTarget::IssueKey(p) => text(p).and_then(issue_project),
+        ItemTarget::ProjectKey(p) => text(p).and_then(jira_project),
+        ItemTarget::SpaceKey(p) => text(p).and_then(confluence_space),
+        ItemTarget::FromParams => None,
+    }
+}
+
+/// The id `drop_items` uses for an item: its key for issues, projects and spaces, its content
+/// id otherwise.
+fn item_id(item: &Value, it: ItemTarget) -> Option<String> {
+    match it {
+        ItemTarget::IssueKey(p) | ItemTarget::ProjectKey(p) | ItemTarget::SpaceKey(p)
+            if p == "key" =>
+        {
+            get_path(item, p).and_then(id_string)
+        }
+        _ => item.get("id").and_then(id_string),
+    }
+}
+
+fn items_of(body: &Value, at: ItemsAt) -> &[Value] {
+    let v = match at {
+        ItemsAt::Root => Some(body),
+        ItemsAt::Key(k) => body.get(k),
+    };
+    v.and_then(Value::as_array).map_or(&[], Vec::as_slice)
+}
+
+fn items_of_mut(body: &mut Value, at: ItemsAt) -> Option<&mut Vec<Value>> {
+    match at {
+        ItemsAt::Root => body.as_array_mut(),
+        ItemsAt::Key(k) => body.get_mut(k).and_then(Value::as_array_mut),
+    }
+}
+
+fn array_at<'a>(v: &'a Value, path: &str) -> &'a [Value] {
+    get_path(v, path)
+        .and_then(Value::as_array)
+        .map_or(&[], Vec::as_slice)
+}
+
+struct Ctx<'a> {
+    rules: &'a RuleSet,
+    instance: &'a str,
+    class: OpClass,
+}
+
+impl Ctx<'_> {
+    fn denied(&self, target: Option<Target>) -> bool {
+        target.is_some_and(|t| {
+            matches!(
+                self.rules.verdict(self.instance, &t, self.class),
+                Verdict::Deny(_)
+            )
+        })
+    }
+}
+
+fn key_of(v: Option<&Value>) -> Option<&str> {
+    v.and_then(|i| i.get("key")).and_then(Value::as_str)
+}
+
+fn is_jira(it: ItemTarget) -> bool {
+    matches!(it, ItemTarget::IssueKey(_))
+}
+
+fn is_page(it: ItemTarget) -> bool {
+    matches!(it, ItemTarget::FromParams) || it == ItemTarget::SpaceKey("space.key")
+}
+
+fn push_unique(out: &mut Vec<String>, id: String) {
+    if !out.contains(&id) {
+        out.push(id);
+    }
+}
+
+/// Denied nested references of one remaining item.
+fn collect_refs(item: &Value, it: ItemTarget, ctx: &Ctx, out: &mut Vec<String>) {
+    if is_jira(it) {
+        let mut check = |key: Option<&str>| {
+            if let Some(key) = key
+                && ctx.denied(issue_project(key))
+            {
+                push_unique(out, key.to_string());
+            }
+        };
+        for link in array_at(item, "fields.issuelinks") {
+            check(key_of(link.get("inwardIssue")));
+            check(key_of(link.get("outwardIssue")));
+        }
+        for sub in array_at(item, "fields.subtasks") {
+            check(key_of(Some(sub)));
+        }
+        check(key_of(get_path(item, "fields.parent")));
+    } else if is_page(it) {
+        for entry in array_at(item, "ancestors")
+            .iter()
+            .chain(array_at(item, "children.page.results"))
+        {
+            // An entry without a space is in the page's own space, which is not denied here.
+            let space = get_path(entry, "space.key")
+                .and_then(Value::as_str)
+                .and_then(confluence_space);
+            if let Some(id) = entry.get("id").and_then(id_string)
+                && ctx.denied(space)
+            {
+                push_unique(out, id);
+            }
+        }
+    }
+}
+
+/// Removes the referenced entries from one item; returns how many.
+fn strip_refs(item: &mut Value, it: ItemTarget, drop: &HashSet<&str>) -> u64 {
+    let mut removed = 0;
+    if is_jira(it) {
+        let Some(fields) = item.get_mut("fields").and_then(Value::as_object_mut) else {
+            return 0;
+        };
+        let hit = |v: Option<&Value>| {
+            v.and_then(|i| i.get("key"))
+                .and_then(Value::as_str)
+                .is_some_and(|k| drop.contains(k))
+        };
+        if let Some(links) = fields.get_mut("issuelinks").and_then(Value::as_array_mut) {
+            let before = links.len();
+            links.retain(|l| !(hit(l.get("inwardIssue")) || hit(l.get("outwardIssue"))));
+            removed += (before - links.len()) as u64;
+        }
+        if let Some(subs) = fields.get_mut("subtasks").and_then(Value::as_array_mut) {
+            let before = subs.len();
+            subs.retain(|s| !hit(Some(s)));
+            removed += (before - subs.len()) as u64;
+        }
+        if hit(fields.get("parent")) {
+            fields.insert("parent".to_string(), Value::Null);
+            removed += 1;
+        }
+    } else if is_page(it) {
+        let keep = |e: &Value| {
+            !e.get("id")
+                .and_then(id_string)
+                .is_some_and(|id| drop.contains(id.as_str()))
+        };
+        if let Some(list) = item.get_mut("ancestors").and_then(Value::as_array_mut) {
+            let before = list.len();
+            list.retain(keep);
+            removed += (before - list.len()) as u64;
+        }
+        if let Some(list) = item
+            .get_mut("children")
+            .and_then(|c| c.get_mut("page"))
+            .and_then(|p| p.get_mut("results"))
+            .and_then(Value::as_array_mut)
+        {
+            let before = list.len();
+            list.retain(keep);
+            removed += (before - list.len()) as u64;
+        }
+    }
+    removed
+}
+
+fn plan_of(outcome: Outcome, matched: Vec<MatchedRule>) -> StripPlan {
+    StripPlan {
+        drop_items: Vec::new(),
+        drop_refs: Vec::new(),
+        outcome,
+        matched,
+        unclassified: 0,
+    }
+}
+
+fn push_rule(out: &mut Vec<MatchedRule>, m: &MatchedRule) {
+    if !out.contains(m) {
+        out.push(m.clone());
+    }
+}
+
+/// Classifies a result. `body` is the (unfiltered) result of the op.
+pub fn plan(
+    op_id: &str,
+    class: OpClass,
+    instance: &str,
+    params: &Value,
+    body: &Value,
+    rules: &RuleSet,
+    drop_unclassified: bool,
+) -> StripPlan {
+    let ctx = Ctx {
+        rules,
+        instance,
+        class,
+    };
+    let requested = || -> Vec<Verdict> {
+        atlas_duck_registry::get(op_id)
+            .map(|spec| request_targets(spec, params))
+            .unwrap_or_default()
+            .iter()
+            .map(|t| rules.verdict(instance, t, class))
+            .collect()
+    };
+    match shape_of(op_id) {
+        None | Some(OpShape::Neither) => plan_of(Outcome::NoTarget, Vec::new()),
+        Some(OpShape::ScopedByParam) => {
+            let mut ask = None;
+            for v in requested() {
+                match v {
+                    Verdict::Deny(m) => return plan_of(Outcome::Deny, vec![m]),
+                    Verdict::Ask(m) => ask = ask.or(m),
+                    Verdict::Allow(_) => {}
+                }
+            }
+            plan_of(Outcome::Ask, ask.into_iter().collect())
+        }
+        Some(OpShape::Single(it)) => {
+            let mut p = match item_target(body, it) {
+                None => {
+                    let mut p = plan_of(Outcome::Ask, Vec::new());
+                    p.unclassified = 1;
+                    p
+                }
+                Some(target) => match rules.verdict(instance, &target, class) {
+                    Verdict::Deny(m) => return plan_of(Outcome::Deny, vec![m]),
+                    Verdict::Allow(m) => plan_of(Outcome::Allow, vec![m]),
+                    Verdict::Ask(m) => plan_of(Outcome::Ask, m.into_iter().collect()),
+                },
+            };
+            collect_refs(body, it, &ctx, &mut p.drop_refs);
+            p
+        }
+        Some(OpShape::List { items, item: it }) => {
+            let items = items_of(body, items);
+            if it != ItemTarget::FromParams {
+                return plan_list(items, it, &ctx, drop_unclassified);
+            }
+            let mut p = match RuleSet::combine(requested()) {
+                Verdict::Deny(m) => return plan_of(Outcome::Deny, vec![m]),
+                Verdict::Allow(m) => plan_of(Outcome::Allow, vec![m]),
+                Verdict::Ask(m) => plan_of(Outcome::Ask, m.into_iter().collect()),
+            };
+            for item in items {
+                collect_refs(item, it, &ctx, &mut p.drop_refs);
+            }
+            p
+        }
+    }
+}
+
+fn plan_list(items: &[Value], it: ItemTarget, ctx: &Ctx, drop_unclassified: bool) -> StripPlan {
+    let mut p = plan_of(Outcome::Ask, Vec::new());
+    let mut deny_rules = Vec::new();
+    let mut allow_rule: Option<MatchedRule> = None;
+    let mut ask_rule: Option<MatchedRule> = None;
+    let mut remaining_ask = false;
+    let mut remaining = 0usize;
+    for item in items {
+        let id = item_id(item, it);
+        let verdict = item_target(item, it).map(|t| ctx.rules.verdict(ctx.instance, &t, ctx.class));
+        if verdict.is_none() {
+            p.unclassified += 1;
+        }
+        // An item without an id cannot be dropped, so it stays and keeps the result at ask.
+        let drop = match (&verdict, &id) {
+            (Some(Verdict::Deny(m)), Some(_)) => {
+                push_rule(&mut deny_rules, m);
+                true
+            }
+            (None, Some(_)) => drop_unclassified,
+            _ => false,
+        };
+        if drop {
+            p.drop_items.extend(id);
+            continue;
+        }
+        remaining += 1;
+        match verdict {
+            Some(Verdict::Allow(m)) => {
+                allow_rule.get_or_insert(m);
+            }
+            Some(Verdict::Ask(m)) => {
+                remaining_ask = true;
+                ask_rule = ask_rule.or(m);
+            }
+            Some(Verdict::Deny(_)) | None => remaining_ask = true,
+        }
+        collect_refs(item, it, ctx, &mut p.drop_refs);
+    }
+    if remaining_ask {
+        p.matched = ask_rule.into_iter().collect();
+    } else if let Some(m) = allow_rule {
+        p.outcome = Outcome::Allow;
+        p.matched.push(m);
+        for d in &deny_rules {
+            push_rule(&mut p.matched, d);
+        }
+    } else if remaining == 0 && !deny_rules.is_empty() {
+        p.outcome = Outcome::Allow;
+        p.matched = deny_rules;
+    }
+    p
+}
+
+/// Removes the planned items and references and corrects the result counters. Deterministic
+/// given the plan.
+pub fn apply(op_id: &str, body: &mut Value, plan: &StripPlan) -> StripCounts {
+    let mut counts = StripCounts::default();
+    let drop_items: HashSet<&str> = plan.drop_items.iter().map(String::as_str).collect();
+    let drop_refs: HashSet<&str> = plan.drop_refs.iter().map(String::as_str).collect();
+    match shape_of(op_id) {
+        Some(OpShape::Single(it)) => counts.refs = strip_refs(body, it, &drop_refs),
+        Some(OpShape::List { items, item: it }) => {
+            if let Some(list) = items_of_mut(body, items) {
+                let before = list.len();
+                list.retain(|item| {
+                    !item_id(item, it).is_some_and(|id| drop_items.contains(id.as_str()))
+                });
+                counts.items = (before - list.len()) as u64;
+                for item in list.iter_mut() {
+                    counts.refs += strip_refs(item, it, &drop_refs);
+                }
+            }
+            if counts.items > 0
+                && let Some(obj) = body.as_object_mut()
+            {
+                for field in ["total", "size", "totalSize"] {
+                    if let Some(n) = obj.get(field).and_then(Value::as_u64) {
+                        obj.insert(field.to_string(), n.saturating_sub(counts.items).into());
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+    counts
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::rules::{Applies, Effect, Layer, Rule};
+    use serde_json::json;
+
+    const INST: &str = "i";
+
+    fn rule(target: &str, effect: Effect) -> Rule {
+        Rule {
+            instance: INST.into(),
+            target: Target::parse(target).unwrap_or_else(|e| panic!("{e:?}")),
+            applies: Applies::Read,
+            effect,
+        }
+    }
+
+    fn rules() -> RuleSet {
+        RuleSet {
+            admin: vec![],
+            user: vec![
+                rule("jira_project:ABC", Effect::Allow),
+                rule("jira_project:SEC", Effect::Deny),
+                rule("confluence_space:DEV", Effect::Allow),
+                rule("confluence_space:SECRET", Effect::Deny),
+            ],
+        }
+    }
+
+    fn plan_for(op: &str, params: Value, body: &Value, drop_unclassified: bool) -> StripPlan {
+        plan(
+            op,
+            OpClass::Read,
+            INST,
+            &params,
+            body,
+            &rules(),
+            drop_unclassified,
+        )
+    }
+
+    fn issue(key: &str) -> Value {
+        json!({"key": key, "fields": {"summary": "s"}})
+    }
+
+    fn len(v: &Value) -> usize {
+        v.as_array().map_or(usize::MAX, Vec::len)
+    }
+
+    fn page(id: &str, space: &str) -> Value {
+        json!({"id": id, "title": "t", "space": {"key": space}})
+    }
+
+    #[test]
+    fn search_drops_denied_issues_and_corrects_total() {
+        let mut body = json!({"startAt": 0, "maxResults": 50, "total": 3,
+            "issues": [issue("ABC-1"), issue("SEC-2"), issue("ABC-3")]});
+        let p = plan_for("jira.search", json!({"jql": "x"}), &body, false);
+        assert_eq!(p.drop_items, vec!["SEC-2"]);
+        assert_eq!(p.outcome, Outcome::Allow);
+        let c = apply("jira.search", &mut body, &p);
+        assert_eq!(c, StripCounts { items: 1, refs: 0 });
+        assert_eq!(body["total"], 2);
+        let keys: Vec<Value> = body["issues"]
+            .as_array()
+            .map_or(&[][..], Vec::as_slice)
+            .iter()
+            .map(|i| i["key"].clone())
+            .collect();
+        assert_eq!(keys, vec![json!("ABC-1"), json!("ABC-3")]);
+    }
+
+    #[test]
+    fn search_all_allowed_is_allow() {
+        let body = json!({"total": 2, "issues": [issue("ABC-1"), issue("abc-2")]});
+        let p = plan_for("jira.search", json!({}), &body, false);
+        assert_eq!(p.outcome, Outcome::Allow);
+        assert!(p.drop_items.is_empty());
+        assert_eq!(p.matched.len(), 1);
+        assert_eq!(p.matched[0].rule.effect, Effect::Allow);
+        assert_eq!(p.matched[0].layer, Layer::User);
+    }
+
+    #[test]
+    fn search_with_an_unmatched_issue_is_ask() {
+        let body = json!({"total": 2, "issues": [issue("ABC-1"), issue("ZZZ-2")]});
+        let p = plan_for("jira.search", json!({}), &body, false);
+        assert_eq!(p.outcome, Outcome::Ask);
+        assert!(p.drop_items.is_empty());
+    }
+
+    #[test]
+    fn search_zero_results_is_ask() {
+        let body = json!({"total": 0, "issues": []});
+        let p = plan_for("jira.search", json!({}), &body, false);
+        assert_eq!(p.outcome, Outcome::Ask);
+        assert!(p.matched.is_empty());
+    }
+
+    #[test]
+    fn page_find_empty_under_allowed_space_is_allow() {
+        let body = json!({"results": [], "size": 0});
+        let p = plan_for(
+            "confluence.page.find",
+            json!({"space": "dev", "title": "t"}),
+            &body,
+            false,
+        );
+        assert_eq!(p.outcome, Outcome::Allow);
+        let p = plan_for("confluence.page.find", json!({"title": "t"}), &body, false);
+        assert_eq!(p.outcome, Outcome::Ask);
+    }
+
+    #[test]
+    fn all_items_denied_is_allow_with_nothing_left() {
+        let mut body = json!({"total": 2, "issues": [issue("SEC-1"), issue("SEC-2")]});
+        let p = plan_for("jira.search", json!({}), &body, false);
+        assert_eq!(p.outcome, Outcome::Allow);
+        assert_eq!(p.matched.len(), 1);
+        assert_eq!(p.matched[0].rule.effect, Effect::Deny);
+        apply("jira.search", &mut body, &p);
+        assert_eq!(body["issues"], json!([]));
+        assert_eq!(body["total"], 0);
+    }
+
+    #[test]
+    fn unclassified_item_is_ask_and_dropped_only_when_asked() {
+        let body = json!({"total": 2, "issues": [issue("ABC-1"), {"key": "weird", "fields": {}}]});
+        let p = plan_for("jira.search", json!({}), &body, false);
+        assert_eq!(p.outcome, Outcome::Ask);
+        assert_eq!(p.unclassified, 1);
+        assert!(p.drop_items.is_empty());
+
+        let mut b = body.clone();
+        let p = plan_for("jira.search", json!({}), &body, true);
+        assert_eq!(p.unclassified, 1);
+        assert_eq!(p.drop_items, vec!["weird"]);
+        assert_eq!(p.outcome, Outcome::Allow);
+        apply("jira.search", &mut b, &p);
+        assert_eq!(len(&b["issues"]), 1);
+    }
+
+    #[test]
+    fn issue_get_denied_is_deny() {
+        let get = |key: &str| plan_for("jira.issue.get", json!({"key": key}), &issue(key), false);
+        let p = get("SEC-1");
+        assert_eq!(p.outcome, Outcome::Deny);
+        assert_eq!(p.matched[0].rule.effect, Effect::Deny);
+        assert_eq!(get("ABC-1").outcome, Outcome::Allow);
+        assert_eq!(get("ZZ-1").outcome, Outcome::Ask);
+    }
+
+    #[test]
+    fn allowed_issue_loses_denied_links_subtasks_and_parent() {
+        let mut body = json!({"key": "ABC-1", "fields": {
+            "description": "see SEC-1",
+            "issuelinks": [
+                {"type": {"name": "Blocks"}, "inwardIssue": {"key": "SEC-1"}},
+                {"type": {"name": "Blocks"}, "outwardIssue": {"key": "ABC-9"}},
+                {"type": {"name": "Blocks"}, "outwardIssue": {"key": "weird"}}
+            ],
+            "subtasks": [{"key": "SEC-5"}, {"key": "ABC-6"}],
+            "parent": {"key": "SEC-7"}}});
+        let p = plan_for("jira.issue.get", json!({"key": "ABC-1"}), &body, false);
+        assert_eq!(p.outcome, Outcome::Allow);
+        assert_eq!(p.unclassified, 0);
+        assert_eq!(p.drop_refs, vec!["SEC-1", "SEC-5", "SEC-7"]);
+        let c = apply("jira.issue.get", &mut body, &p);
+        assert_eq!(c.refs, 3);
+        let f = &body["fields"];
+        assert_eq!(len(&f["issuelinks"]), 2);
+        assert_eq!(f["subtasks"], json!([{"key": "ABC-6"}]));
+        assert_eq!(f["parent"], Value::Null);
+        assert_eq!(f["description"], "see SEC-1");
+    }
+
+    #[test]
+    fn free_text_mentions_untouched() {
+        let mut body = json!({"total": 1, "issues": [{"key": "ABC-1",
+            "fields": {"description": "relates to SEC-1", "summary": "SEC-1 follow up"}}]});
+        let before = body.clone();
+        let p = plan_for("jira.search", json!({}), &body, false);
+        assert!(p.drop_items.is_empty() && p.drop_refs.is_empty());
+        let c = apply("jira.search", &mut body, &p);
+        assert_eq!(c, StripCounts::default());
+        assert_eq!(body, before);
+    }
+
+    #[test]
+    fn confluence_search_classified_by_space_key() {
+        let mut body = json!({"size": 3, "totalSize": 7, "results": [
+            page("1", "dev"), page("2", "SECRET"), page("3", "DEV")]});
+        let p = plan_for("confluence.search", json!({"cql": "x"}), &body, false);
+        assert_eq!(p.drop_items, vec!["2"]);
+        assert_eq!(p.outcome, Outcome::Allow);
+        apply("confluence.search", &mut body, &p);
+        assert_eq!(body["size"], 2);
+        assert_eq!(body["totalSize"], 6);
+        assert_eq!(len(&body["results"]), 2);
+    }
+
+    #[test]
+    fn page_get_denied_ancestor_removed() {
+        let mut body = json!({"id": "10", "space": {"key": "DEV"},
+            "ancestors": [{"id": "1", "space": {"key": "SECRET"}}, {"id": "2"},
+                          {"id": "3", "space": {"key": "DEV"}}],
+            "children": {"page": {"results": [{"id": "4", "space": {"key": "SECRET"}},
+                                              {"id": "5", "space": {"key": "DEV"}}]}}});
+        let p = plan_for("confluence.page.get", json!({"id": "10"}), &body, false);
+        assert_eq!(p.outcome, Outcome::Allow);
+        assert_eq!(p.drop_refs, vec!["1", "4"]);
+        let c = apply("confluence.page.get", &mut body, &p);
+        assert_eq!(c.refs, 2);
+        assert_eq!(len(&body["ancestors"]), 2);
+        assert_eq!(len(&body["children"]["page"]["results"]), 1);
+    }
+
+    #[test]
+    fn scoped_by_param_read_denied_by_prefix_else_ask() {
+        let body = json!({"comments": []});
+        let p = plan_for("jira.comment.list", json!({"key": "sec-1"}), &body, false);
+        assert_eq!(p.outcome, Outcome::Deny);
+        assert_eq!(p.matched[0].rule.effect, Effect::Deny);
+        let p = plan_for("jira.comment.list", json!({"key": "ABC-1"}), &body, false);
+        assert_eq!(p.outcome, Outcome::Ask);
+        let p = plan_for("jira.comment.list", json!({}), &body, false);
+        assert_eq!(p.outcome, Outcome::Ask);
+    }
+
+    #[test]
+    fn admin_always_ask_leads_matched_on_ask() {
+        let mut r = rules();
+        r.admin.push(rule("jira_project:ABC", Effect::AlwaysAsk));
+        let body = json!({"issues": [issue("ABC-1")]});
+        let p = plan(
+            "jira.search",
+            OpClass::Read,
+            INST,
+            &json!({}),
+            &body,
+            &r,
+            false,
+        );
+        assert_eq!(p.outcome, Outcome::Ask);
+        assert_eq!(p.matched[0].layer, Layer::Admin);
+    }
+
+    #[test]
+    fn neither_is_no_target_and_untouched() {
+        let mut body = json!({"accountId": "x", "issues": [issue("SEC-1")]});
+        let before = body.clone();
+        let p = plan_for("jira.myself", json!({}), &body, true);
+        assert_eq!(p.outcome, Outcome::NoTarget);
+        assert!(p.drop_items.is_empty() && p.drop_refs.is_empty());
+        assert_eq!(apply("jira.myself", &mut body, &p), StripCounts::default());
+        assert_eq!(body, before);
+        let p = plan_for("nope.nothing", json!({}), &body, true);
+        assert_eq!(p.outcome, Outcome::NoTarget);
+    }
+
+    #[test]
+    fn apply_is_deterministic() {
+        let body = json!({"total": 3, "issues": [
+            {"key": "ABC-1", "fields": {"parent": {"key": "SEC-1"},
+                "subtasks": [{"key": "SEC-2"}, {"key": "ABC-4"}]}},
+            issue("SEC-3"), issue("ABC-5")]});
+        let p = plan_for("jira.search", json!({}), &body, false);
+        let (mut a, mut b) = (body.clone(), body.clone());
+        apply("jira.search", &mut a, &p);
+        apply("jira.search", &mut b, &p);
+        assert_eq!(
+            serde_json::to_vec(&a).unwrap_or_default(),
+            serde_json::to_vec(&b).unwrap_or_default()
+        );
+        assert_ne!(a, body);
+    }
+}
