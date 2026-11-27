@@ -48,7 +48,7 @@ impl Target {
         } else {
             (false, s)
         };
-        let key = key.trim().to_uppercase();
+        let key = key.trim().to_ascii_uppercase();
         let ok = if confluence {
             confluence_key_ok(&key)
         } else {
@@ -240,8 +240,21 @@ impl RuleSet {
 
     /// SHA-256 of the canonical JSON `{"admin":[..],"user":[..]}` in stored order.
     pub fn sha256(&self) -> [u8; 32] {
-        let bytes = serde_json::to_vec(self).unwrap_or_default();
-        Sha256::digest(bytes).into()
+        struct HashWriter(Sha256);
+        impl std::io::Write for HashWriter {
+            fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+                self.0.update(buf);
+                Ok(buf.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let mut writer = HashWriter(Sha256::new());
+        // Cannot fail: the sink is an infallible hasher and the types serialize to plain JSON
+        // (string-keyed structs, string wire forms).
+        serde_json::to_writer(&mut writer, self).expect("rule set serializes");
+        writer.0.finalize().into()
     }
 
     /// Whether any deny rule (either layer) exists for the instance.
@@ -452,6 +465,16 @@ mod tests {
             Ok(Target::ConfluenceSpace("~ME_1".into()))
         );
         for bad in ["jira_project:AB C", "jira_project:", "jira:ABC", "1ABC", ""] {
+            assert!(
+                matches!(Target::parse(bad), Err(RuleError::BadTarget(_))),
+                "{bad:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn target_parse_refuses_non_ascii_lookalikes() {
+        for bad in ["ſABC", "ß", "jira_project:ſabc", "confluence_space:ß"] {
             assert!(
                 matches!(Target::parse(bad), Err(RuleError::BadTarget(_))),
                 "{bad:?}"
