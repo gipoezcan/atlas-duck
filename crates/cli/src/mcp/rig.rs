@@ -298,6 +298,13 @@ impl Rig {
         }
 
         let (client_io, client_pump) = tokio::io::duplex(PIPE_BYTES);
+        // rmcp 3.9 caps an incoming line at 16 MiB by default (RUSTSEC-2026-0462 fix). One result
+        // line can reach about 35 MiB (PD-121: a 16 MiB release appears twice), so the test client
+        // reads without that cap, as an agent's own MCP client is expected to.
+        let (client_read, client_write) = tokio::io::split(client_io);
+        let client_io =
+            rmcp::transport::async_rw::AsyncRwTransport::new_client(client_read, client_write)
+                .with_max_line_length(usize::MAX);
         let (server_io, server_pump) = tokio::io::duplex(PIPE_BYTES);
         let (server_read, server_write) = tokio::io::split(server_io);
         let (from_client, to_client) = tokio::io::split(client_pump);

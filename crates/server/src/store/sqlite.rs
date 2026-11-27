@@ -893,7 +893,11 @@ impl ServerStore for SqliteStore {
 
     fn snapshot_to(&self, path: &Path) -> StoreResult<()> {
         self.conn()
-            .backup(rusqlite::MAIN_DB, path, None)
+            .backup(
+                rusqlite::MAIN_DB,
+                path,
+                None::<fn(rusqlite::backup::Progress)>,
+            )
             .map_err(db)
     }
 

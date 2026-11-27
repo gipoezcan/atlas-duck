@@ -49,7 +49,7 @@ libc = "=0.2.190"
 # Argv tokenizer for the CLI (no dependencies).
 lexopt = "=0.3.2"
 # CommonMark parser for convert (§7.6); no CLI (getopts) or HTML renderer.
-pulldown-cmark = { version = "=0.13.5", default-features = false }
+pulldown-cmark = { version = "=0.13.6", default-features = false }
 quick-xml = { version = "=0.42.0", default-features = false, features = ["escape-html"] }
 htmd = "=0.5.5"
 landlock = "=0.4.7"
@@ -65,7 +65,7 @@ toml_edit = { version = "=0.25.15", default-features = false, features = ["parse
 core-foundation = "=0.10.1"
 system-configuration-sys = "=0.6.0"
 # M2 audit store (plan "Dependency pins").
-rusqlite = { version = "=0.40.2", features = ["bundled"] }
+rusqlite = { version = "=0.41.0", features = ["bundled"] }
 aes-gcm = { version = "=0.11.1", default-features = false, features = ["aes", "alloc", "zeroize"] }
 sha2 = "=0.11.0"
 hmac = "=0.13.0"
@@ -88,14 +88,14 @@ proptest = "=1.11.0"
 # M3 catalog tests (U-05) and core::validate: no `$ref` I/O (plan "Dependency pins").
 jsonschema = { version = "=0.58.6", default-features = false }
 # M3 preview sanitizer (§6.4); 4.2.4 fixes RUSTSEC-2026-0373.
-ammonia = "=4.2.4"
+ammonia = "=4.2.5"
 # M3 invisible-character classifier, mixed-script check and NFC from one ICU data version (§6.4, V31).
 icu_properties = "=2.3.0"
 icu_normalizer = "=2.3.0"
 # RGI emoji sequences (fully-qualified emoji of emoji-test.txt); icu_properties has no RGI string set.
 emojis = "=0.9.0"
 # M3 atlassian base (Task 7): base-URL parsing, simple case folding for username_matches.
-url = "=2.5.8"
+url = "=2.5.9"
 # M3 previews (Task 18): IDNA-decode URL hosts before the mixed-script check (§6.4); the version
 # and features `url` already locks.
 idna = { version = "=1.1.0", default-features = false, features = ["alloc", "compiled_data"] }
@@ -119,7 +119,7 @@ tokio-rustls = { version = "=0.26.6", default-features = false, features = ["rin
 lru = "=0.18.5"
 # M9 MCP front end (§4.6): the official Rust SDK. No default features and no `macros`/`reqwest*`/
 # `auth*`/http transports (`reqwest`/`hyper` are banned for cli); each user names its features.
-rmcp = { version = "=3.5.0", default-features = false }
+rmcp = { version = "=3.9.0", default-features = false }
 # M12 server mode (plan PD-191): the server binary's HTTP framework, LDAPS client and the
 # constant-time compare of the test directory stub. Only atlas-duck-server depends on them.
 axum = { version = "=0.8.9", default-features = false, features = ["http1", "json", "query", "form", "tokio", "matched-path", "original-uri"] }
