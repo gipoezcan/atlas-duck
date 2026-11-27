@@ -133,6 +133,10 @@ The outcome is known, but the result is no longer stored. Exit 10. For reads and
 
 You denied the request. The message holds your reason. Exit 3, not retryable. The agent should resubmit only when the reason asks for a change. See [Approve, release or deny](approvals#approve-or-deny).
 
+### `denied_by_rule` {#err-denied-by-rule}
+
+A rule decided the request, and no person looked at it. The rule was set by you or by an admin: `details.layer` is `user` or `admin` and tells which. The message does not name the rule. Exit 3, not retryable. The agent should tell you that a rule blocked the request and not try to get around it. To see your own rules, open the Rules page. For an admin rule, ask your admin.
+
 ### `resolution_failed` {#err-resolution-failed}
 
 A name in the request could not be resolved, for example a user, a field or a project that does not exist under that name. Exit 3 when you attached it as a hint to a deny. The `details` name the parameter and may list candidates. The agent should fix the named parameter.

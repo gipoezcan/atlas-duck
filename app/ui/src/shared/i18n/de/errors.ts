@@ -26,6 +26,7 @@ export const errors: Dict['errors'] = {
     sandbox_unavailable: 'Die Skript-Sandbox ist nicht verfügbar.',
     result_evicted: 'Das Ergebnis ist nicht mehr gespeichert.',
     denied: 'Die Anfrage wurde abgelehnt.',
+    denied_by_rule: 'Durch eine Regel abgelehnt.',
     resolution_failed: 'Die Anfrage konnte nicht aufgelöst werden.',
     expired: 'Die Anfrage ist abgelaufen.',
     cancelled: 'Die Anfrage wurde storniert.',

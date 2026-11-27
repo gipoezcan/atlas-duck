@@ -29,6 +29,7 @@ export const errors = {
     sandbox_unavailable: 'The script sandbox is not available.',
     result_evicted: 'The result is no longer stored.',
     denied: 'The request was denied.',
+    denied_by_rule: 'Denied by a rule.',
     resolution_failed: 'The request could not be resolved.',
     expired: 'The request expired.',
     cancelled: 'The request was cancelled.',

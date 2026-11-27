@@ -111,6 +111,8 @@
 <p>The outcome is known, but the result is no longer stored. Exit 10. For reads and scripts the agent can submit the request again. Do not simply repeat a write: its outcome was already decided, and it may have failed. Check the target in Jira or Confluence first.</p>
 <h3 id="err-denied"><code>denied</code></h3>
 <p>You denied the request. The message holds your reason. Exit 3, not retryable. The agent should resubmit only when the reason asks for a change. See <a href="/docs/en/approvals#approve-or-deny">Approve, release or deny</a>.</p>
+<h3 id="err-denied-by-rule"><code>denied_by_rule</code></h3>
+<p>A rule decided the request, and no person looked at it. The rule was set by you or by an admin: <code>details.layer</code> is <code>user</code> or <code>admin</code> and tells which. The message does not name the rule. Exit 3, not retryable. The agent should tell you that a rule blocked the request and not try to get around it. To see your own rules, open the Rules page. For an admin rule, ask your admin.</p>
 <h3 id="err-resolution-failed"><code>resolution_failed</code></h3>
 <p>A name in the request could not be resolved, for example a user, a field or a project that does not exist under that name. Exit 3 when you attached it as a hint to a deny. The <code>details</code> name the parameter and may list candidates. The agent should fix the named parameter.</p>
 <h3 id="err-expired"><code>expired</code></h3>

@@ -133,6 +133,10 @@ Das Ergebnis ist bekannt, aber nicht mehr gespeichert. Exit 10. Bei Lesezugriffe
 
 Sie haben die Anfrage abgelehnt. Die Meldung enthält Ihre Begründung. Exit 3, nicht wiederholbar. Der Agent sollte nur erneut einreichen, wenn die Begründung um eine Änderung bittet. Siehe [Freigeben, übergeben oder ablehnen](approvals#approve-or-deny).
 
+### `denied_by_rule` {#err-denied-by-rule}
+
+Eine Regel hat über die Anfrage entschieden, ohne dass eine Person sie angesehen hat. Die Regel stammt von Ihnen oder von einem Admin: `details.layer` ist `user` oder `admin` und sagt, welche. Die Meldung nennt die Regel nicht. Exit 3, nicht wiederholbar. Der Agent sollte Ihnen sagen, dass eine Regel die Anfrage gestoppt hat, und nicht versuchen, sie zu umgehen. Ihre eigenen Regeln sehen Sie auf der Seite „Regeln“. Bei einer Admin-Regel fragen Sie Ihren Admin.
+
 ### `resolution_failed` {#err-resolution-failed}
 
 Ein Name in der Anfrage ließ sich nicht auflösen, zum Beispiel ein Benutzer, ein Feld oder ein Projekt, das es unter diesem Namen nicht gibt. Exit 3, wenn Sie es als Tipp an eine Ablehnung angehängt haben. `details` nennt den Parameter und kann Kandidaten auflisten. Der Agent sollte den genannten Parameter korrigieren.

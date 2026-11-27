@@ -111,6 +111,8 @@
 <p>Das Ergebnis ist bekannt, aber nicht mehr gespeichert. Exit 10. Bei Lesezugriffen und Skripten kann der Agent die Anfrage erneut einreichen; einen Schreibzugriff wiederholen Sie nicht einfach: Sein Ergebnis ist bereits entschieden und kann ein Fehlschlag gewesen sein. Prüfen Sie zuerst das Ziel in Jira oder Confluence.</p>
 <h3 id="err-denied"><code>denied</code></h3>
 <p>Sie haben die Anfrage abgelehnt. Die Meldung enthält Ihre Begründung. Exit 3, nicht wiederholbar. Der Agent sollte nur erneut einreichen, wenn die Begründung um eine Änderung bittet. Siehe <a href="/docs/de/approvals#approve-or-deny">Freigeben, übergeben oder ablehnen</a>.</p>
+<h3 id="err-denied-by-rule"><code>denied_by_rule</code></h3>
+<p>Eine Regel hat über die Anfrage entschieden, ohne dass eine Person sie angesehen hat. Die Regel stammt von Ihnen oder von einem Admin: <code>details.layer</code> ist <code>user</code> oder <code>admin</code> und sagt, welche. Die Meldung nennt die Regel nicht. Exit 3, nicht wiederholbar. Der Agent sollte Ihnen sagen, dass eine Regel die Anfrage gestoppt hat, und nicht versuchen, sie zu umgehen. Ihre eigenen Regeln sehen Sie auf der Seite „Regeln“. Bei einer Admin-Regel fragen Sie Ihren Admin.</p>
 <h3 id="err-resolution-failed"><code>resolution_failed</code></h3>
 <p>Ein Name in der Anfrage ließ sich nicht auflösen, zum Beispiel ein Benutzer, ein Feld oder ein Projekt, das es unter diesem Namen nicht gibt. Exit 3, wenn Sie es als Tipp an eine Ablehnung angehängt haben. <code>details</code> nennt den Parameter und kann Kandidaten auflisten. Der Agent sollte den genannten Parameter korrigieren.</p>
 <h3 id="err-expired"><code>expired</code></h3>

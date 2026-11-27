@@ -29,6 +29,17 @@ fn with_script_error(status: S) -> Envelope {
 }
 
 #[test]
+fn denied_by_rule_round_trips() {
+    let mut e = failed(C::DeniedByRule);
+    e.status = S::Denied;
+    let line = e.to_json_line();
+    assert!(line.contains("\"code\":\"denied_by_rule\""), "{line}");
+    let back: Envelope = serde_json::from_str(&line).unwrap();
+    assert_eq!(back.error.unwrap().code, C::DeniedByRule);
+    assert_eq!(exit_code(&e), 3);
+}
+
+#[test]
 fn exit_code_matrix_section_4_3() {
     assert_eq!(exit_code(&with_status(S::Pending)), exit::PENDING);
     let mut lost = failed(C::Unreachable);
@@ -88,7 +99,7 @@ fn exit_code_matrix_section_4_3() {
         (&[C::ScriptSyntax, C::ScriptLimit, C::SandboxUnavailable], 8),
         (&[C::Locked, C::NotConfigured, C::NeedsToken], 9),
         (&[C::Busy], 11),
-        (&[C::Denied, C::ResolutionFailed], 3),
+        (&[C::Denied, C::DeniedByRule, C::ResolutionFailed], 3),
         (&[C::Expired, C::Cancelled, C::Abandoned], 7),
     ];
     for (codes, want) in rows {

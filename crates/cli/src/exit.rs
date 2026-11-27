@@ -94,6 +94,14 @@ mod tests {
         assert_eq!(exit_for_kind(CallKind::Submit, &down), 5);
     }
 
+    #[test]
+    fn denied_by_rule_exits_3() {
+        let e = app_row(Status::Denied, Some(ErrorCode::DeniedByRule), None);
+        assert_eq!(exit_for(&Command::Instances, &e), 3);
+        assert_eq!(exit_for(&status_cmd(), &e), 3);
+        assert_eq!(exit_for_kind(CallKind::Submit, &e), 3);
+    }
+
     // ---------- I-39: the §4.3 matrix, every row ----------
 
     use serde_json::{Map, Value, json};
@@ -149,6 +157,7 @@ mod tests {
         ];
         for code in [
             C::Denied,
+            C::DeniedByRule,
             C::UpstreamHttp,
             C::UpstreamNetwork,
             C::UpstreamUnavailable,

@@ -16,7 +16,7 @@ const DICTS = { en, de } as const;
 
 describe('error texts', () => {
   it('every_envelope_code_has_text_in_both', () => {
-    expect(ENVELOPE_ERROR_CODES).toHaveLength(30);
+    expect(ENVELOPE_ERROR_CODES).toHaveLength(31);
     for (const [name, t] of Object.entries(DICTS)) {
       for (const code of ENVELOPE_ERROR_CODES) {
         const text = envelopeErrorText(t, code);

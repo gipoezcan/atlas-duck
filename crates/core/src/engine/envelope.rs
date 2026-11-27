@@ -34,6 +34,7 @@ const MSG_EXPIRED: &str = "the request expired";
 const MSG_CANCELLED: &str = "the request was cancelled";
 const MSG_ABANDONED: &str = "the request was abandoned when atlas-duck stopped";
 const MSG_DENIED: &str = "denied";
+const MSG_DENIED_BY_RULE: &str = "Denied by a rule.";
 const MSG_STORAGE_LOW: &str = "the audit log volume is low on free space; nothing was queued";
 /// Plan wording: a released upstream error (§5.2 step 6; the details carry status and text).
 pub const MSG_UPSTREAM_HTTP: &str = "the Atlassian server answered with an error";
@@ -527,6 +528,7 @@ fn default_message(code: ErrorCode) -> &'static str {
         ErrorCode::UpstreamUnknownOutcome => MSG_OUTCOME_UNKNOWN,
         ErrorCode::AuditFailure => MSG_AUDIT_FAILURE,
         ErrorCode::Denied => MSG_DENIED,
+        ErrorCode::DeniedByRule => MSG_DENIED_BY_RULE,
         _ => "the request failed",
     }
 }
@@ -571,6 +573,14 @@ fn direct_retryable(code: ErrorCode, payload: Option<&Value>, op_class: Option<&
         ErrorCode::AuditFailure => op_class != Some("write"),
         _ => false,
     }
+}
+
+/// `{layer}` from a `by_rule` payload; `None` when the layer is missing.
+fn by_rule_layer_details(by_rule: &Value) -> Option<Map<String, Value>> {
+    let layer = by_rule.get("layer").filter(|l| l.is_string())?;
+    let mut d = Map::new();
+    d.insert("layer".to_owned(), layer.clone());
+    Some(d)
 }
 
 /// The status a terminal record means (§4.4 mapping table; payload-dependent rows read
@@ -630,10 +640,28 @@ pub fn record_status(
             ),
             None => (Status::Released, None),
         },
-        EventType::READ_DENIED | EventType::SCRIPT_DENIED => (
-            Status::Denied,
-            fail(ErrorCode::Denied, false, message("reason"), None),
-        ),
+        // A rule decided without a person: only the layer is exposed, never the rule, its
+        // target or the rule-set hash.
+        EventType::READ_DENIED | EventType::SCRIPT_DENIED => {
+            match payload
+                .and_then(|p| p.get("by_rule"))
+                .filter(|r| r.is_object())
+            {
+                Some(by_rule) => (
+                    Status::Denied,
+                    fail(
+                        ErrorCode::DeniedByRule,
+                        false,
+                        Some(MSG_DENIED_BY_RULE.to_owned()),
+                        by_rule_layer_details(by_rule),
+                    ),
+                ),
+                None => (
+                    Status::Denied,
+                    fail(ErrorCode::Denied, false, message("reason"), None),
+                ),
+            }
+        }
         // §4.3: an attached hint names the code; its fixed message (outcome hints) replaces the
         // reason, and its details (`upstream_http`, `resolution_failed`) are delivered.
         EventType::WRITE_DENIED => {
@@ -762,5 +790,63 @@ pub fn record_status(
             ),
         },
         _ => (Status::Pending, None),
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod by_rule_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn read_denied_by_rule_maps_to_denied_by_rule_with_layer() {
+        let by_rule = json!({
+            "layer": "admin",
+            "rule": {"effect": "deny", "target": "secret-space-KEY"},
+            "rule_set_sha256": "abc123"
+        });
+        for t in [EventType::READ_DENIED, EventType::SCRIPT_DENIED] {
+            let payload = json!({"reason": null, "by_rule": by_rule});
+            let (status, err) = record_status(t, Some(&payload), None);
+            assert_eq!(status, Status::Denied);
+            let err = err.unwrap();
+            assert_eq!(err.code, ErrorCode::DeniedByRule);
+            assert!(!err.retryable);
+            assert_eq!(
+                err.details.as_ref().unwrap().get("layer"),
+                Some(&json!("admin"))
+            );
+            assert_eq!(err.details.as_ref().unwrap().len(), 1);
+            let text = format!("{:?}", err.message);
+            assert!(text.contains("Denied by a rule."), "{text}");
+            assert!(
+                !text.contains("secret-space-KEY") && !text.contains("abc123"),
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn read_denied_without_by_rule_stays_denied() {
+        let payload = json!({"reason": "no thanks"});
+        let (_, err) = record_status(EventType::READ_DENIED, Some(&payload), None);
+        let err = err.unwrap();
+        assert_eq!(err.code, ErrorCode::Denied);
+        assert_eq!(err.message.as_deref(), Some("no thanks"));
+        assert!(err.details.is_none());
+    }
+
+    #[test]
+    fn write_denied_hint_denied_by_rule_maps_to_the_code() {
+        let payload = json!({"reason": null, "hint": {
+            "code": "denied_by_rule", "message": "Denied by a rule.", "details": {"layer": "user"}
+        }});
+        let (status, err) = record_status(EventType::WRITE_DENIED, Some(&payload), None);
+        assert_eq!(status, Status::Denied);
+        let err = err.unwrap();
+        assert_eq!(err.code, ErrorCode::DeniedByRule);
+        assert_eq!(err.message.as_deref(), Some("Denied by a rule."));
+        assert_eq!(err.details.unwrap().get("layer"), Some(&json!("user")));
     }
 }
