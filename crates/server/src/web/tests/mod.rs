@@ -84,6 +84,8 @@ impl LoginSink for RecSink {
 struct Opts {
     oauth: crate::oauth::OAuthConfig,
     scripts: Option<Arc<crate::scripts::ServerScripts>>,
+    /// How long the store may fail before `/healthz` fails (`None`: the production default).
+    store_dead_after: Option<Duration>,
 }
 
 impl Default for Opts {
@@ -91,6 +93,7 @@ impl Default for Opts {
         Opts {
             oauth: crate::oauth::OAuthConfig::DEFAULT,
             scripts: None,
+            store_dead_after: None,
         }
     }
 }
@@ -161,7 +164,11 @@ impl H {
         clock: Arc<ManualClock>,
         opts: Opts,
     ) -> H {
-        let Opts { oauth, scripts } = opts;
+        let Opts {
+            oauth,
+            scripts,
+            store_dead_after,
+        } = opts;
         let stub = Arc::new(StubDirectory::from_json(STUB).unwrap());
         let sink = Arc::new(RecSink::default());
         let sessions =
@@ -235,11 +242,13 @@ impl H {
             login,
             registry: registry.clone(),
             web: crate::static_files::WebDir::new(web),
-            health: Arc::new(crate::health::Health::new(
-                store.clone(),
-                stub.clone(),
-                true,
-            )),
+            health: Arc::new({
+                let health = crate::health::Health::new(store.clone(), stub.clone(), true);
+                match store_dead_after {
+                    Some(d) => health.with_store_dead_after(d),
+                    None => health,
+                }
+            }),
             api_keys: Arc::new(
                 crate::api_keys::ApiKeys::new(
                     store.clone(),
@@ -936,7 +945,8 @@ async fn pages_carry_the_csp_and_no_store() {
         use base64::Engine as _;
         use sha2::Digest as _;
         let css = include_str!("../../../../../app/ui/public/preview.css");
-        let hash = base64::engine::general_purpose::STANDARD.encode(sha2::Sha256::digest(css.as_bytes()));
+        let hash =
+            base64::engine::general_purpose::STANDARD.encode(sha2::Sha256::digest(css.as_bytes()));
         assert!(crate::static_files::CSP.contains(&format!("'sha256-{hash}'")));
     }
     assert_eq!(hd[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
@@ -2195,7 +2205,130 @@ async fn healthz_200_without_dependencies() {
     assert_eq!(res.status(), StatusCode::OK);
     let bytes = axum::body::to_bytes(res.into_body(), 1024).await.unwrap();
     assert_eq!(&bytes[..], b"ok");
-    assert_eq!(crate::health::healthz().await, "ok");
+}
+
+/// Breaks the server store in `db` from a second connection (drops a table every store check
+/// reads); answers the table's DDL so the test can put it back.
+fn break_store(db: &std::path::Path) -> String {
+    let other = SqliteStore::open(db).unwrap();
+    let raw = other.raw();
+    let ddl: String = raw
+        .query_row(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'instances'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    raw.execute_batch("DROP TABLE instances;").unwrap();
+    ddl
+}
+
+/// Asks `/healthz` (each ask starts a store check in the background) until it answers `want`;
+/// gives up after about 3 s and answers the last status, so a test fails rather than hangs.
+async fn healthz_until(h: &H, want: StatusCode) -> StatusCode {
+    let mut last = get(h, "/healthz").await.status();
+    for _ in 0..150 {
+        if last == want {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        last = get(h, "/healthz").await.status();
+    }
+    last
+}
+
+/// Production 2026-11-20: the store on NFS stopped answering, `/readyz` said
+/// `store_unavailable` for a week while `/healthz` kept the pod alive. Now a store that fails
+/// longer than the dead-after limit fails liveness too (outside maintenance), and recovers.
+#[tokio::test]
+async fn healthz_503_when_store_fails_past_the_limit_and_200_after_recovery() {
+    let h = H::with(Opts {
+        store_dead_after: Some(Duration::from_millis(300)),
+        ..Opts::default()
+    });
+    assert_eq!(get(&h, "/healthz").await.status(), StatusCode::OK);
+    let ddl = break_store(&h.db);
+    // A failure shorter than the limit keeps the pod alive.
+    assert_eq!(get(&h, "/healthz").await.status(), StatusCode::OK);
+    assert_eq!(
+        healthz_until(&h, StatusCode::SERVICE_UNAVAILABLE).await,
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+    let res = get(&h, "/healthz").await;
+    let bytes = axum::body::to_bytes(res.into_body(), 1024).await.unwrap();
+    assert_eq!(&bytes[..], b"store_unavailable");
+    // Maintenance (a restore swaps the store) never fails liveness.
+    h.registry.set_maintenance(true);
+    assert_eq!(get(&h, "/healthz").await.status(), StatusCode::OK);
+    h.registry.set_maintenance(false);
+    // The store answers again: alive again.
+    SqliteStore::open(&h.db)
+        .unwrap()
+        .raw()
+        .execute_batch(&ddl)
+        .unwrap();
+    assert_eq!(healthz_until(&h, StatusCode::OK).await, StatusCode::OK);
+}
+
+/// No store check for longer than the limit (nobody asked) is not a failure.
+#[tokio::test]
+async fn healthz_200_after_an_idle_spell_longer_than_the_limit() {
+    let h = H::with(Opts {
+        store_dead_after: Some(Duration::from_millis(50)),
+        ..Opts::default()
+    });
+    assert_eq!(get(&h, "/healthz").await.status(), StatusCode::OK);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(get(&h, "/healthz").await.status(), StatusCode::OK);
+}
+
+/// A store check that hangs (an NFS hard mount) counts as a failure once it is older than the
+/// limit; `alive` itself never waits for the store.
+#[tokio::test]
+async fn alive_false_while_a_store_check_hangs_past_the_limit() {
+    let dir = tempfile::tempdir().unwrap();
+    let sqlite = Arc::new(SqliteStore::open(&dir.path().join("server.db")).unwrap());
+    let store: Arc<dyn ServerStore> = sqlite.clone();
+    let stub = Arc::new(StubDirectory::from_json(STUB).unwrap());
+    let health = crate::health::Health::new(store, stub, true)
+        .with_store_dead_after(Duration::from_millis(100));
+    // A thread holding the connection makes every store call block until it lets go.
+    let (held_tx, held_rx) = std::sync::mpsc::channel::<()>();
+    let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+    let holder = {
+        let sqlite = sqlite.clone();
+        std::thread::spawn(move || {
+            let _hang = sqlite.raw();
+            held_tx.send(()).unwrap();
+            let _ = release_rx.recv_timeout(Duration::from_secs(10));
+        })
+    };
+    held_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    let mut alive = true;
+    for _ in 0..150 {
+        let started = std::time::Instant::now();
+        alive = health.alive(false);
+        assert!(
+            started.elapsed() < Duration::from_millis(50),
+            "alive waited"
+        );
+        if !alive {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(!alive, "a hanging store check never failed liveness");
+    assert!(health.alive(true), "maintenance fails liveness");
+    release_tx.send(()).unwrap();
+    holder.join().unwrap();
+    for _ in 0..150 {
+        alive = health.alive(false);
+        if alive {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(alive, "liveness did not recover after the store answered");
 }
 
 #[tokio::test]

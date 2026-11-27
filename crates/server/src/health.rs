@@ -1,6 +1,8 @@
 //! `/healthz`, `/readyz` and `/metrics` (SM-8.2, SM-8.3).
 //!
-//! `/healthz` answers while the process serves, without touching any dependency. `/readyz`
+//! `/healthz` answers while the process serves and never waits for a dependency; it fails only
+//! when the server store has failed or hung for [STORE_DEAD_AFTER] outside maintenance, a state
+//! the process does not leave on its own (production 2026-11-20). `/readyz`
 //! answers 503 with reason codes when the server store does not answer (`store_unavailable`),
 //! the master key is not loaded (`master_key_missing`) or a user's data key is wrapped under a key
 //! id that is not loaded (`master_key_mismatch`); the web layer adds `maintenance` (M13 T6). The
@@ -49,6 +51,43 @@ pub struct Health {
     key_check: std::sync::Mutex<Option<(Instant, Option<&'static str>)>>,
     /// `(method, status class)` → requests answered.
     requests: std::sync::Mutex<BTreeMap<(&'static str, &'static str), u64>>,
+    /// What the store checks of `/readyz` and `/healthz` saw (liveness).
+    store_seen: Arc<std::sync::Mutex<StoreSeen>>,
+    store_dead_after: Duration,
+}
+
+/// How long the server store may fail or hang before `/healthz` fails and the kubelet restarts
+/// the pod (production 2026-11-20: the store on NFS stopped answering and the process never
+/// recovered, unready but alive, for a week). Long enough for an NFS blip or a slow backup.
+pub const STORE_DEAD_AFTER: Duration = Duration::from_secs(300);
+
+#[derive(Default)]
+struct StoreSeen {
+    /// The first failed check since the last good one.
+    failing_since: Option<Instant>,
+    /// The background check `/healthz` started that has not come back yet.
+    checking_since: Option<Instant>,
+}
+
+/// Records one store check; answers whether it succeeded. Logs the first failure of a spell with
+/// SQLite's text (never a value, see [crate::store::StoreError]) and the recovery.
+fn note_store<T>(seen: &std::sync::Mutex<StoreSeen>, result: crate::store::StoreResult<T>) -> bool {
+    let mut s = seen.lock().unwrap_or_else(|e| e.into_inner());
+    match result {
+        Ok(_) => {
+            if s.failing_since.take().is_some() {
+                tracing::info!(event = "store_recovered");
+            }
+            true
+        }
+        Err(e) => {
+            if s.failing_since.is_none() {
+                tracing::error!(event = "store_unavailable", error = %e);
+                s.failing_since = Some(Instant::now());
+            }
+            false
+        }
+    }
 }
 
 /// A method as a fixed label value.
@@ -90,6 +129,8 @@ impl Health {
             scripts: None,
             key_check: std::sync::Mutex::new(None),
             requests: std::sync::Mutex::new(BTreeMap::new()),
+            store_seen: Arc::new(std::sync::Mutex::new(StoreSeen::default())),
+            store_dead_after: STORE_DEAD_AFTER,
         }
     }
 
@@ -142,6 +183,35 @@ impl Health {
             .then_some("master_key_mismatch")
     }
 
+    /// How long the store may fail or hang before liveness fails ([STORE_DEAD_AFTER] by default).
+    pub fn with_store_dead_after(mut self, after: Duration) -> Health {
+        self.store_dead_after = after;
+        self
+    }
+
+    /// Liveness (`/healthz`): false once the server store has failed every check for
+    /// `store_dead_after`, or one check has hung that long, outside maintenance (a restore swaps
+    /// the store). Never waits for the store: each call starts a check in the background unless
+    /// one is still running, and judges by the checks seen so far. A spell without checks is
+    /// not a failure.
+    pub fn alive(&self, maintenance: bool) -> bool {
+        let mut seen = self.store_seen.lock().unwrap_or_else(|e| e.into_inner());
+        if seen.checking_since.is_none() {
+            seen.checking_since = Some(Instant::now());
+            let (store, shared) = (self.store.clone(), self.store_seen.clone());
+            tokio::task::spawn_blocking(move || {
+                note_store(&shared, store.instance_list());
+                shared
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .checking_since = None;
+            });
+        }
+        let dead =
+            |since: Option<Instant>| since.is_some_and(|t| t.elapsed() >= self.store_dead_after);
+        maintenance || !(dead(seen.failing_since) || dead(seen.checking_since))
+    }
+
     /// The script state `/readyz` reports (`disabled` without one).
     pub fn with_scripts(mut self, scripts: Option<Arc<crate::scripts::ServerScripts>>) -> Health {
         self.scripts = scripts;
@@ -166,7 +236,7 @@ impl Health {
     }
 
     pub async fn readyz(&self) -> Response {
-        let store = self.store.instance_list().is_ok();
+        let store = note_store(&self.store_seen, self.store.instance_list());
         let directory = self.directory_ok().await;
         let key_reason = self.master_key_reason();
         let master_key = self.master_key_loaded && key_reason.is_none();
@@ -352,8 +422,4 @@ impl Health {
         );
         out
     }
-}
-
-pub async fn healthz() -> &'static str {
-    "ok"
 }
