@@ -19,6 +19,7 @@ use crate::config::ConfigState;
 use crate::config::instances::ensure_ids;
 use crate::config::limits::limits_config;
 use crate::config::load_config;
+use crate::config::rules::rule_set;
 use crate::config::scripts::start_limits;
 use crate::decision::{CoreDecisions, DecisionApi};
 use crate::engine::cancel::ShutdownReason as CancelWhy;
@@ -32,6 +33,7 @@ use crate::instances::state::DeriveCtx;
 use crate::instances::{CoreInstances, InstanceAdmin, InstanceState, InstanceTable};
 use crate::metadata::FieldCache;
 use crate::payloads::{self, AppStopReason, ConfigSource};
+use crate::rules::RuleSet;
 use crate::running::{KillAnswer, RunningScriptView};
 use crate::settings::{CoreSettings, SettingsAdmin};
 use crate::similarity::SimilarityIndex;
@@ -332,6 +334,11 @@ pub struct Core {
     decisions: Arc<CoreDecisions>,
     instances: Arc<CoreInstances>,
     settings: Arc<CoreSettings>,
+    /// Where `config.toml` is read again from (`None`: rules never reload).
+    rules_path: Option<PathBuf>,
+    /// The hash of the last `RULES_LOADED` this process appended; held across a reload's append
+    /// so two reloads never both record the same change.
+    rules_logged: tokio::sync::Mutex<Option<[u8; 32]>>,
 }
 
 impl Core {
@@ -449,6 +456,22 @@ impl Core {
         let ui = deps.ui.clone();
         let audit = deps.audit.clone();
         let (app_start_extra, pats_deleted) = (deps.app_start_extra, deps.pats_deleted);
+        // M18: the rules the file holds. A config that cannot be read or whose tables are
+        // malformed starts with the empty set (there is no earlier set to keep); the event names
+        // say why, never the values.
+        let rules = match rule_set(&config) {
+            Ok(set) if !matches!(config, ConfigState::Unreadable { .. }) => set,
+            Ok(_) => {
+                tracing::warn!(event = "rules_config_unreadable");
+                RuleSet::default()
+            }
+            Err(e) => {
+                tracing::warn!(event = "rules_config_invalid", table = e.table, index = ?e.index);
+                RuleSet::default()
+            }
+        };
+        let rules_event = payloads::rules_loaded(&rules);
+        let rules_hash = rules.sha256();
         let engine = Arc::new(Engine::new(EngineDeps {
             port,
             committed,
@@ -464,6 +487,7 @@ impl Core {
             similarity,
             expiry: crate::config::requests::expiry(&config),
             scripts: deps.scripts,
+            rules,
             #[cfg(feature = "testing")]
             hooks: opts.hooks,
         }));
@@ -480,6 +504,8 @@ impl Core {
                 &config,
             )),
             engine,
+            rules_path: deps.config_path.clone(),
+            rules_logged: tokio::sync::Mutex::new(Some(rules_hash)),
         };
         // Step 6 (PD-21): `APP_START` with the install id in `target`; then step 7 (PD-28): one
         // `needs_token` record per PAT a restore or recovery deleted, in the same batch. The start
@@ -499,6 +525,8 @@ impl Core {
                 // One transaction (M3 review M-7): all or nothing.
                 let mut records = vec![start];
                 records.extend(crate::reconcile::pats_deleted_events(&pats_deleted));
+                // M18: `RULES_LOADED` documents the rule set this run starts with, empty or not.
+                records.push(rules_event);
                 p.append_batch(records).map(drop)
             })
             .await
@@ -726,6 +754,49 @@ impl Core {
     /// does not call it.
     pub async fn reload_instances(&self) {
         self.instances.reload_now().await;
+    }
+
+    /// Reads `config.toml` again and swaps the rule set (M18). A config that cannot be read or
+    /// whose rule tables are malformed keeps the previous set, logs `rules_config_unreadable` or
+    /// `rules_config_invalid` and appends nothing. A changed set is swapped first (never keep a
+    /// stale deny), then `RULES_LOADED` is appended when its hash differs from the last one this
+    /// process appended; an append failure is returned and retried by the next reload.
+    pub async fn reload_rules(&self) -> Result<(), AuditError> {
+        let Some(path) = self.rules_path.clone() else {
+            return Ok(());
+        };
+        let cfg = tokio::task::spawn_blocking(move || load_config(&path))
+            .await
+            .unwrap_or_else(|_| Err(std::io::Error::other("rules reload task failed")));
+        let set = match cfg {
+            Ok(ConfigState::Unreadable { .. }) | Err(_) => {
+                tracing::warn!(event = "rules_config_unreadable");
+                return Ok(());
+            }
+            Ok(cfg) => match rule_set(&cfg) {
+                Ok(set) => set,
+                Err(e) => {
+                    tracing::warn!(
+                        event = "rules_config_invalid",
+                        table = e.table,
+                        index = ?e.index
+                    );
+                    return Ok(());
+                }
+            },
+        };
+        let hash = set.sha256();
+        let mut logged = self.rules_logged.lock().await;
+        self.engine.set_rules(set.clone());
+        if *logged == Some(hash) {
+            return Ok(());
+        }
+        let ev = payloads::rules_loaded(&set);
+        self.engine
+            .blocking(move |p| p.append(ev).map(drop))
+            .await?;
+        *logged = Some(hash);
+        Ok(())
     }
 
     /// The writes the crash reconciliation of this start closed as `outcome_unknown` (§11.3):

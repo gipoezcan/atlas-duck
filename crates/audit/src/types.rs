@@ -86,6 +86,8 @@ event_types!(
     // OAuth grants (M14 PD-244), appended after M12's four.
     OAUTH_GRANT_CREATED,
     OAUTH_GRANT_REVOKED,
+    // M18 allow/deny rules: the rule set a run started with or reloaded, appended last.
+    RULES_LOADED,
 );
 
 /// The `flags` column (F.2): a u64 bitset. Bits above `INTEGRITY_INCIDENT` are never valid.

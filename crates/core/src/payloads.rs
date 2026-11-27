@@ -1570,6 +1570,19 @@ pub fn config_changed(
     )
 }
 
+/// `RULES_LOADED {rule_set_sha256, admin, user}`: the rule set in force, rules in stored order.
+pub fn rules_loaded(set: &crate::rules::RuleSet) -> NewEvent {
+    event(
+        &EventCtx::default(),
+        EventType::RULES_LOADED,
+        json!({
+            "rule_set_sha256": hex::encode(set.sha256()),
+            "admin": set.admin,
+            "user": set.user,
+        }),
+    )
+}
+
 /// `APP_START {install_id, app_version, ..extra}` with `target` = `install_id` (§8.2). `extra`
 /// carries the effective proxy per instance, `config_read_only`, and the app's fields
 /// (PD-21: `tray_host`, `engine_version`, sandbox identity); it cannot override the first two.

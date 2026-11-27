@@ -65,6 +65,7 @@ use crate::ops::{EnrichVerdict, ExecCtx};
 use crate::payloads::{EventCtx, PreviewFetchPurpose};
 use crate::proxy::ResolvedProxy;
 use crate::redact::RedactionOp;
+use crate::rules::RuleSet;
 use crate::similarity::{SimOutcome, SimRecord, SimilarityIndex, sim_key};
 use crate::validate::{EffectiveCaps, Validated};
 
@@ -570,6 +571,8 @@ pub struct EngineDeps {
     pub expiry: Duration,
     /// The script runner; `None` = no sandbox in this build (Task 27).
     pub scripts: Option<Arc<dyn script::ScriptRunner>>,
+    /// M18: the allow/deny rules in force at open.
+    pub rules: RuleSet,
     #[cfg(feature = "testing")]
     pub hooks: crate::core::TestHooks,
 }
@@ -689,6 +692,9 @@ pub struct Engine {
     /// (UI state, not audited, reset on restart).
     needs_attention: Mutex<BTreeSet<String>>,
     scripts: Option<Arc<dyn script::ScriptRunner>>,
+    /// M18: the rule set in force. Readers clone the `Arc` and drop the guard at once; it is
+    /// never held across an await.
+    rules: RwLock<Arc<RuleSet>>,
     /// §9.4: concurrent real runs (2) and concurrent dry runs plus submit-time compile checks
     /// (2, a separate pool real runs never occupy).
     script_slots: Arc<Semaphore>,
@@ -734,6 +740,7 @@ impl Engine {
             batch_dialog: tokio::sync::Mutex::new(()),
             needs_attention: Mutex::new(BTreeSet::new()),
             scripts: d.scripts,
+            rules: RwLock::new(Arc::new(d.rules)),
             script_slots: Arc::new(Semaphore::new(queue::SCRIPT_SLOTS)),
             dry_slots: Arc::new(Semaphore::new(queue::DRY_SLOTS)),
             #[cfg(feature = "testing")]
@@ -822,6 +829,18 @@ impl Engine {
 
     pub fn ui(&self) -> &Arc<dyn UiSink> {
         &self.ui
+    }
+
+    /// The rule set in force: a snapshot, unaffected by later reloads.
+    pub fn rules(&self) -> Arc<RuleSet> {
+        self.rules
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    pub(crate) fn set_rules(&self, set: RuleSet) {
+        *self.rules.write().unwrap_or_else(PoisonError::into_inner) = Arc::new(set);
     }
 
     pub fn instances(&self) -> RwLockReadGuard<'_, InstanceTable> {
