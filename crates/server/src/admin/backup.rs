@@ -194,8 +194,12 @@ fn copy_user_dir(src: &Path, dst: &Path, rel: &Path, out: &mut Vec<String>) -> s
                     rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
                 )
                 .map_err(std::io::Error::other)?;
-                c.backup(rusqlite::MAIN_DB, dst.join(&name), None)
-                    .map_err(std::io::Error::other)?;
+                c.backup(
+                    rusqlite::MAIN_DB,
+                    dst.join(&name),
+                    None::<fn(rusqlite::backup::Progress)>,
+                )
+                .map_err(std::io::Error::other)?;
             } else {
                 std::fs::copy(e.path(), dst.join(&name))?;
             }
