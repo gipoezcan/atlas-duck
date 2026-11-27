@@ -290,8 +290,27 @@ async fn allowed_target_is_not_decided_by_precheck() -> TestResult {
         env.to_json_line()
     );
     let id = common::request_id(&env)?;
-    h.queued(&id, 20_000).await.ok_or("never queued")?;
+    // The pre-check leaves it alone: the issue is fetched, and (Task 9) an allowed read is then
+    // released by the rule without a person.
+    let done = h.await_(&id, 20_000).await;
+    assert_eq!(
+        done.status,
+        atlas_duck_ipc::envelope::Status::Released,
+        "{}",
+        done.to_json_line()
+    );
     assert!(!common::test_hits(jira_mock(&h)?).await.is_empty());
+    let released: Vec<Value> = h
+        .events(&id)
+        .await?
+        .into_iter()
+        .filter(|(e, _)| *e == EventType::READ_RELEASED)
+        .map(|(_, p)| p)
+        .collect();
+    let [r] = released.as_slice() else {
+        return Err(format!("{} READ_RELEASED records", released.len()).into());
+    };
+    assert_eq!(r["by_rule"]["layer"], "user");
     Ok(())
 }
 
