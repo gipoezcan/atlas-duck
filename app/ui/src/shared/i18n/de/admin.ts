@@ -39,6 +39,28 @@ export const admin: Dict['admin'] = {
       failed: 'Die Änderung ist fehlgeschlagen. Versuchen Sie es erneut.',
     },
   },
+  rules: {
+    title: 'Regeln für alle Benutzer',
+    intro:
+      'Eine hier gesetzte Regel gilt für jeden Benutzer und jeden Agenten, und kein Benutzer kann sie aufheben. Sie können eine Anfrage ablehnen oder dafür sorgen, dass jedes Mal eine Person entscheidet; zulassen können Sie nichts. Die Liste zeigt nur die hier gesetzten Regeln: nie die eigenen Regeln der Benutzer und nie, welche Anfragen eine Regel entschieden hat.',
+    loading: 'Die Regeln werden geladen…',
+    load_failed: 'Die Regeln konnten nicht geladen werden.',
+    none: 'Es ist keine Administrator-Regel gesetzt.',
+    list_label: 'Administrator-Regeln',
+    add_title: 'Regel hinzufügen',
+    added: 'Die Regel wurde hinzugefügt. Sie gilt jetzt für alle Benutzer.',
+    removed: 'Die Regel wurde entfernt. Sie gilt für niemanden mehr.',
+    remove_confirm: (target, instance) =>
+      `Die Regel für ${target} auf ${instance} entfernen? Sie gilt dann sofort für keinen Benutzer mehr.`,
+    errors: {
+      invalid:
+        'Die Regel ist nicht gültig: Eine Administrator-Regel kann nur ablehnen oder immer nachfragen, der Schlüssel muss gültig sein und die Instanz muss es geben.',
+      duplicate: 'Diese Regel gibt es bereits.',
+      not_found: 'Diese Regel gibt es nicht (mehr).',
+      role: 'Nur für Administratoren.',
+      failed: 'Die Änderung ist fehlgeschlagen. Versuchen Sie es erneut.',
+    },
+  },
   auditor: {
     title: 'Auditor',
     only: 'Nur für Auditoren.',

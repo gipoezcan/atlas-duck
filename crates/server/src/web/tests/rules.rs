@@ -258,6 +258,139 @@ async fn invalid_rules_are_refused_and_nothing_is_stored() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn admin_routes_need_admin_role() {
+    let h = H::new();
+    let mock = jira_mock().await;
+    put_work(&h, &mock.base_url());
+    let new = rule("work", "jira_project:abc", "read", "deny");
+    let (alice, at) = h.session("alice", PW_CANARY).await;
+    for (m, uri) in [
+        (Method::GET, "/api/admin/rules"),
+        (Method::POST, "/api/admin/rules"),
+        (Method::DELETE, "/api/admin/rules/0123456789abcdef"),
+    ] {
+        let (s, c) = code(admin_call(&h, m, uri, &alice, &at, &new.to_string()).await).await;
+        assert_eq!(
+            (s, c.as_str()),
+            (StatusCode::FORBIDDEN, "auth/role_required"),
+            "{uri}"
+        );
+    }
+    assert!(h.store.admin_rules_list().unwrap().is_empty());
+
+    let (cookie, csrf) = h.session("bob", "pw-bob").await;
+    let post = |body: String| {
+        let (cookie, csrf, h) = (cookie.clone(), csrf.clone(), &h);
+        async move { admin_call(h, Method::POST, "/api/admin/rules", &cookie, &csrf, &body).await }
+    };
+    let res = post(new.to_string()).await;
+    assert_eq!(res.status(), StatusCode::CREATED);
+    let created = json_body(res).await;
+    assert_eq!(created["rule"]["target"], "jira_project:ABC", "normalized");
+    assert_eq!(created["instance_known"], true);
+    let id = created["id"].as_str().unwrap().to_owned();
+
+    // Refusals: a repeat, an effect the admin layer forbids, an unknown instance, a bad key.
+    for (body, status, error, reason) in [
+        (
+            new.to_string(),
+            StatusCode::CONFLICT,
+            "rules/duplicate",
+            None,
+        ),
+        (
+            rule("work", "jira_project:ABC", "read", "allow").to_string(),
+            StatusCode::BAD_REQUEST,
+            "rules/invalid",
+            Some("bad_effect"),
+        ),
+        (
+            rule("nope", "jira_project:ABC", "read", "deny").to_string(),
+            StatusCode::BAD_REQUEST,
+            "rules/invalid",
+            Some("bad_instance"),
+        ),
+        (
+            rule("work", "jira_project:1BC", "read", "deny").to_string(),
+            StatusCode::BAD_REQUEST,
+            "rules/invalid",
+            Some("bad_target"),
+        ),
+        (
+            r#"{"instance": "work"}"#.to_owned(),
+            StatusCode::BAD_REQUEST,
+            "api/bad_request",
+            None,
+        ),
+    ] {
+        let res = post(body.clone()).await;
+        assert_eq!(res.status(), status, "{body}");
+        let b = json_body(res).await;
+        assert_eq!(b["error"]["code"], error, "{body}");
+        if let Some(r) = reason {
+            assert_eq!(b["error"]["reason"], r, "{body}");
+        }
+    }
+    assert_eq!(h.store.admin_rules_list().unwrap().len(), 1);
+
+    let listed =
+        json_body(admin_call(&h, Method::GET, "/api/admin/rules", &cookie, &csrf, "").await).await;
+    assert_eq!(listed.as_array().unwrap().len(), 1);
+    assert_eq!(listed[0]["id"], id);
+    let uri = format!("/api/admin/rules/{id}");
+    let res = admin_call(&h, Method::DELETE, &uri, &cookie, &csrf, "").await;
+    assert_eq!(res.status(), StatusCode::NO_CONTENT);
+    let (s, c) = code(admin_call(&h, Method::DELETE, &uri, &cookie, &csrf, "").await).await;
+    assert_eq!((s, c.as_str()), (StatusCode::NOT_FOUND, "rules/not_found"));
+    assert!(h.store.admin_rules_list().unwrap().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn admin_sees_no_user_rules() {
+    let h = H::new();
+    let mock = jira_mock().await;
+    put_work(&h, &mock.base_url());
+    let (alice, at) = h.session("alice", PW_CANARY).await;
+    store_pat(&h, "alice", &mock);
+    let mine = rule("work", "jira_project:ZED", "read", "allow");
+    assert_eq!(
+        put_rules(&h, &alice, &at, json!([mine])).await.status(),
+        StatusCode::OK
+    );
+    let (bob, bt) = h.session("bob", "pw-bob").await;
+    let res = admin_call(
+        &h,
+        Method::POST,
+        "/api/admin/rules",
+        &bob,
+        &bt,
+        &rule("work", "jira_project:ABC", "read", "deny").to_string(),
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::CREATED);
+    let listed = admin_call(&h, Method::GET, "/api/admin/rules", &bob, &bt, "").await;
+    let text = json_body(listed).await.to_string();
+    assert!(text.contains("ABC"), "{text}");
+    assert!(!text.contains("ZED"), "no user rule: {text}");
+
+    // The user's page shows the admin rule read-only, and the admin rule binds the open runtime
+    // at once: the read is denied before it reaches the instance.
+    let got = json_body(admin_call(&h, Method::GET, "/api/me/rules", &alice, &at, "").await).await;
+    assert_eq!(got["admin"][0]["rule"]["target"], "jira_project:ABC");
+    assert_eq!(got["user"][0]["rule"]["target"], "jira_project:ZED");
+    let env = submit_read_envelope(&h, "alice").await;
+    assert_eq!(env["error"]["code"], "denied_by_rule", "{env}");
+    assert_eq!(env["error"]["details"]["layer"], "admin", "{env}");
+    assert!(
+        !mock
+            .received()
+            .await
+            .iter()
+            .any(|r| r.url.path() == "/rest/api/2/issue/ABC-1")
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_refused_apply_puts_the_previous_rules_back() {
     let h = H::new();
     let (cookie, csrf) = h.session("alice", PW_CANARY).await;

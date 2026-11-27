@@ -163,6 +163,18 @@ impl ApiError {
         "rules/invalid",
         "The rules are not valid.",
     );
+    /// M18: an admin rule is already in the list (the same instance, target, applies and effect).
+    pub const RULES_DUPLICATE: ApiError = e(
+        StatusCode::CONFLICT,
+        "rules/duplicate",
+        "This rule exists already.",
+    );
+    /// M18: no admin rule has this id.
+    pub const RULES_NOT_FOUND: ApiError = e(
+        StatusCode::NOT_FOUND,
+        "rules/not_found",
+        "No rule has this id.",
+    );
     /// M18: the user's `config.toml` is newer than this server or cannot be read; nothing was
     /// changed.
     pub const RULES_READ_ONLY: ApiError = e(
@@ -351,6 +363,8 @@ mod tests {
             (ApiError::API_KEY_NAME_INVALID, 400),
             (ApiError::API_KEY_SCOPE_INVALID, 400),
             (ApiError::RULES_INVALID, 400),
+            (ApiError::RULES_DUPLICATE, 409),
+            (ApiError::RULES_NOT_FOUND, 404),
             (ApiError::RULES_READ_ONLY, 409),
             (ApiError::RULES_NOT_RECORDED, 503),
             (ApiError::RULES_UNCERTAIN, 503),

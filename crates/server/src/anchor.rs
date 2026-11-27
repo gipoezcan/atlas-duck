@@ -29,6 +29,9 @@ pub const KIND_SERVER_STOP: &str = "SERVER_STOP";
 /// Admin instance changes (batch-3 review M2): `{alias, instance_id, product, base_url}`.
 pub const KIND_INSTANCE_ADDED: &str = "INSTANCE_ADDED";
 pub const KIND_INSTANCE_REMOVED: &str = "INSTANCE_REMOVED";
+/// M18: an admin rule change, `{rule_id, instance, target, applies, effect}`.
+pub const KIND_RULE_ADDED: &str = "RULE_ADDED";
+pub const KIND_RULE_REMOVED: &str = "RULE_REMOVED";
 /// M13 Δ-M13-1: a deactivation (`{"leaf"}` of the user's final head, with its `anchor_heads`
 /// entry, as `RUNTIME_CLOSED`), and the operational kinds of the admin CLI.
 pub const KIND_USER_DEACTIVATED: &str = "USER_DEACTIVATED";

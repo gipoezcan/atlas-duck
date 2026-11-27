@@ -88,6 +88,8 @@ export const errors = {
     'api_key/name_invalid': 'The name must be 1 to 64 characters, without control characters.',
     'api_key/scope_invalid': 'Choose at least one scope.',
     'rules/invalid': 'The rules were refused: a key, an effect or a repeated rule is not allowed.',
+    'rules/duplicate': 'This rule exists already.',
+    'rules/not_found': 'This rule does not exist (any more).',
     'rules/read_only': 'The rules cannot be changed right now.',
     'rules/not_recorded':
       'The rules were changed, but the change could not be recorded yet. It is recorded with the next change or the next start.',

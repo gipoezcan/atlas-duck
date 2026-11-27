@@ -3,6 +3,7 @@ import { useId, useState } from 'react';
 import { useText } from '../i18n/context';
 import type { Rule, RuleRow } from '../ipc/types';
 import { Badge } from '../text/Badge';
+import { asciiUpper, KEY_OK, PREFIX, splitTarget } from './target';
 
 /** The instances a rule can name: the alias and what it is (decides project or space). */
 export interface RulesEditorInstance {
@@ -29,29 +30,8 @@ export interface RulesEditorProps {
   notice?: string | null;
 }
 
-type Kind = 'jira' | 'confluence';
-
-const PREFIX: Record<Kind, string> = { jira: 'jira_project:', confluence: 'confluence_space:' };
-const KEY_OK: Record<Kind, RegExp> = {
-  jira: /^[A-Z][A-Z0-9_]*$/,
-  confluence: /^~?[A-Z0-9_]+$/,
-};
-
 const APPLIES: readonly Rule['applies'][] = ['read', 'write', 'read_write'];
 const USER_EFFECTS: readonly Rule['effect'][] = ['allow', 'deny'];
-
-/**
- * Uppercases a-z only, like core's `to_ascii_uppercase`: `toUpperCase` would also turn `ß` into
- * `SS` and fold `ı`, so a key core refuses would pass the check here.
- */
-const asciiUpper = (s: string): string => s.replace(/[a-z]/g, (c) => c.toUpperCase());
-
-/** `jira_project:ABC` is a Jira project `ABC`; anything else counts as a Confluence space. */
-function splitTarget(target: string): { kind: Kind; key: string } {
-  return target.startsWith(PREFIX.jira)
-    ? { kind: 'jira', key: target.slice(PREFIX.jira.length) }
-    : { kind: 'confluence', key: target.replace(/^confluence_space:/, '') };
-}
 
 const same = (a: Rule, b: Rule): boolean =>
   a.instance === b.instance && a.target === b.target && a.applies === b.applies && a.effect === b.effect;

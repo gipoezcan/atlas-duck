@@ -884,6 +884,17 @@ impl Registry {
         }
     }
 
+    /// M18: every open runtime rewrites its config from the store and reloads its rules (an
+    /// admin rule changed). A failed reload is logged and the others go on; the runtime
+    /// gets the stored rules at its next start.
+    pub async fn rules_changed(&self) {
+        for rt in self.open_runtimes().await {
+            if let Err(e) = rt.rules_changed(&self.deps).await {
+                tracing::error!(event = "rules_reload_failed", error = ?e);
+            }
+        }
+    }
+
     /// Shutdown: closes every runtime (`APP_STOP` in each chain); answers their last heads.
     pub async fn close_all(&self) -> Vec<UserHead> {
         let all: Vec<Arc<UserRuntime>> = self.open.lock().await.drain().map(|(_, r)| r).collect();

@@ -67,6 +67,13 @@ impl Jira {
         mock.jira_server_info("9.12.0").await;
         mock.json("/rest/api/2/issue/ABC-1", 200, fixtures::JIRA_ISSUE)
             .await;
+        // A second project, for the rules flow (M18): the same issue under another key.
+        mock.json(
+            "/rest/api/2/issue/DEF-1",
+            200,
+            &fixtures::JIRA_ISSUE.replace("ABC", "DEF"),
+        )
+        .await;
         mock.json(
             "/rest/api/2/issue/ABC-1/comment",
             201,

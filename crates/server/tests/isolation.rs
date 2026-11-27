@@ -449,6 +449,8 @@ fn body_for(method: &str, path: &str) -> Option<Value> {
         ("POST", "/api/me/api-keys") => Some(json!({"name": "probe", "scopes": ["read"]})),
         ("POST", "/api/admin/instances") => Some(json!({"alias": "probe", "product": "jira",
             "base_url": "https://probe.example.test"})),
+        ("POST", "/api/admin/rules") => Some(json!({"instance": "work",
+            "target": "jira_project:PROBE", "applies": "read", "effect": "deny"})),
         ("POST", "/api/login") => Some(json!({"username": "nobody", "password": "x"})),
         ("POST" | "PUT" | "DELETE", _) => None,
         _ => None,
@@ -617,9 +619,36 @@ async fn admin_has_no_user_data() {
         "product",
         "proxy",
     ];
+    // M18: the admin rule rows answer the admin layer's rules only (id, rule, instance_known).
+    const RULE_FIELDS: [&str; 3] = ["id", "instance_known", "rule"];
+    let mut added_rule = String::new();
     for (method, path, access) in ROUTES {
         let url = concrete(path);
         match (access, *method) {
+            (Access::Admin, "GET") if path.starts_with("/api/admin/rules") => {
+                let (status, v) = s.send(Method::GET, &url, Some(&carol), None).await;
+                assert_eq!(status, 200, "{path}");
+                for row in v.as_array().unwrap() {
+                    let keys: Vec<&String> = row.as_object().unwrap().keys().collect();
+                    assert_eq!(keys, RULE_FIELDS, "{path} answers rule rows only");
+                }
+                leaked(path, &v);
+            }
+            (Access::Admin, "POST") if path.starts_with("/api/admin/rules") => {
+                let body = body_for("POST", path);
+                let (status, v) = s.send(Method::POST, &url, Some(&carol), body).await;
+                assert_eq!(status, 201, "{v}");
+                let keys: Vec<&String> = v.as_object().unwrap().keys().collect();
+                assert_eq!(keys, RULE_FIELDS);
+                added_rule = v["id"].as_str().unwrap().to_owned();
+                leaked(path, &v);
+            }
+            (Access::Admin, "DELETE") if path.starts_with("/api/admin/rules") => {
+                let uri = format!("/api/admin/rules/{added_rule}");
+                let (status, v) = s.send(Method::DELETE, &uri, Some(&carol), None).await;
+                assert_eq!(status, 204, "{v}");
+                leaked(path, &v);
+            }
             (Access::Admin, "GET") => {
                 let (status, v) = s.send(Method::GET, &url, Some(&carol), None).await;
                 assert_eq!(status, 200, "{path}");

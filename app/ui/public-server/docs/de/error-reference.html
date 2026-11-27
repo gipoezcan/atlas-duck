@@ -225,6 +225,10 @@
 <p>HTTP 400. Wählen Sie mindestens eine Berechtigung, und nur bekannte.</p>
 <h3 id="err-rules-invalid"><code>rules/invalid</code></h3>
 <p>HTTP 400. Die Regeln wurden zurückgewiesen, es wurde nichts gespeichert. Ein Schlüssel ist keine gültige Jira-Projekt- oder Confluence-Space-Kennung, eine Wirkung ist für Ihre Regeln nicht erlaubt (Sie können nur zulassen oder ablehnen), eine Regel kommt doppelt vor, eine Regel nennt keine oder eine zu lange Instanz, oder es sind zu viele Regeln (mehr als 200). Prüfen Sie die Liste auf der Seite <a href="/docs/de/rules#rules">Regeln</a>.</p>
+<h3 id="err-rules-duplicate"><code>rules/duplicate</code></h3>
+<p>HTTP 409. Eine Administrator-Regel mit derselben Instanz, demselben Ziel, demselben Geltungsbereich und derselben Wirkung gibt es schon. Es wurde nichts geändert.</p>
+<h3 id="err-rules-not-found"><code>rules/not_found</code></h3>
+<p>HTTP 404. Keine Administrator-Regel hat diese Kennung. Möglicherweise wurde sie schon entfernt. Laden Sie die Liste neu.</p>
 <h3 id="err-rules-read-only"><code>rules/read_only</code></h3>
 <p>HTTP 409. Die Regeln lassen sich gerade nicht ändern, es wurde nichts geändert. Die Konfiguration Ihres Kontos ist neuer als dieser Server oder nicht lesbar. Versuchen Sie es später noch einmal, und informieren Sie Ihren Administrator, wenn es bleibt.</p>
 <h3 id="err-rules-not-recorded"><code>rules/not_recorded</code></h3>

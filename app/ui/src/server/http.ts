@@ -41,6 +41,8 @@ export const SERVER_ERROR_CODES = [
   'api_key/name_invalid',
   'api_key/scope_invalid',
   'rules/invalid',
+  'rules/duplicate',
+  'rules/not_found',
   'rules/read_only',
   'rules/not_recorded',
   'rules/uncertain',

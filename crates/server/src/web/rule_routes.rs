@@ -26,6 +26,9 @@ use super::AppState;
 use super::auth_routes::body_bytes;
 use super::extract::SessionUser;
 use crate::errors::ApiError;
+// One edit at a time, admin edits included: the rollback of a failed apply must not undo a later
+// edit.
+use crate::rules::EDIT;
 
 /// A rule as sent: the target stays text so that a target core refuses is `rules/invalid`
 /// (`bad_target`), not a malformed request.
@@ -58,9 +61,6 @@ fn parse_rules(rules: Vec<RuleBody>) -> Result<Vec<Rule>, ApiError> {
         })
         .collect()
 }
-
-/// One edit at a time: the rollback of a failed apply must not undo a later edit.
-static EDIT: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// The rules as the store holds them: the truth the next runtime start applies (after a failed
 /// apply the engine may still run the previous list; see `rules/uncertain`).

@@ -83,6 +83,8 @@ export const errors: Dict['errors'] = {
     'api_key/scope_invalid': 'Wählen Sie mindestens einen Geltungsbereich.',
     'rules/invalid':
       'Die Regeln wurden zurückgewiesen: Ein Schlüssel, eine Wirkung oder eine doppelte Regel ist nicht erlaubt.',
+    'rules/duplicate': 'Diese Regel gibt es schon.',
+    'rules/not_found': 'Diese Regel gibt es nicht (mehr).',
     'rules/read_only': 'Die Regeln lassen sich gerade nicht ändern.',
     'rules/not_recorded':
       'Die Regeln wurden geändert, die Änderung konnte aber noch nicht protokolliert werden. Sie wird mit der nächsten Änderung oder dem nächsten Start protokolliert.',

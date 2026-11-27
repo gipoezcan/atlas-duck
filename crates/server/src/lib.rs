@@ -31,6 +31,7 @@ pub mod master_key;
 pub mod mcp;
 pub mod oauth;
 pub mod ratelimit;
+pub mod rules;
 pub mod runtime;
 pub mod scheduler;
 pub mod scripts;

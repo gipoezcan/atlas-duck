@@ -365,6 +365,14 @@ HTTP 400. Choose at least one scope, and only known ones.
 
 HTTP 400. The rules were refused and nothing was saved. A key is not a valid Jira project or Confluence space key, an effect is not allowed for your rules (you can only allow or deny), a rule appears twice, a rule names no instance or one that is too long, or there are too many rules (more than 200). Check the list on the [Rules](rules#rules) page.
 
+### `rules/duplicate` {#err-rules-duplicate}
+
+HTTP 409. An administrator rule with the same instance, target, scope and effect exists already. Nothing was changed.
+
+### `rules/not_found` {#err-rules-not-found}
+
+HTTP 404. No administrator rule has this id. It may have been removed already. Reload the list.
+
 ### `rules/read_only` {#err-rules-read-only}
 
 HTTP 409. The rules cannot be changed right now, and nothing was changed. The configuration of your account is newer than this server or cannot be read. Try again later, and tell your administrator if it persists.

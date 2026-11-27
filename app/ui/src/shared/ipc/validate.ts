@@ -433,7 +433,7 @@ export const isRetestOutcome = (v: unknown): v is RetestOutcome => {
   );
 };
 
-const isRuleRow = (v: unknown): v is RuleRow =>
+export const isRuleRow = (v: unknown): v is RuleRow =>
   fields(v, {
     id: isStr,
     rule: (r) =>
