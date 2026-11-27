@@ -74,6 +74,9 @@
 /* Recent. */
 .recent ul { list-style: none; padding: 0; }
 .recent-item { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; padding: var(--space-2) 0; border-bottom: 1px solid var(--border); }
+/* M18: which rule decided it, on its own line under the status; words, never colour alone. */
+.recent-item .by-rule { flex-basis: 100%; margin: 0; font-size: var(--text-sm); color: var(--text-muted); }
+.recent-item .by-rule .by-rule-label { font-weight: 600; }
 
 /* Detail. */
 .detail {

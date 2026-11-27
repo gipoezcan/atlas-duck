@@ -22,5 +22,41 @@
     "request_id": "req_abcdefghij0123456789",
     "status": "released",
     "target_display": "PROJ-2"
+  },
+  {
+    "acknowledged": false,
+    "class": "read",
+    "decided_at": "2026-10-14T09:32:00.000Z",
+    "decided_by_rule": {
+      "applies": "read_write",
+      "effect": "deny",
+      "layer": "admin",
+      "target": "jira_project:SEC"
+    },
+    "error_text": null,
+    "instance_alias": "work",
+    "needs_attention": false,
+    "op_id": "jira.search",
+    "request_id": "req_klmnopqrst0123456789",
+    "status": "failed",
+    "target_display": "SEC issues"
+  },
+  {
+    "acknowledged": false,
+    "class": "read",
+    "decided_at": "2026-10-14T09:33:00.000Z",
+    "decided_by_rule": {
+      "applies": "read",
+      "effect": "allow",
+      "layer": "user",
+      "target": "confluence_space:DOC"
+    },
+    "error_text": null,
+    "instance_alias": "wiki",
+    "needs_attention": false,
+    "op_id": "confluence.page.get",
+    "request_id": "req_uvwxyzabcd0123456789",
+    "status": "released",
+    "target_display": "Home"
   }
 ]

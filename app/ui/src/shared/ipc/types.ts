@@ -119,6 +119,20 @@ export interface RecentItem {
   error_text: string | null;
   needs_attention: boolean;
   acknowledged: boolean;
+  /** The rule that decided this request automatically (M18); absent for a person's decision. */
+  decided_by_rule?: RecentRule;
+}
+
+/** The rule behind an automatic decision: only the layer is certain (see core `RecentRule`). */
+export interface RecentRule {
+  /** dmin or user. */
+  layer: string;
+  /** `jira_project:KEY` / `confluence_space:KEY`. */
+  target?: string;
+  /** ead, write or ead_write. */
+  applies?: string;
+  /** llow, deny or lways_ask. */
+  effect?: string;
 }
 
 /** Why a release must not happen: a tagged object with the `name[3]` location. */

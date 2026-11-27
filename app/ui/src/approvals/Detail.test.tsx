@@ -326,17 +326,6 @@ describe('Detail', () => {
     }
   });
 
-  it('script_rule_drops_notice_counts_the_items_the_rules_removed', async () => {
-    const base = previews.find((p) => p.body.kind === 'script');
-    if (base === undefined) throw new Error('no script fixture');
-    // A run that lost nothing says nothing.
-    const first = await opened('script', { body: base.body });
-    expect(first.container.textContent).not.toContain('removed from the script');
-    first.unmount();
-    const { container } = await opened('script', { body: { ...base.body, rule_dropped_items: 3 } });
-    expect(container.textContent).toContain("3 items were removed from the script's data by rules");
-  });
-
   it('request_tab_shows_script_target_and_limits_as_text', async () => {
     const hostile = '<b>PROJ-1</b>';
     const limits = { timeout_s: 30, heap_mb: 64 };

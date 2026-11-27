@@ -154,9 +154,6 @@ export const approvals = {
     release_status_only: 'Release status only',
     deny: 'Deny',
     action_failed: 'The decision could not be applied',
-    /** A script's release view: items the rules removed from the data the script was given. */
-    script_rule_drops: (n: number) =>
-      n === 1 ? "1 item was removed from the script's data by rules" : `${n} items were removed from the script's data by rules`,
     decided: 'Decision recorded',
     /** A write's approval, answered `pending` until the write starts (its stale check runs first). */
     decided_approved: 'approved',
@@ -371,5 +368,23 @@ export const approvals = {
     abandoned: 'abandoned',
     outcome_unknown: 'outcome unknown',
     awaiting_approval: 'returned for re-review',
+  },
+  /** M18: the line under a row the rules decided without a person, by what the rule did. */
+  by_rule_labels: {
+    released: 'Released by rule',
+    approved: 'Approved by rule',
+    denied: 'Denied by rule',
+  },
+  /** M18: the rule behind it, as `Rule: PROJ (read, you)`; only the layer when core knows no more. */
+  rule_line: (target: string, applies: string, layer: string) => `Rule: ${target} (${applies}, ${layer})`,
+  rule_line_layer: (layer: string) => `Rule: ${layer}`,
+  rule_applies: {
+    read: 'read',
+    write: 'write',
+    read_write: 'read & write',
+  },
+  rule_layers: {
+    admin: 'admin',
+    user: 'you',
   },
 } as const;

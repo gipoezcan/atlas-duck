@@ -27,7 +27,7 @@
 pub mod audit_wire;
 mod batch;
 mod offers;
-mod recent;
+pub(crate) mod recent;
 mod redaction_preview;
 /// The approvals commands' wire types and the UI event table, shared by desktop and server
 /// (M12 PD-206).
@@ -49,7 +49,7 @@ use serde::{Serialize, Serializer};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-pub use recent::RecentItem;
+pub use recent::{RecentItem, RecentRule};
 pub use redaction_preview::RedactionReport;
 
 /// M5 M-11 (PD-90 banner level caution): the header banner of a candidate that failed closed

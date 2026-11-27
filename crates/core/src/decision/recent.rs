@@ -30,6 +30,7 @@ use crate::engine::Engine;
 use crate::engine::deliver::DELIVERY_WINDOW_MS;
 use crate::engine::handler::{Decided, ListRow, recorded_rows};
 use crate::lifecycle::model::agent_status;
+use crate::rules::{Applies, Effect, Layer};
 
 /// One row (C.7, M6 Δ2). Strings are display text: `target_display` as `requests list` shows
 /// it, `error_text` display-escaped Atlassian text.
@@ -48,6 +49,65 @@ pub struct RecentItem {
     pub error_text: Option<String>,
     pub needs_attention: bool,
     pub acknowledged: bool,
+    /// The rule that decided this request automatically (M18); absent for a person's decision.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub decided_by_rule: Option<RecentRule>,
+}
+
+/// The rule behind an automatic decision, as the decisive record's `by_rule` names it. Only the
+/// layer is certain: a pre-fetch rejection recorded without its rule falls back to the layer the
+/// agent was told (and its `effect` is `deny`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RecentRule {
+    pub layer: Layer,
+    /// `jira_project:KEY` / `confluence_space:KEY`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub target: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub applies: Option<Applies>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub effect: Option<Effect>,
+}
+
+/// The rule an automatic decision's record payload names: `by_rule` of a release, a denial or a
+/// write approval, and of a `denied_by_rule` rejection (whose `details.layer` stands in when
+/// `by_rule` is absent). `None` for every other record.
+pub(crate) fn rule_of(t: EventType, payload: &Value) -> Option<RecentRule> {
+    if !matches!(
+        t,
+        EventType::READ_RELEASED
+            | EventType::READ_DENIED
+            | EventType::WRITE_APPROVED
+            | EventType::WRITE_DENIED
+            | EventType::REQUEST_REJECTED
+    ) {
+        return None;
+    }
+    let rejected = t == EventType::REQUEST_REJECTED;
+    if rejected && payload.get("code").and_then(Value::as_str) != Some("denied_by_rule") {
+        return None;
+    }
+    if let Some(by) = payload.get("by_rule") {
+        let layer = serde_json::from_value(by.get("layer")?.clone()).ok()?;
+        let rule = by.get("rule");
+        let field = |k: &str| rule.and_then(|r| r.get(k)).cloned();
+        return Some(RecentRule {
+            layer,
+            target: field("target").and_then(|v| v.as_str().map(str::to_owned)),
+            applies: field("applies").and_then(|v| serde_json::from_value(v).ok()),
+            effect: field("effect").and_then(|v| serde_json::from_value(v).ok()),
+        });
+    }
+    if !rejected {
+        return None;
+    }
+    let layer = payload.get("details")?.get("layer")?;
+    Some(RecentRule {
+        layer: serde_json::from_value(layer.clone()).ok()?,
+        target: None,
+        applies: None,
+        effect: Some(Effect::Deny),
+    })
 }
 
 /// Ends that no human decided: refused or failed before the queue, or a script's direct end.
@@ -89,7 +149,7 @@ pub(super) async fn recent(engine: Arc<Engine>) -> Vec<RecentItem> {
     let now = engine.clock().now_utc();
     for ListRow { row, decided, .. } in rows {
         let Some(d) = decided else { continue };
-        if undecided(d.terminal) {
+        if undecided(d.terminal) && d.by_rule.is_none() {
             continue;
         }
         let attention = needs_attention(&d);
@@ -110,6 +170,7 @@ pub(super) async fn recent(engine: Arc<Engine>) -> Vec<RecentItem> {
             status: row.status,
             decided_at: d.decided_at,
             error_text,
+            decided_by_rule: d.by_rule,
         });
     }
     items.sort_by(|a, b| {
@@ -172,7 +233,70 @@ async fn stale_returns(
             error_text: None,
             needs_attention: true,
             acknowledged: false,
+            decided_by_rule: None,
         });
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn by_rule() -> Value {
+        json!({"layer": "admin",
+               "rule": {"instance": "jira-main", "target": "confluence_space:DOC",
+                        "applies": "read_write", "effect": "allow"},
+               "rule_set_sha256": "ab"})
+    }
+
+    #[test]
+    fn write_approval_names_its_rule() {
+        let r = rule_of(
+            EventType::WRITE_APPROVED,
+            &json!({"by_rule": by_rule(), "other": 1}),
+        );
+        assert_eq!(
+            r,
+            Some(RecentRule {
+                layer: Layer::Admin,
+                target: Some("confluence_space:DOC".into()),
+                applies: Some(Applies::ReadWrite),
+                effect: Some(Effect::Allow),
+            })
+        );
+    }
+
+    #[test]
+    fn manual_decisions_and_other_rejections_have_none() {
+        assert_eq!(rule_of(EventType::WRITE_APPROVED, &json!({})), None);
+        assert_eq!(
+            rule_of(EventType::READ_DENIED, &json!({"reason": "no"})),
+            None
+        );
+        let plain = json!({"code": "validation", "details": {"layer": "user"}});
+        assert_eq!(rule_of(EventType::REQUEST_REJECTED, &plain), None);
+        assert_eq!(
+            rule_of(EventType::READ_FETCHED, &json!({"by_rule": by_rule()})),
+            None
+        );
+    }
+
+    #[test]
+    fn rejection_without_by_rule_falls_back_to_the_layer() {
+        let r = rule_of(
+            EventType::REQUEST_REJECTED,
+            &json!({"code": "denied_by_rule", "details": {"layer": "user"}}),
+        );
+        assert_eq!(
+            r,
+            Some(RecentRule {
+                layer: Layer::User,
+                target: None,
+                applies: None,
+                effect: Some(Effect::Deny),
+            })
+        );
+    }
 }

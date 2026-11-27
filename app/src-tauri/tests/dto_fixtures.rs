@@ -53,14 +53,15 @@ use atlas_duck_audit::{Actor, AuditError, DecisionColumn, EventFlags, EventHeade
 use atlas_duck_core::engine::write::CONFLICT_DENY_PREFILL;
 use atlas_duck_core::payloads::InvalidReason;
 use atlas_duck_core::redact::{BlockReason, DropScope, RedactionPreset};
+use atlas_duck_core::rules::{Applies, Effect, Layer};
 use atlas_duck_core::running::{KillAnswer as CoreKillAnswer, RunningScriptView};
 use atlas_duck_core::validate::ValidationError;
 use atlas_duck_core::{
     AdminError, AttentionMode, BatchFailure, BatchOutcome, CaBundleReason, CandidateRev,
     ConfigBanner, ConnectionFailure, DecisionError, DecisionOutcome, InstanceView, LimitsView,
     PreviewDelivery, Product, PruneReport, QueueItem, RELEASE_BLOCKED_INTERNAL, RecentItem,
-    RedactionContext, RedactionOp, RedactionReport, RequestDetail, SessionKey, SettingsError,
-    SettingsView, StoreHealthView, UrlMode, VerifyNow,
+    RecentRule, RedactionContext, RedactionOp, RedactionReport, RequestDetail, SessionKey,
+    SettingsError, SettingsView, StoreHealthView, UrlMode, VerifyNow,
 };
 use atlas_duck_ipc::envelope::{ErrorCode, Status};
 use atlas_duck_ipc::sandbox::ScriptLimits;
@@ -79,6 +80,8 @@ use serde_json::{Value, json};
 
 const REQ: &str = "req_0123456789abcdefghij";
 const REQ_2: &str = "req_abcdefghij0123456789";
+const REQ_3: &str = "req_klmnopqrst0123456789";
+const REQ_4: &str = "req_uvwxyzabcd0123456789";
 
 fn rev() -> CandidateRev {
     CandidateRev {
@@ -1104,6 +1107,7 @@ fn recent_items() -> Vec<RecentItem> {
             error_text: Some("HTTP 403: no permission".into()),
             needs_attention: true,
             acknowledged: false,
+            decided_by_rule: None,
         },
         RecentItem {
             request_id: REQ_2.into(),
@@ -1116,6 +1120,43 @@ fn recent_items() -> Vec<RecentItem> {
             error_text: None,
             needs_attention: false,
             acknowledged: false,
+            decided_by_rule: None,
+        },
+        RecentItem {
+            request_id: REQ_3.into(),
+            op_id: "jira.search".into(),
+            class: "read",
+            instance_alias: "work".into(),
+            target_display: "SEC issues".into(),
+            status: Status::Failed,
+            decided_at: "2026-10-14T09:32:00.000Z".into(),
+            error_text: None,
+            needs_attention: false,
+            acknowledged: false,
+            decided_by_rule: Some(RecentRule {
+                layer: Layer::Admin,
+                target: Some("jira_project:SEC".into()),
+                applies: Some(Applies::ReadWrite),
+                effect: Some(Effect::Deny),
+            }),
+        },
+        RecentItem {
+            request_id: REQ_4.into(),
+            op_id: "confluence.page.get".into(),
+            class: "read",
+            instance_alias: "wiki".into(),
+            target_display: "Home".into(),
+            status: Status::Released,
+            decided_at: "2026-10-14T09:33:00.000Z".into(),
+            error_text: None,
+            needs_attention: false,
+            acknowledged: false,
+            decided_by_rule: Some(RecentRule {
+                layer: Layer::User,
+                target: Some("confluence_space:DOC".into()),
+                applies: Some(Applies::Read),
+                effect: Some(Effect::Allow),
+            }),
         },
     ]
 }

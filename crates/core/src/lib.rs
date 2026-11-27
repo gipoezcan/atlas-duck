@@ -106,7 +106,7 @@ pub use credentials::KeychainCredentials;
 pub use decision::{
     BatchFailure, BatchItem, BatchOutcome, Decision, DecisionApi, DecisionError, DecisionKind,
     DecisionOutcome, DenyDetails, PreviewDelivery, QueueItem, RELEASE_BLOCKED_INTERNAL, RawPage,
-    RecentItem, RedactionContext, RedactionReport, RequestDetail, SessionKey,
+    RecentItem, RecentRule, RedactionContext, RedactionReport, RequestDetail, SessionKey,
 };
 pub use edit::Edits;
 pub use engine::script::{

@@ -47,6 +47,7 @@ import type {
   ReAnchored,
   ReAnchorFailure,
   RecentItem,
+  RecentRule,
   RedactionContext,
   RedactionOp,
   RedactionReport,
@@ -164,6 +165,12 @@ export const isBatchOutcome = (v: unknown): v is BatchOutcome =>
 
 export const isDenyCount = (v: unknown): v is DenyCount => fields(v, { denied: isNum });
 
+/** A key that core omits when it has nothing to say (`skip_serializing_if`): absent or valid. */
+const optionalStr = (rec: Rec, key: string): boolean => !(key in rec) || isStr(rec[key]);
+
+const isRecentRule = (v: unknown): v is RecentRule =>
+  fields(v, { layer: isStr }) && ['target', 'applies', 'effect'].every((k) => optionalStr(v, k));
+
 export const isRecentItem = (v: unknown): v is RecentItem =>
   fields(v, {
     request_id: isStr,
@@ -176,7 +183,8 @@ export const isRecentItem = (v: unknown): v is RecentItem =>
     error_text: strOrNull,
     needs_attention: isBool,
     acknowledged: isBool,
-  });
+  }) &&
+  (!('decided_by_rule' in v) || isRecentRule(v.decided_by_rule));
 
 const isBlockReason = (v: unknown): v is BlockReason => fields(v, { reason: isStr, path: isStr });
 

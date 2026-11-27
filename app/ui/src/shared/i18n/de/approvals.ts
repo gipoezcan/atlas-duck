@@ -141,8 +141,6 @@ export const approvals: Dict['approvals'] = {
     release_status_only: 'Nur Status übergeben',
     deny: 'Ablehnen',
     action_failed: 'Die Entscheidung konnte nicht angewendet werden',
-    script_rule_drops: (n) =>
-      n === 1 ? '1 Eintrag wurde durch Regeln aus den Daten des Skripts entfernt' : `${n} Einträge wurden durch Regeln aus den Daten des Skripts entfernt`,
     decided: 'Entscheidung erfasst',
     decided_approved: 'freigegeben',
     consequence_release: 'Der Agent erhält `failed` (Exit 6), HTTP <status> + den Text darunter',
@@ -342,5 +340,21 @@ export const approvals: Dict['approvals'] = {
     abandoned: 'abgebrochen',
     outcome_unknown: 'Ergebnis unbekannt',
     awaiting_approval: 'zur erneuten Prüfung zurückgegeben',
+  },
+  by_rule_labels: {
+    released: 'Durch Regel freigegeben',
+    approved: 'Durch Regel genehmigt',
+    denied: 'Durch Regel abgelehnt',
+  },
+  rule_line: (target, applies, layer) => `Regel: ${target} (${applies}, ${layer})`,
+  rule_line_layer: (layer) => `Regel: ${layer}`,
+  rule_applies: {
+    read: 'Lesen',
+    write: 'Schreiben',
+    read_write: 'Lesen & Schreiben',
+  },
+  rule_layers: {
+    admin: 'Admin',
+    user: 'Sie',
   },
 };

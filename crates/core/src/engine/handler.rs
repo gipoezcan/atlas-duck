@@ -42,6 +42,7 @@ use super::{
 };
 use crate::audit_port::commit_request_received;
 use crate::config::instances::product_str;
+use crate::decision::recent::{RecentRule, rule_of};
 use crate::gate::{GateState, hello_check, ops_describe_local, ops_list_local};
 use crate::ids::RequestId;
 use crate::instances::{InstanceRuntime, InstanceState, RouteError};
@@ -64,6 +65,9 @@ const RECENT_WINDOW: Duration = Duration::from_secs(24 * 3600);
 /// outcome answer (`{code, hint}`) is far smaller. Larger rows read `released` in `requests
 /// list` without being decrypted; smaller ones are decrypted once to tell `failed` items apart.
 const RELEASED_STATUS_DECRYPT_MAX: u64 = 256 * 1024;
+/// The decisive record is decrypted once per memoized row to read its y_rule (M18); a release
+/// carries the released bytes, so the cap is higher than the status one.
+const RULE_DECRYPT_MAX: u64 = 8 * 1024 * 1024;
 
 pub struct CoreHandler {
     engine: Arc<Engine>,
@@ -394,6 +398,8 @@ pub(crate) struct Decided {
     /// The latest `WRITE_APPROVED` before the terminal record: a write's result is deliverable
     /// for 1 h after it (§4.4).
     pub(crate) approved_at: Option<String>,
+    /// The rule behind the decisive record (M18), read once with the memoized row.
+    pub(crate) by_rule: Option<RecentRule>,
 }
 
 /// `requests list`'s recorded rows (M6 Δ2 `DecisionApi::recent`): every request decided within
@@ -699,15 +705,19 @@ impl CoreHandler {
                         start.op_class.as_deref(),
                     );
                     let mut upto = hs.iter().filter(|h| h.seq <= terminal.seq);
+                    let decisive = upto
+                        .clone()
+                        .rfind(|h| h.decision.is_some())
+                        .unwrap_or(terminal);
+                    let by_rule = (decisive.payload_len <= RULE_DECRYPT_MAX)
+                        .then(|| payload_json(p, decisive.seq))
+                        .flatten()
+                        .and_then(|v| rule_of(decisive.event_type, &v));
                     let decided = Decided {
                         terminal: terminal.event_type,
                         op_class: start.op_class.clone(),
-                        decided_at: upto
-                            .clone()
-                            .rfind(|h| h.decision.is_some())
-                            .unwrap_or(terminal)
-                            .ts_utc
-                            .clone(),
+                        by_rule,
+                        decided_at: decisive.ts_utc.clone(),
                         approved_at: upto
                             .rfind(|h| {
                                 h.seq < terminal.seq && h.event_type == EventType::WRITE_APPROVED
