@@ -1140,6 +1140,37 @@ impl Harness {
         self.evict_candidate(request_id);
         true
     }
+
+    /// The rules' approval of a write at the revision `rev` they judged, as the engine runs it
+    /// after enrichment (M18 T10 review: a revision a person's edit has since moved on from is
+    /// refused, not approved at its new state). The rule it names is a stand-in.
+    pub async fn auto_approve_at(
+        &self,
+        request_id: &str,
+        rev: atlas_duck_preview::CandidateRev,
+    ) -> Result<(), crate::decision::DecisionError> {
+        use crate::rules::{Applies, ByRule, Effect, Layer, MatchedRule, Rule, Target};
+        let engine = self.core.engine();
+        let entry = engine
+            .entry(request_id)
+            .ok_or(crate::decision::DecisionError::NotDecidable)?;
+        let rule = Rule {
+            instance: entry.head.instance.clone(),
+            target: Target::JiraProject("TEST".into()),
+            applies: Applies::Write,
+            effect: Effect::Allow,
+        };
+        let by = ByRule::from_matched(
+            &MatchedRule {
+                layer: Layer::User,
+                rule,
+            },
+            &engine.rules(),
+        );
+        crate::decision::auto_approve_write(engine, &entry, rev, by)
+            .await
+            .map(|_| ())
+    }
 }
 
 /// Polls until no field-name cache fill runs; `false` once `bound` passed.

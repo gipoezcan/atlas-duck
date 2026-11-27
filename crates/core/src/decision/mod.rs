@@ -1645,16 +1645,17 @@ async fn approve_write(
     approve_write_as(engine, entry, rev, None).await
 }
 
-/// The current revision of a write the rules decided to approve: the manual approval's machinery
-/// (same list, hash check, `WRITE_APPROVED`, stale check), as [`Event::AutoApprove`] (no opened
-/// check) with `by_rule` in the record. A step that is refused records nothing: no person
-/// submitted anything, and the write stays for one.
+/// The revision `rev` of a write the rules decided to approve (the one they judged): the manual
+/// approval's machinery (same list, hash check, `WRITE_APPROVED`, stale check), as
+/// [`Event::AutoApprove`] (no opened check) with `by_rule` in the record. A step that is refused
+/// records nothing: no person submitted anything, and the write stays for one. A revision that
+/// moved on since the judgment (a person's edit) is refused as stale.
 pub(crate) async fn auto_approve_write(
     engine: &Arc<Engine>,
     entry: &Arc<RequestEntry>,
+    rev: CandidateRev,
     by: ByRule,
 ) -> Result<DecisionOutcome, DecisionError> {
-    let rev = current_candidate_rev(entry);
     approve_write_as(engine, entry, rev, Some(&by)).await
 }
 
@@ -2139,14 +2140,15 @@ async fn deny_write(
 }
 
 /// A write the rules deny after its enrichment: `WRITE_DENIED {reason: null, hint:
-/// {code: denied_by_rule, details: {layer}}, by_rule}`, then `Deny`. No person is involved: the
-/// record carries no reason and the refusal of a step records nothing.
+/// {code: denied_by_rule, details: {layer}}, by_rule}`, then `Deny`, bound to the revision `rev`
+/// the rules judged. No person is involved: the record carries no reason and the refusal of a
+/// step records nothing.
 pub(crate) async fn auto_deny_write(
     engine: &Arc<Engine>,
     entry: &Arc<RequestEntry>,
+    rev: CandidateRev,
     by: ByRule,
 ) -> Result<DecisionOutcome, DecisionError> {
-    let rev = current_candidate_rev(entry);
     let event = Event::Deny { rev: rev.counter };
     if dry_step(entry, |_| event, Some(&rev)).is_err() {
         return Err(DecisionError::NotDecidable);

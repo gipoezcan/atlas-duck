@@ -44,7 +44,7 @@ use atlas_duck_ipc::envelope::ErrorCode;
 use atlas_duck_preview::form::{ChoiceRefusal, EditForm, EditInput, InputKind};
 use atlas_duck_preview::invisible::escape_for_display;
 use atlas_duck_preview::warning::{self, Warning, WarningId};
-use atlas_duck_preview::{Level, OutcomeKind as CardKind};
+use atlas_duck_preview::{CandidateRev, Level, OutcomeKind as CardKind};
 use atlas_duck_registry::{OperationSpec, Product, StatusSet, SuccessBody};
 use serde_json::{Map, Value, json};
 
@@ -57,6 +57,7 @@ use super::read::{
 use super::{
     Engine, EntryState, InFlight, InstanceHttp, OnAuditFailure, RequestEntry, TransitionError,
 };
+use crate::decision::DecisionError;
 use crate::edit::{EditedKeys, Edits, is_not_inlined};
 use crate::gate::{AttentionKind, UiEvent};
 use crate::identity::{self, Lost};
@@ -2229,25 +2230,32 @@ async fn enriched(
         } else {
             Auto::of(engine, entry)
         };
-        let denied_by_rule = matches!(auto, Auto::Deny(_));
-        let decided = match auto {
-            Auto::Approve(by) => crate::decision::auto_approve_write(engine, entry, by)
-                .await
-                .is_ok(),
-            Auto::Deny(by) => crate::decision::auto_deny_write(engine, entry, by)
-                .await
-                .is_ok(),
-            Auto::Ask => false,
+        let denied_by_rule = matches!(auto, Auto::Deny(..));
+        let decision = match auto {
+            Auto::Approve(by, rev) => {
+                Some(crate::decision::auto_approve_write(engine, entry, rev, by).await)
+            }
+            Auto::Deny(by, rev) => {
+                Some(crate::decision::auto_deny_write(engine, entry, rev, by).await)
+            }
+            Auto::Ask => None,
         };
+        let decided = matches!(decision, Some(Ok(_)));
+        // The audit log refused the decision: nothing was recorded for it.
+        let audit_failed = matches!(decision, Some(Err(DecisionError::Audit(_))));
         // A denial that could not be recorded fails the request closed: the write never waits
-        // for a person (an approval that could not be recorded already did, or stays for one).
+        // for a person. One that was refused because a person got there first (a decision, or
+        // an edit that moved the revision on) is theirs: the request stays as it is, and an
+        // edited write is judged again when its enrichment returns.
         if !decided && denied_by_rule {
-            if is_pending(entry.state().model.phase()) {
+            if audit_failed && is_pending(entry.state().model.phase()) {
                 engine.fail_unlogged(entry);
             }
             return;
         }
-        if !decided {
+        // Only a write that waits in the queue is news: not one an approval that could not be
+        // recorded has failed, nor one a person has already decided or edited.
+        if !decided && matches!(entry.state().model.phase(), Phase::AwaitingApproval(_)) {
             queue_changed(engine, entry);
             // A refresh already drew attention when the write came back.
             if !refresh {
@@ -2264,8 +2272,9 @@ async fn enriched(
 
 /// What the rules decide for an enriched write (M18): the automatic decision, if any.
 enum Auto {
-    Approve(ByRule),
-    Deny(ByRule),
+    /// The revision is the one judged, read in the locked step that judged it.
+    Approve(ByRule, CandidateRev),
+    Deny(ByRule, CandidateRev),
     /// The queue, as without rules.
     Ask,
 }
@@ -2280,7 +2289,7 @@ impl Auto {
         if rules.is_empty() {
             return Auto::Ask;
         }
-        let (targets, plain) = {
+        let (targets, plain, rev) = {
             let st = entry.state();
             let Some(w) = st.write.as_ref() else {
                 return Auto::Ask;
@@ -2290,7 +2299,11 @@ impl Auto {
                 && w.verdict.hold == Hold::Preview
                 && !w.requests.is_empty()
                 && w.edit.is_none();
-            (w.verdict.targets.clone(), plain)
+            let rev = CandidateRev {
+                counter: st.model.rev(),
+                candidate_hash: st.candidate_hash,
+            };
+            (w.verdict.targets.clone(), plain, rev)
         };
         let Some(targets) = targets else {
             return Auto::Ask;
@@ -2302,9 +2315,9 @@ impl Auto {
                 .map(|t| rules.verdict(alias, t, entry.spec.class)),
         );
         match verdict {
-            Verdict::Deny(m) => Auto::Deny(ByRule::from_matched(&m, &rules)),
+            Verdict::Deny(m) => Auto::Deny(ByRule::from_matched(&m, &rules), rev),
             Verdict::Allow(m) if plain && !crate::decision::Flags::of(engine, entry).any() => {
-                Auto::Approve(ByRule::from_matched(&m, &rules))
+                Auto::Approve(ByRule::from_matched(&m, &rules), rev)
             }
             _ => Auto::Ask,
         }

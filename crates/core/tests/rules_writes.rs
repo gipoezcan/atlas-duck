@@ -646,5 +646,68 @@ async fn auto_approval_that_cannot_be_recorded_sends_nothing() -> TestResult {
     assert_eq!(env.status, Status::Failed, "{}", env.to_json_line());
     assert!(puts(mock).await.is_empty(), "nothing was sent");
     assert!(h.decisions().queue_get(&id).is_none());
+    // A request that failed is no news: nothing was queued for a person.
+    assert_eq!(attention_events(&h), 0, "a failed write draws no attention");
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn auto_approval_is_bound_to_the_revision_the_rules_judged() -> TestResult {
+    use atlas_duck_core::edit::Edits;
+    let h = jira_harness("").await?;
+    jira(&h)?
+        .json(
+            "/rest/api/2/issue/ABC-1",
+            200,
+            &issue_under_fields("ABC-1").to_string(),
+        )
+        .await;
+    let id = queued(
+        &h,
+        EDIT,
+        json!({"key": "ABC-1", "fields": {"summary": "new"},
+               "expected": {"summary": "Login page times out"}}),
+    )
+    .await?;
+    let ap = h.approver();
+    let judged = ap.rev(&id).map_err(common::de)?;
+    // A person edits the write while the rules are still deciding on the revision they judged.
+    let mut set = serde_json::Map::new();
+    set.insert("fields.summary".into(), json!("newer"));
+    ap.edit(
+        &id,
+        Edits {
+            set,
+            remove: Vec::new(),
+        },
+    )
+    .map_err(common::de)?;
+    let mut moved = false;
+    for _ in 0..500 {
+        if ap
+            .item(&id)
+            .is_some_and(|i| i.candidate_rev.counter > judged.counter && i.approvable)
+        {
+            moved = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(moved, "the edit never produced a new revision");
+    // The stale judgment is refused; the write stays in the queue for the person.
+    assert!(h.auto_approve_at(&id, judged).await.is_err());
+    assert!(h.decisions().queue_get(&id).is_some(), "still queued");
+    assert!(
+        records(&h, &id, EventType::WRITE_APPROVED)
+            .await?
+            .is_empty(),
+        "nothing was approved at the new revision"
+    );
+    // The current revision is the one a rule may approve.
+    let current = ap.rev(&id).map_err(common::de)?;
+    h.auto_approve_at(&id, current).await.map_err(common::de)?;
+    let approved = records(&h, &id, EventType::WRITE_APPROVED).await?;
+    assert_eq!(approved.len(), 1);
+    assert!(approved[0]["by_rule"].is_object(), "{}", approved[0]);
     Ok(())
 }
