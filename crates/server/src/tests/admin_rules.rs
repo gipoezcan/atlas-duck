@@ -116,6 +116,41 @@ async fn admin_rule_appends_anchor_row() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn admin_rule_change_is_refused_when_its_anchor_row_cannot_be_written() {
+    let t = harness();
+    let added = call(&t.ctx, rule("work", "jira_project:ABC", "deny")).await;
+    let id = added.data.unwrap()["id"].as_str().unwrap().to_owned();
+
+    t.env.memory.fail_anchor_appends(true);
+    let refused = call(&t.ctx, rule("work", "jira_project:XYZ", "deny")).await;
+    assert_eq!(
+        refused.error.as_deref(),
+        Some(ApiError::STORE_UNAVAILABLE.code),
+        "{refused:?}"
+    );
+    let refused = call(&t.ctx, json!({"op": "rules_remove", "id": id})).await;
+    assert_eq!(
+        refused.error.as_deref(),
+        Some(ApiError::STORE_UNAVAILABLE.code),
+        "{refused:?}"
+    );
+    // Nothing changed: the one rule is still stored and no row was written.
+    let stored = t.env.store.admin_rules_list().unwrap();
+    assert_eq!(stored.len(), 1);
+    assert_eq!(stored[0].target.to_string(), "jira_project:ABC");
+    assert_eq!(anchor_rows(&t, "RULE_ADDED").len(), 1);
+    assert!(anchor_rows(&t, "RULE_REMOVED").is_empty());
+
+    // Once anchoring works again both changes go through.
+    t.env.memory.fail_anchor_appends(false);
+    let added = call(&t.ctx, rule("work", "jira_project:XYZ", "deny")).await;
+    assert!(added.ok, "{added:?}");
+    let removed = call(&t.ctx, json!({"op": "rules_remove", "id": id})).await;
+    assert!(removed.ok, "{removed:?}");
+    assert_eq!(t.env.store.admin_rules_list().unwrap().len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn admin_rule_applies_to_open_runtime_at_once() {
     let t = harness();
     let a = t.env.user("alice");

@@ -18,6 +18,8 @@ const LIMIT: Duration = Duration::from_secs(60);
 pub(crate) struct Env {
     pub dir: tempfile::TempDir,
     pub store: Arc<dyn ServerStore>,
+    /// The same store, for the faults only the in-memory one has.
+    pub memory: Arc<MemoryStore>,
     pub master: Arc<MasterKey>,
     /// M14: the script state the registry's runtimes get (`None`: scripts off).
     pub scripts: Option<Arc<crate::scripts::ServerScripts>>,
@@ -25,7 +27,8 @@ pub(crate) struct Env {
 
 impl Env {
     pub(crate) fn new() -> Env {
-        let store: Arc<dyn ServerStore> = Arc::new(MemoryStore::new());
+        let memory = Arc::new(MemoryStore::new());
+        let store: Arc<dyn ServerStore> = memory.clone();
         store
             .instance_put(&InstanceRecord {
                 alias: "work".into(),
@@ -39,6 +42,7 @@ impl Env {
         Env {
             dir: tempfile::tempdir().unwrap(),
             store,
+            memory,
             master: Arc::new(MasterKey::for_tests("k1", [4; 32])),
             scripts: None,
         }

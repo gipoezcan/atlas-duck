@@ -4,7 +4,8 @@
 //! core's own parser.
 //!
 //! The same functions serve the web routes and the admin CLI. A change is recorded in the anchor
-//! chain's operational log (never in a user's chain, SM-2.5), then every open runtime reloads
+//! chain's operational log first (never in a user's chain, SM-2.5; a failed append refuses the
+//! change and nothing is changed), then the store changes and every open runtime reloads
 //! its rules at once; a runtime opened later gets them from `write_config`. Admins never see
 //! which requests a rule decided and there are no per-rule counters.
 
@@ -76,9 +77,15 @@ pub fn list(store: &dyn ServerStore) -> Result<Vec<RuleRow>, ApiError> {
         .collect())
 }
 
-/// Records an admin rules change in the anchor chain's operational log. The change itself is
-/// already made, so a failed append is logged, not answered.
-fn operational(store: &dyn ServerStore, registry: &Registry, kind: &str, r: &Rule) {
+/// Records an admin rules change in the anchor chain's operational log. Called BEFORE the change
+/// is made (audit before effect): a failed append is answered `store/unavailable` and the caller
+/// changes nothing.
+fn operational(
+    store: &dyn ServerStore,
+    registry: &Registry,
+    kind: &str,
+    r: &Rule,
+) -> Result<(), ApiError> {
     let body = serde_json::json!({
         "rule_id": rule_id(r),
         "instance": r.instance,
@@ -87,9 +94,12 @@ fn operational(store: &dyn ServerStore, registry: &Registry, kind: &str, r: &Rul
         "effect": r.effect.as_str(),
     });
     let now = registry.deps().clock.now();
-    if crate::anchor::append_operational(store, now, kind, &body).is_err() {
-        tracing::error!(event = "anchor_append_failed", kind);
-    }
+    crate::anchor::append_operational(store, now, kind, &body)
+        .map(drop)
+        .map_err(|_| {
+            tracing::error!(event = "anchor_append_failed", kind);
+            ApiError::STORE_UNAVAILABLE
+        })
 }
 
 /// Adds an admin rule: the effect must be `deny` or `always_ask`, the instance must exist
@@ -116,12 +126,23 @@ pub async fn add(
         return Err(ApiError::RULES_INVALID.with_reason("bad_instance"));
     }
     let _edit = EDIT.lock().await;
+    // A rule that exists leaves no anchor row; the row of a new one is appended before it is
+    // stored, and a failed append changes nothing.
+    let id = rule_id(&rule);
+    if store
+        .admin_rules_list()
+        .map_err(store_err)?
+        .iter()
+        .any(|r| rule_id(r) == id)
+    {
+        return Err(ApiError::RULES_DUPLICATE);
+    }
+    operational(store, registry, crate::anchor::KIND_RULE_ADDED, &rule)?;
     match store.admin_rule_put(&rule) {
         Ok(()) => {}
         Err(StoreError::Duplicate) => return Err(ApiError::RULES_DUPLICATE),
         Err(e) => return Err(store_err(e)),
     }
-    operational(store, registry, crate::anchor::KIND_RULE_ADDED, &rule);
     // The stored rule is the intended state and is not rolled back: a running session that could
     // not confirm it gets it at its next open.
     if registry.rules_changed().await > 0 {
@@ -146,10 +167,10 @@ pub async fn remove(
     else {
         return Err(ApiError::RULES_NOT_FOUND);
     };
+    operational(store, registry, crate::anchor::KIND_RULE_REMOVED, &rule)?;
     if !store.admin_rule_delete(id).map_err(store_err)? {
         return Err(ApiError::RULES_NOT_FOUND);
     }
-    operational(store, registry, crate::anchor::KIND_RULE_REMOVED, &rule);
     if registry.rules_changed().await > 0 {
         return Err(ApiError::RULES_UNCERTAIN);
     }

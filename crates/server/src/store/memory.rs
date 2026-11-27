@@ -44,11 +44,20 @@ struct Inner {
 #[derive(Default)]
 pub struct MemoryStore {
     inner: Mutex<Inner>,
+    /// While set, `anchor_append` fails (a test of what a change does when its anchor row cannot
+    /// be written).
+    fail_anchor: std::sync::atomic::AtomicBool,
 }
 
 impl MemoryStore {
     pub fn new() -> MemoryStore {
         MemoryStore::default()
+    }
+
+    /// Makes every later `anchor_append` fail (`true`) or work again (`false`).
+    pub fn fail_anchor_appends(&self, on: bool) {
+        self.fail_anchor
+            .store(on, std::sync::atomic::Ordering::SeqCst);
     }
 
     fn lock(&self) -> MutexGuard<'_, Inner> {
@@ -445,6 +454,9 @@ impl ServerStore for MemoryStore {
         heads: &[AnchorHead],
         hash: AnchorHasher<'_>,
     ) -> StoreResult<AnchorRow> {
+        if self.fail_anchor.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(StoreError::Db("anchor append refused (test)".into()));
+        }
         let mut g = self.lock();
         let (seq, prev_hash) = match g.anchors.last() {
             None => (1, [0u8; 32]),
