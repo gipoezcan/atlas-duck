@@ -1,4 +1,4 @@
-import type { RecentItem } from '../shared/ipc/types';
+import type { RecentItem, RecentRule } from '../shared/ipc/types';
 import { own } from '../shared/text/own';
 import { Badge } from '../shared/text/Badge';
 import { useLang, useText } from '../shared/i18n/context';
@@ -48,6 +48,31 @@ export function Recent({ items, onAcknowledge }: RecentProps) {
   );
 }
 
+/** What the rule did, by outcome: a denial, a release of a read, or the approval of a write. */
+function ruleOutcome(item: RecentItem, rule: RecentRule): 'released' | 'approved' | 'denied' {
+  const denied = rule.effect === undefined ? item.status === 'denied' || item.status === 'failed' : rule.effect === 'deny';
+  if (denied) return 'denied';
+  return item.class === 'write' ? 'approved' : 'released';
+}
+
+/** The "Released by rule" line and the rule it names (target, what it applies to, whose rule it is). */
+function ByRule({ item, rule }: { item: RecentItem; rule: RecentRule }) {
+  const t = useText().approvals;
+  const layer = own(t.rule_layers, rule.layer) ?? rule.layer;
+  const applies = rule.applies === undefined ? undefined : (own(t.rule_applies, rule.applies) ?? rule.applies);
+  const line =
+    rule.target !== undefined && applies !== undefined
+      ? t.rule_line(rule.target, applies, layer)
+      : t.rule_line_layer(layer);
+  return (
+    <p className="by-rule">
+      <span className="by-rule-label">{t.by_rule_labels[ruleOutcome(item, rule)]}</span>
+      {'. '}
+      <bdi>{line}</bdi>
+    </p>
+  );
+}
+
 function RecentRow({
   item,
   onAcknowledge,
@@ -75,6 +100,7 @@ function RecentRow({
           {t.approvals.recent.acknowledge}
         </button>
       ) : null}
+      {item.decided_by_rule === undefined ? null : <ByRule item={item} rule={item.decided_by_rule} />}
     </li>
   );
 }

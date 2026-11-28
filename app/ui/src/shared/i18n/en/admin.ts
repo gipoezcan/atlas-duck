@@ -38,6 +38,31 @@ export const admin = {
       failed: 'The change failed. Try again.',
     },
   },
+  /** The administrator rules section of the admin page (M18): deny and always-ask, for every user. */
+  rules: {
+    title: 'Rules for all users',
+    intro:
+      'A rule set here binds every user and every agent, and a user cannot override it. You can deny a request or make a person decide every time; you cannot allow one. This list shows only the rules set here: it never shows users’ own rules or which requests a rule decided.',
+    loading: 'Loading the rules…',
+    load_failed: 'The rules could not be loaded.',
+    none: 'No administrator rule is set.',
+    list_label: 'Administrator rules',
+    add_title: 'Add a rule',
+    added: 'The rule was added. It applies to every user now.',
+    removed: 'The rule was removed. It no longer applies to anyone.',
+    remove_confirm: (target: string, instance: string) =>
+      `Remove the rule for ${target} on ${instance}? It stops applying to every user at once.`,
+    errors: {
+      invalid:
+        'The rule is not valid: an administrator rule can only deny or always ask, the key must be valid and the instance must exist.',
+      duplicate: 'This rule exists already.',
+      not_found: 'This rule does not exist (any more).',
+      uncertain:
+        'The change is saved and applies to new sessions; some running sessions could not confirm it. The list was read again.',
+      role: 'Admins only.',
+      failed: 'The change failed. Try again.',
+    },
+  },
   /** The auditor page (SM-6.4, PD-257) and the banner over a user's chain. */
   auditor: {
     title: 'Auditor',

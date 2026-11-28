@@ -721,6 +721,8 @@ async fn restore_upgrades_a_v1_bundle() {
              DROP TABLE oauth_consent_requests;
              DROP TABLE oauth_clients;
              DROP TABLE export_jobs;
+             DROP TABLE admin_rules;
+             DROP TABLE user_rules;
              PRAGMA user_version = 1;",
         )
         .unwrap();

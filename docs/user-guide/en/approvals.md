@@ -7,7 +7,7 @@ order: 50
 
 ## The approval queue {#queue}
 
-Nothing an agent asks for leaves atlas-duck without your decision. Every request that needs one waits in the queue under "Pending approvals". When nothing waits, the list says "No pending requests".
+Nothing an agent asks for leaves atlas-duck without your decision, unless one of your rules decides it for you, see [Rules](rules#rules). Every request that needs a decision waits in the queue under "Pending approvals". When nothing waits, the list says "No pending requests".
 
 ::: desktop
 
@@ -132,7 +132,7 @@ To say no in bulk, use "Deny selected" or "Deny all pending from this session". 
 
 ## Needs attention {#needs-attention}
 
-Below the queue, "Recently decided (24 h)" lists what was decided in the last day. Entries under "Needs attention" are approved writes that did not end well: the write failed, ended with an unknown outcome, or met a version conflict. "check target" tells you to look at the Jira or Confluence object yourself, because for an unknown outcome atlas-duck cannot tell whether the change happened.
+Below the queue, "Recently decided (24 h)" lists what was decided in the last day. What a rule decided without you is labelled "Approved by rule", "Released by rule" or "Denied by rule" and names the rule, see [Where you see decisions](rules#history). Entries under "Needs attention" are approved writes that did not end well: the write failed, ended with an unknown outcome, or met a version conflict. "check target" tells you to look at the Jira or Confluence object yourself, because for an unknown outcome atlas-duck cannot tell whether the change happened.
 
 A write that was sent back to the queue because the request changed before it ran ("returned for re-review") is pinned there as well. Use "Acknowledge" to take an entry off the list, or "Acknowledge all". Acknowledging is not saved: after atlas-duck restarts, the entries can appear again. When nothing was decided, the list says "Nothing decided in the last 24 hours".
 

@@ -10,8 +10,8 @@ use std::io::Write;
 use serde_json::{Map, Value};
 
 use super::{
-    AliasArg, DirArg, DryRunArg, InstanceArgs, KeyFileArg, NameArg, NoArgs, Request, Response,
-    SwitchArg, UsernameArg,
+    AliasArg, DirArg, DryRunArg, IdArg, InstanceArgs, KeyFileArg, NameArg, NoArgs, Request,
+    Response, RuleArgs, SwitchArg, UsernameArg,
 };
 use crate::cli::{EXIT_OK, EXIT_RUNTIME, EXIT_USAGE};
 use crate::config::{ADMIN_SOCKET, DEFAULT_ADMIN_SOCKET};
@@ -22,6 +22,10 @@ pub const USAGE: &str = "usage: atlas-duck-server admin <command>
   instances list
   instances add --alias A --product jira|confluence --url U [--default] [--ca-org] [--proxy P]
   instances remove --alias A
+  rules list
+  rules add --instance A --target jira_project:KEY|confluence_space:KEY
+            --applies read|write|read_write --effect deny|always_ask
+  rules remove --id ID
   users list
   users deactivate <username>
   maintenance on|off
@@ -58,6 +62,11 @@ pub fn parse(args: &[String]) -> Option<Parsed> {
             })))
         }
         ["instances", "add", flags @ ..] => parse_add(flags).map(Parsed::Run),
+        ["rules", "list"] => Some(Parsed::Run(Request::RulesList(NoArgs {}))),
+        ["rules", "remove", "--id", id] => Some(Parsed::Run(Request::RulesRemove(IdArg {
+            id: (*id).to_owned(),
+        }))),
+        ["rules", "add", flags @ ..] => parse_rule_add(flags).map(Parsed::Run),
         ["users", "list"] => Some(Parsed::Run(Request::UsersList(NoArgs {}))),
         ["users", "deactivate", name] if !name.starts_with('-') => {
             Some(Parsed::Run(Request::UsersDeactivate(UsernameArg {
@@ -128,6 +137,32 @@ fn parse_add(flags: &[&str]) -> Option<Request> {
         default,
         ca_org,
         proxy,
+    }))
+}
+
+/// `rules add`: the four flags, each once. `--applies` and `--effect` are the wire words (an
+/// `allow` effect parses here and is refused by the server: admins cannot allow).
+fn parse_rule_add(flags: &[&str]) -> Option<Request> {
+    let (mut instance, mut target, mut applies, mut effect) = (None, None, None, None);
+    let mut it = flags.iter();
+    while let Some(f) = it.next() {
+        let mut value = || it.next().map(|v| (*v).to_owned());
+        match *f {
+            "--instance" if instance.is_none() => instance = Some(value()?),
+            "--target" if target.is_none() => target = Some(value()?),
+            "--applies" if applies.is_none() => applies = Some(value()?),
+            "--effect" if effect.is_none() => effect = Some(value()?),
+            _ => return None,
+        }
+    }
+    fn word<T: serde::de::DeserializeOwned>(s: String) -> Option<T> {
+        serde_json::from_value(Value::String(s)).ok()
+    }
+    Some(Request::RulesAdd(RuleArgs {
+        instance: instance?,
+        target: target?,
+        applies: word(applies?)?,
+        effect: word(effect?)?,
     }))
 }
 

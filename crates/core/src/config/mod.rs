@@ -19,6 +19,7 @@ pub mod instances;
 pub mod limits;
 mod migrate;
 pub mod requests;
+pub mod rules;
 pub mod scripts;
 pub mod ui;
 

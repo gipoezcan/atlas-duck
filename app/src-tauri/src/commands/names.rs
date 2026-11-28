@@ -60,6 +60,8 @@ pub const COMMANDS: &[&str] = &[
     "restore_from_backup",
     "retest_token",
     "retry_keychain",
+    "rules_get",
+    "rules_set",
     "running_kill",
     "running_list",
     "save_recovery_note",

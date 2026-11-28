@@ -498,6 +498,7 @@ fn search_sends_excerpt_none_when_absent() -> TestResult {
                 "(space = DOC) AND type in (page,blogpost,comment,attachment)"
             ),
             ("excerpt", "none"),
+            ("expand", "content.space"),
         ]
     );
     // The agent's choice is sent as given; `highlight` never appears.
@@ -599,7 +600,7 @@ fn page_history_uses_alt_endpoint_with_version() -> TestResult {
         vec![
             ("version", "3"),
             ("status", "historical"),
-            ("expand", "body.storage,version")
+            ("expand", "body.storage,version,space")
         ]
     );
     Ok(())

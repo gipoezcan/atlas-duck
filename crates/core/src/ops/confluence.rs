@@ -311,14 +311,79 @@ const SEARCH_ROOT_KEYS: [&str; 6] = ["results", "start", "limit", "size", "total
 
 /// PD-101: the keys a search result keeps, each with the keys its object keeps (`None`: the
 /// value as sent).
-const SEARCH_RESULT_KEYS: [(&str, Option<&[&str]>); 6] = [
+const SEARCH_RESULT_KEYS: [(&str, Option<&[&str]>); 7] = [
     ("content", Some(&["id", "type"])),
     ("title", None),
     ("resultGlobalContainer", Some(&["title"])),
     ("url", None),
     ("lastModified", None),
     ("excerpt", None),
+    ("space", Some(&["key"])),
 ];
+
+/// The space key of a `.../display/KEY[/...]` or `.../spaces/KEY[/...]` URL path (query and
+/// fragment ignored; a context-path prefix such as `/confluence` or `/wiki` is allowed); `None`
+/// for any other shape. The key text is kept as sent (`~user` included).
+fn space_key_from_display_url(url: &str) -> Option<&str> {
+    let path = url.split(['?', '#']).next()?;
+    let segments: Vec<&str> = path.split('/').collect();
+    let at = segments
+        .iter()
+        .position(|s| *s == "display" || *s == "spaces")?;
+    let key = segments.get(at + 1)?;
+    (!key.is_empty()).then_some(*key)
+}
+
+/// The list ops whose items carry a `space` (`expand=space`): the four ops that are not page.get.
+pub(crate) fn is_space_list_op(op_id: &str) -> bool {
+    matches!(
+        op_id,
+        "confluence.page.children"
+            | "confluence.comment.list"
+            | "confluence.attachment.list"
+            | "confluence.page.find"
+    )
+}
+
+/// Reduces each item's `space` object to `{"key": KEY}` (the full object carries absolute
+/// `_links` and names); a missing or non-string key removes `space` (the rules then fail closed).
+pub(crate) fn reduce_space_to_key(items: &mut [Value]) {
+    for item in items {
+        let Some(map) = item.as_object_mut() else {
+            continue;
+        };
+        let key = map
+            .get("space")
+            .and_then(|s| s.get("key"))
+            .and_then(Value::as_str)
+            .filter(|k| !k.is_empty())
+            .map(str::to_owned);
+        match key {
+            Some(k) => {
+                map.insert("space".to_owned(), serde_json::json!({ "key": k }));
+            }
+            None => {
+                map.remove("space");
+            }
+        }
+    }
+}
+
+/// The space of one search result: `content.space.key`, else the key parsed from
+/// `resultGlobalContainer.displayUrl`; `None` leaves the result unclassified.
+fn search_result_space_key(result: &Value) -> Option<String> {
+    let from_content = result
+        .pointer("/content/space/key")
+        .and_then(Value::as_str)
+        .filter(|k| !k.is_empty());
+    let from_url = || {
+        result
+            .pointer("/resultGlobalContainer/displayUrl")
+            .and_then(Value::as_str)
+            .and_then(space_key_from_display_url)
+    };
+    from_content.or_else(from_url).map(str::to_owned)
+}
 
 /// PD-101: a search answer pruned to the §7.4 release list: the root to [`SEARCH_ROOT_KEYS`],
 /// each result to [`SEARCH_RESULT_KEYS`] (a nested object keeps only its listed keys; a listed
@@ -329,9 +394,14 @@ pub(crate) fn prune_search(root: &mut Value, results: &mut [Value]) {
         map.retain(|k, _| SEARCH_ROOT_KEYS.contains(&k.as_str()));
     }
     for result in results {
+        let space = search_result_space_key(result);
         let Some(map) = result.as_object_mut() else {
             continue;
         };
+        map.remove("space");
+        if let Some(key) = space {
+            map.insert("space".to_owned(), serde_json::json!({ "key": key }));
+        }
         map.retain(
             |key, value| match SEARCH_RESULT_KEYS.iter().find(|(k, _)| k == key) {
                 None => false,
@@ -422,7 +492,7 @@ pub fn body_format(spec: &OperationSpec, params: &Value) -> Option<(BodyFormat, 
 }
 
 /// The registry read plan, with `body.storage` swapped for `body.view` in its `expand` for
-/// `format=view` (PD-100: `body.view,version,space,ancestors`, history `body.view,version`).
+/// `format=view` (PD-100: `body.view,version,space,ancestors`, history `body.view,version,space`).
 fn body_read_plan(ctx: &ExecCtx<'_>) -> Result<ExecPlan, ExecError> {
     let plan = generic::read_plan(ctx, ctx.params)?;
     if body_format(ctx.spec, ctx.params).map(|(f, _)| f) != Some(BodyFormat::View) {
@@ -630,7 +700,7 @@ fn page_update_judge(ctx: &EnrichCtx<'_>, responses: &[Value]) -> EnrichVerdict 
         confluence: Some(facts),
         ..WriteSummaryFacts::default()
     });
-    verdict
+    verdict.with_targets(super::space_targets(space_key))
 }
 
 /// A stage-2 answer is the base version of the page: its `id`, its `version.number` when it
@@ -687,4 +757,81 @@ pub fn page_update_executor(ctx: &ExecCtx<'_>) -> Result<ExecPlan, ExecError> {
         "version": {"number": next},
     });
     json_request(ctx, &body)
+}
+
+#[cfg(test)]
+mod space_tests {
+    use super::prune_search;
+    use serde_json::{Value, json};
+
+    fn pruned(result: Value) -> Value {
+        let mut root = json!({});
+        let mut results = [result];
+        prune_search(&mut root, &mut results);
+        let [out] = results;
+        out
+    }
+
+    #[test]
+    fn prune_search_keeps_space_key_from_content() {
+        let out = pruned(json!({
+            "content": {"id": "1", "type": "page", "space": {"key": "ABC", "name": "Alpha"}},
+            "resultGlobalContainer": {"title": "T", "displayUrl": "/display/OTHER"},
+            "title": "x",
+        }));
+        assert_eq!(out["space"], json!({"key": "ABC"}));
+        assert_eq!(out["content"], json!({"id": "1", "type": "page"}));
+        assert!(out["resultGlobalContainer"].get("displayUrl").is_none());
+    }
+
+    #[test]
+    fn prune_search_derives_space_from_display_url() {
+        for (url, key) in [
+            ("/display/ABC", "ABC"),
+            ("/display/ABC/Release+notes", "ABC"),
+            ("/display/~jdoe/Home", "~jdoe"),
+            ("/spaces/XYZ", "XYZ"),
+            ("/spaces/XYZ/pages/123/Title", "XYZ"),
+            ("/confluence/display/KEY/Home", "KEY"),
+            ("/wiki/spaces/KEY/overview", "KEY"),
+            ("/spaces/KIDICAPNEOPM/overview", "KIDICAPNEOPM"),
+        ] {
+            let out = pruned(json!({
+                "content": {"id": "1"},
+                "resultGlobalContainer": {"title": "T", "displayUrl": url},
+            }));
+            assert_eq!(out["space"], json!({"key": key}), "{url}");
+        }
+    }
+
+    #[test]
+    fn prune_search_without_space_leaves_it_absent() {
+        for container in [
+            json!({"title": "T"}),
+            json!({"title": "T", "displayUrl": "/elsewhere/ABC"}),
+            json!({"title": "T", "displayUrl": "/display/"}),
+        ] {
+            let out = pruned(json!({
+                "content": {"id": "1"},
+                "resultGlobalContainer": container,
+                "space": {"key": "FORGED"},
+            }));
+            assert!(out.get("space").is_none(), "{out}");
+        }
+    }
+
+    #[test]
+    fn list_ops_reduce_space_to_key() {
+        let full = json!({"id": 5, "key": "KEY", "name": "N", "type": "global",
+            "_links": {"webui": "https://c.example/display/KEY", "self": "https://c.example/x"}});
+        let mut items = [
+            json!({"id": "1", "space": full}),
+            json!({"id": "2", "space": {"name": "no key"}}),
+            json!({"id": "3"}),
+        ];
+        super::reduce_space_to_key(&mut items);
+        assert_eq!(items[0]["space"], json!({"key": "KEY"}));
+        assert!(items[1].get("space").is_none());
+        assert!(items[2].get("space").is_none());
+    }
 }

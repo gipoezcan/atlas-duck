@@ -30,6 +30,7 @@ use atlas_duck_registry::{Method, OperationSpec};
 use serde_json::{Map, Value};
 
 use crate::lifecycle::model::Hold;
+use crate::rules::Target;
 use crate::validate::{ValidationError, invalid};
 
 /// C.7 (+ PD-26 `enrich`, `enrich_keys`). Function pointers only, no closures.
@@ -261,6 +262,10 @@ pub struct EnrichVerdict {
     /// Δ4: resolved display facts for the write previews (raw server text; the previewer
     /// escapes them).
     pub summary: Option<WriteSummaryFacts>,
+    /// M18: the rule targets the write certainly touches, as enrichment resolved them (the
+    /// project of the issue the preview fetch returned, the resolved space); `None` when
+    /// enrichment resolved none. Rules decide a write on these alone, `None` asks.
+    pub targets: Option<Vec<Target>>,
 }
 
 /// Δ4 (PD-49): one missing required field of a `jira.issue.create`, as createmeta names it. The
@@ -510,7 +515,14 @@ impl EnrichVerdict {
             missing_fields: Vec::new(),
             missing_fields_total: 0,
             summary: None,
+            targets: None,
         }
+    }
+
+    /// This verdict with the rule `targets` enrichment resolved (none: asks).
+    pub(crate) fn with_targets(mut self, targets: Vec<Target>) -> EnrichVerdict {
+        self.targets = (!targets.is_empty()).then_some(targets);
+        self
     }
 
     /// An answer the judge cannot use (a missing field, a short response list): Approve stays
@@ -1033,6 +1045,24 @@ pub(crate) fn placeholders(template: &str) -> Vec<&str> {
         rest = &after[close + 1..];
     }
     out
+}
+
+/// M18: the rule target of the issue an enrichment GET returned: the project of the `key` the
+/// server answered (the current key, which differs from the param's for a moved issue). Empty
+/// when the answer names no key.
+pub(crate) fn returned_issue_targets(answer: Option<&Value>) -> Vec<Target> {
+    answer
+        .and_then(|a| a.get("key"))
+        .and_then(Value::as_str)
+        .and_then(crate::rules::issue_project)
+        .into_iter()
+        .collect()
+}
+
+/// M18: the rule target of a Confluence space key enrichment resolved. Empty for a blank or
+/// malformed key.
+pub(crate) fn space_targets(key: &str) -> Vec<Target> {
+    crate::rules::confluence_space(key).into_iter().collect()
 }
 
 /// Only the template's placeholder params (C.4: `GetCall.params` fills placeholders only).

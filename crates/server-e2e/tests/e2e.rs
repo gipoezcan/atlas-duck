@@ -117,6 +117,7 @@ async fn main() -> ExitCode {
         pat_entry,
         mcp_api_key_read,
         write_approval_flow,
+        admin_and_user_rules,
         oauth_discovery_registration_consent_token_refresh_revoke,
         oauth_refresh_reuse_revokes_grant,
         oauth_token_not_accepted_for_approvals,
@@ -446,6 +447,77 @@ async fn write_approval_flow(t: &T) -> R<Outcome> {
     );
     Ok(Outcome::Ok)
 }
+/// M18: an admin deny rule on a project answers alice's read of it with `denied_by_rule` (and the
+/// read leaves no queue entry); a rule alice allows on another project releases a read of it
+/// without a person. Both rules are removed again whatever the outcome.
+async fn admin_and_user_rules(t: &T) -> R<Outcome> {
+    let j = match jira_of(t) {
+        Ok(j) => j,
+        Err(o) => return Ok(o),
+    };
+    let s = &t.s;
+    let alice = work_with_pat(t, j).await?;
+    let carol = s.login(&t.users.admin).await?;
+    let (_, key) = s.api_key(&alice, &["read"]).await?;
+    let agent = std::sync::Arc::new(s.mcp(&key).await?);
+    let queue_before = queue_ids(s, &alice).await?;
+
+    let deny = json!({"instance": "work", "target": "jira_project:ABC", "applies": "read",
+                      "effect": "deny"});
+    let (st, row) = s
+        .send(Method::POST, "/api/admin/rules", Some(&carol), Some(deny))
+        .await?;
+    ensure!(st == 201, "admin rule add {st} {row}");
+    let id = row["id"].as_str().ctx("admin rule id")?.to_owned();
+    let denied = call(&agent, "jira_issue_get", json!({"key": "ABC-1"})).await;
+    let (dst, dv) = s
+        .send(
+            Method::DELETE,
+            &format!("/api/admin/rules/{id}"),
+            Some(&carol),
+            None,
+        )
+        .await?;
+    let denied = denied?;
+    ensure!(dst == 204, "admin rule remove {dst} {dv}");
+    ensure!(
+        denied["status"] == "failed" && denied["error"]["code"] == "denied_by_rule",
+        "the read of a denied project: {denied}"
+    );
+    ensure!(
+        queue_ids(s, &alice).await? == queue_before,
+        "a denied read was queued"
+    );
+
+    let allow = json!({"rules": [{"instance": "work", "target": "jira_project:DEF",
+                                  "applies": "read", "effect": "allow"}]});
+    let (st, v) = s
+        .send(Method::PUT, "/api/me/rules", Some(&alice), Some(allow))
+        .await?;
+    ensure!(st == 200, "user rules {st} {v}");
+    let read = call(&agent, "jira_issue_get", json!({"key": "DEF-1"})).await;
+    let (st, v) = s
+        .send(
+            Method::PUT,
+            "/api/me/rules",
+            Some(&alice),
+            Some(json!({"rules": []})),
+        )
+        .await?;
+    let read = read?;
+    ensure!(st == 200, "user rules cleared {st} {v}");
+    ensure!(read["status"] == "released", "the allowed read: {read}");
+    ensure!(
+        read["data"].to_string().contains("DEF-1"),
+        "allowed read data: {read}"
+    );
+    ensure!(
+        queue_ids(s, &alice).await? == queue_before,
+        "an allowed read was queued"
+    );
+    Ok(Outcome::Ok)
+}
+
 async fn oauth_discovery_registration_consent_token_refresh_revoke(t: &T) -> R<Outcome> {
     let s = &t.s;
     let b = s.login(t.alice()).await?;

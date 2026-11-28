@@ -379,11 +379,11 @@ fn reopen_keeps_sessions_and_newer_schema_is_refused() {
     }
     let s = SqliteStore::open(&path).unwrap();
     assert_eq!(s.session_get(&[7; 32]).unwrap(), Some(session(7, A)));
-    s.raw().execute_batch("PRAGMA user_version = 5;").unwrap();
+    s.raw().execute_batch("PRAGMA user_version = 6;").unwrap();
     drop(s);
     assert!(matches!(
         SqliteStore::open(&path),
-        Err(StoreError::Newer(5))
+        Err(StoreError::Newer(6))
     ));
 }
 
@@ -492,7 +492,7 @@ fn migrate_v1_to_v2_keeps_rows_and_sessions() {
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .unwrap();
     assert_eq!(v, super::schema::SCHEMA_VERSION);
-    assert_eq!(v, 4);
+    assert_eq!(v, 5);
     let u = s.user(A).unwrap().unwrap();
     assert_eq!((u.username.as_str(), u.created_at), ("alice", 100));
     assert_eq!(s.user_state(A).unwrap(), Some(UserState::default()));
@@ -1024,7 +1024,7 @@ fn m14_tables_are_the_v3_step_and_keep_the_rows() {
     let v: u32 = c
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .unwrap();
-    assert_eq!(v, 4, "M13's v2, M14's v3, then M15's v4");
+    assert_eq!(v, 5, "M13's v2, M14's v3, M15's v4, then M18's v5");
     drop(c);
     drop(s);
     // Reopening is a no-op.
@@ -1110,7 +1110,7 @@ fn migrate_v3_to_v4_defaults_auto() {
         .raw()
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .unwrap();
-    assert_eq!(v, 4);
+    assert_eq!(v, 5);
     let raw: String = s
         .raw()
         .query_row("SELECT lang_pref FROM users WHERE user_id = ?1", [A], |r| {
@@ -1204,5 +1204,108 @@ fn user_purge_removes_oauth_rows_and_export_jobs() {
             "{name}"
         );
         assert!(s.export_job_get("j2").unwrap().is_some(), "{name}");
+    }
+}
+
+fn rule(instance: &str, target: &str, applies: &str, effect: &str) -> atlas_duck_core::rules::Rule {
+    serde_json::from_value(serde_json::json!({
+        "instance": instance, "target": target, "applies": applies, "effect": effect,
+    }))
+    .unwrap()
+}
+
+#[test]
+fn migrates_v4_to_v5_and_keeps_data() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("server.db");
+    v1_db_with_rows(&path);
+    {
+        let c = rusqlite::Connection::open(&path).unwrap();
+        super::migrate::migrate(&c, 1, 4).unwrap();
+        assert!(columns(&c, "user_rules").is_empty());
+    }
+    let s = SqliteStore::open(&path).unwrap();
+    let v: u32 = s
+        .raw()
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(v, 5);
+    assert_eq!(
+        columns(&s.raw(), "admin_rules"),
+        ["id", "instance", "target", "applies", "effect"]
+    );
+    assert_eq!(
+        columns(&s.raw(), "user_rules"),
+        [
+            "user_id", "position", "instance", "target", "applies", "effect"
+        ]
+    );
+    assert_eq!(s.user(A).unwrap().unwrap().username, "alice");
+    assert_eq!(s.session_get(&[7; 32]).unwrap().unwrap().user_id, A);
+    assert!(s.user_rules(A).unwrap().is_empty());
+    s.user_rules_replace(A, &[rule("jira", "jira_project:ABC", "read", "allow")])
+        .unwrap();
+    drop(s);
+    let s = SqliteStore::open(&path).unwrap();
+    assert_eq!(s.user_rules(A).unwrap().len(), 1, "reopen keeps the rules");
+}
+
+#[test]
+fn admin_rule_put_duplicate_refused() {
+    for (name, s) in stores() {
+        let r = rule("jira", "jira_project:ABC", "read", "deny");
+        s.admin_rule_put(&r).unwrap();
+        assert!(
+            matches!(s.admin_rule_put(&r), Err(StoreError::Duplicate)),
+            "{name}"
+        );
+        s.admin_rule_put(&rule("jira", "jira_project:ABC", "write", "deny"))
+            .unwrap();
+        assert_eq!(s.admin_rules_list().unwrap().len(), 2, "{name}");
+        let id = atlas_duck_core::rules::rule_id(&r);
+        assert!(s.admin_rule_delete(&id).unwrap(), "{name}");
+        assert!(!s.admin_rule_delete(&id).unwrap(), "{name}");
+        assert_eq!(s.admin_rules_list().unwrap().len(), 1, "{name}");
+    }
+}
+
+#[test]
+fn user_rules_replace_round_trips_in_order() {
+    for (name, s) in stores() {
+        with_users(s.as_ref());
+        let first = vec![
+            rule("jira", "jira_project:ZED", "read_write", "always_ask"),
+            rule("jira", "confluence_space:ABC", "read", "allow"),
+            rule("jira", "jira_project:ABC", "write", "deny"),
+        ];
+        s.user_rules_replace(A, &first).unwrap();
+        s.user_rules_replace(B, &first[..1]).unwrap();
+        assert_eq!(s.user_rules(A).unwrap(), first, "{name}: stored order");
+        let second = vec![first[2].clone(), first[0].clone()];
+        s.user_rules_replace(A, &second).unwrap();
+        assert_eq!(s.user_rules(A).unwrap(), second, "{name}: replaced");
+        assert_eq!(s.user_rules(B).unwrap(), first[..1], "{name}: other user");
+        s.user_rules_replace(A, &[]).unwrap();
+        assert!(s.user_rules(A).unwrap().is_empty(), "{name}");
+    }
+}
+
+#[test]
+fn user_purge_removes_rules() {
+    for (name, s) in stores() {
+        with_users(s.as_ref());
+        let r = vec![rule("jira", "jira_project:ABC", "read", "allow")];
+        s.user_rules_replace(A, &r).unwrap();
+        s.user_rules_replace(B, &r).unwrap();
+        s.admin_rule_put(&rule("jira", "jira_project:ABC", "write", "deny"))
+            .unwrap();
+        s.user_purge(A, 99).unwrap();
+        assert!(s.user_rules(A).unwrap().is_empty(), "{name}");
+        assert_eq!(s.user_rules(B).unwrap(), r, "{name}");
+        assert_eq!(
+            s.admin_rules_list().unwrap().len(),
+            1,
+            "{name}: admin rules stay"
+        );
     }
 }

@@ -156,6 +156,47 @@ impl ApiError {
         "api_key/scope_invalid",
         "The scopes are not valid.",
     );
+    /// M18: the rules were refused (`reason`: `bad_target`, `bad_effect`, `duplicate`,
+    /// `bad_instance`, `too_many`); nothing was changed.
+    pub const RULES_INVALID: ApiError = e(
+        StatusCode::BAD_REQUEST,
+        "rules/invalid",
+        "The rules are not valid.",
+    );
+    /// M18: an admin rule is already in the list (the same instance, target, applies and effect).
+    pub const RULES_DUPLICATE: ApiError = e(
+        StatusCode::CONFLICT,
+        "rules/duplicate",
+        "This rule exists already.",
+    );
+    /// M18: no admin rule has this id.
+    pub const RULES_NOT_FOUND: ApiError = e(
+        StatusCode::NOT_FOUND,
+        "rules/not_found",
+        "No rule has this id.",
+    );
+    /// M18: the user's `config.toml` is newer than this server or cannot be read; nothing was
+    /// changed.
+    pub const RULES_READ_ONLY: ApiError = e(
+        StatusCode::CONFLICT,
+        "rules/read_only",
+        "The rules cannot be changed now.",
+    );
+    /// M18: the change was made (stored and in force) but its `RULES_LOADED` record could not be
+    /// appended; the next reload or start records it. Not a rollback: the client reads the rules
+    /// again.
+    pub const RULES_NOT_RECORDED: ApiError = e(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "rules/not_recorded",
+        "The rules were changed, but the change could not be recorded yet.",
+    );
+    /// M18: the apply failed and the stored list could not be put back, so the store holds the
+    /// new list and the next runtime start applies it. `GET` shows what is stored.
+    pub const RULES_UNCERTAIN: ApiError = e(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "rules/uncertain",
+        "The change could not be confirmed and may take effect later. Reload to see the saved rules.",
+    );
     pub const STORE_UNAVAILABLE: ApiError = e(
         StatusCode::SERVICE_UNAVAILABLE,
         "store/unavailable",
@@ -321,6 +362,12 @@ mod tests {
             (ApiError::API_KEY_EXPIRY_OUT_OF_RANGE, 400),
             (ApiError::API_KEY_NAME_INVALID, 400),
             (ApiError::API_KEY_SCOPE_INVALID, 400),
+            (ApiError::RULES_INVALID, 400),
+            (ApiError::RULES_DUPLICATE, 409),
+            (ApiError::RULES_NOT_FOUND, 404),
+            (ApiError::RULES_READ_ONLY, 409),
+            (ApiError::RULES_NOT_RECORDED, 503),
+            (ApiError::RULES_UNCERTAIN, 503),
             (ApiError::STORE_UNAVAILABLE, 503),
             (ApiError::OAUTH_DISABLED, 404),
             (ApiError::OAUTH_REQUEST_UNKNOWN, 404),

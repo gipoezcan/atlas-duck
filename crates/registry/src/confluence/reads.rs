@@ -55,6 +55,13 @@ const EXPAND_PAGE: QueryParam = QueryParam {
     value: QueryValue::Const("body.storage,version,space,ancestors"),
 };
 
+/// Every item of the list and search ops carries its space (`space.key`), which the allow/deny
+/// rules classify by.
+const EXPAND_SPACE: QueryParam = QueryParam {
+    name: "expand",
+    value: QueryValue::Const("space"),
+};
+
 const fn get(path: &'static str) -> Endpoint {
     Endpoint {
         method: Method::Get,
@@ -202,6 +209,7 @@ pub(crate) const PAGE_FIND: OperationSpec = OperationSpec {
                 name: "type",
                 value: QueryValue::Const("page"),
             },
+            EXPAND_SPACE,
         ],
         body: BodySource::None,
     },
@@ -249,6 +257,10 @@ pub(crate) const SEARCH: OperationSpec = OperationSpec {
                     default: "none",
                 },
             },
+            QueryParam {
+                name: "expand",
+                value: QueryValue::Const("content.space"),
+            },
         ],
         body: BodySource::None,
     },
@@ -285,7 +297,12 @@ pub(crate) const SEARCH: OperationSpec = OperationSpec {
 
 pub(crate) const PAGE_CHILDREN: OperationSpec = OperationSpec {
     id: "confluence.page.children",
-    endpoint: get("/rest/api/content/{id}/child/page"),
+    endpoint: Endpoint {
+        method: Method::Get,
+        path: "/rest/api/content/{id}/child/page",
+        query: &[EXPAND_SPACE],
+        body: BodySource::None,
+    },
     params_schema: schemas::ID_PAGED_PARAMS,
     cli: CliBinding {
         noun_path: &["confluence", "page", "children"],
@@ -312,7 +329,7 @@ pub(crate) const COMMENT_LIST: OperationSpec = OperationSpec {
         query: &[
             QueryParam {
                 name: "expand",
-                value: QueryValue::Const("body.storage,history,ancestors,version"),
+                value: QueryValue::Const("body.storage,history,ancestors,version,space"),
             },
             QueryParam {
                 name: "depth",
@@ -362,7 +379,12 @@ pub(crate) const LABEL_LIST: OperationSpec = OperationSpec {
 /// Metadata only: the attachment bytes are never fetched.
 pub(crate) const ATTACHMENT_LIST: OperationSpec = OperationSpec {
     id: "confluence.attachment.list",
-    endpoint: get("/rest/api/content/{id}/child/attachment"),
+    endpoint: Endpoint {
+        method: Method::Get,
+        path: "/rest/api/content/{id}/child/attachment",
+        query: &[EXPAND_SPACE],
+        body: BodySource::None,
+    },
     cli: CliBinding {
         noun_path: &["confluence", "attachment", "list"],
         positional: Some("id"),
@@ -403,7 +425,7 @@ pub(crate) const PAGE_HISTORY: OperationSpec = OperationSpec {
                 },
                 QueryParam {
                     name: "expand",
-                    value: QueryValue::Const("body.storage,version"),
+                    value: QueryValue::Const("body.storage,version,space"),
                 },
             ],
             body: BodySource::None,
@@ -426,7 +448,7 @@ pub(crate) const PAGE_HISTORY: OperationSpec = OperationSpec {
     redaction_rules: RedactionRules {
         copies: &[],
         mirrors: &[],
-        url_fields: &["_links.*", "self"],
+        url_fields: &["_links.*", "space._links.*", "self"],
     },
     result_example: schemas::PAGE_HISTORY_EXAMPLE,
     result_example_sparse: schemas::PAGE_HISTORY_EXAMPLE_SPARSE,

@@ -88,6 +88,7 @@ export function ServerHeader() {
     '/connected-apps': h.connected_apps,
     '/audit': h.my_audit,
     '/auditor': h.auditor,
+    '/rules': h.rules,
   };
   // `/credentials/` is the same page as `/credentials`.
   const path = window.location.pathname.replace(/(.)\/+$/, '$1');
@@ -104,6 +105,7 @@ export function ServerHeader() {
   const links: { href: ServerPath; text: string; show: boolean }[] = [
     { href: '/approvals', text: h.approvals, show: true },
     { href: '/credentials', text: h.credentials, show: true },
+    { href: '/rules', text: h.rules, show: true },
     { href: '/api-keys', text: h.api_keys, show: true },
     { href: '/connected-apps', text: h.connected_apps, show: true },
     { href: '/audit', text: h.my_audit, show: true },

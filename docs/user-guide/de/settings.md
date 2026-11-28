@@ -78,6 +78,10 @@ Agents rufen den Befehl `atlas-duck` aus einem Terminal auf. Der Abschnitt "Befe
 
 Öffnen Sie nach einer Installation ein neues Terminal und starten Sie Ihre MCP-Clients neu, damit sie den Befehl finden. Liegt `~/.local/bin` nicht im PATH Ihrer Terminals, weisen die Einstellungen darauf hin, dass Sie es hinzufügen müssen. Wenn Sie die AppImage-Datei verschieben oder umbenennen, wählen Sie "CLI im PATH installieren" erneut: Bis dahin meldet der Wrapper, dass die AppImage nicht gefunden wurde.
 
+## Regeln {#rules}
+
+Der Abschnitt "Regeln" in den Einstellungen listet Ihre Regeln zum Erlauben und Ablehnen für Jira-Projekte und Confluence-Bereiche auf. Eine Regel nennt eine Instanz, den Schlüssel eines Projekts oder Bereichs, wofür sie gilt (Lesen, Schreiben oder Lesen und Schreiben) und eine Wirkung (Erlauben oder Ablehnen). Mit "Regel hinzufügen" legen Sie eine Regel an, mit "Entfernen" nehmen Sie eine weg. Regeln, die ein Administrator festgelegt hat, stehen über Ihren und lassen sich hier nicht ändern. Was keine Regel abdeckt, fragt weiterhin Sie, und eine Regel zum Ablehnen gewinnt gegen eine zum Erlauben.
+
 ## Backup und Wiederherstellung {#backup}
 
 Der Abschnitt "Wiederherstellung und Backup" in den Einstellungen schützt Ihr Audit-Protokoll.

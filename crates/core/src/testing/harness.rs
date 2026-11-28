@@ -105,6 +105,9 @@ pub struct HarnessBuilder {
     answers: Vec<Confirm>,
     config_text: Option<String>,
     extra_config: String,
+    /// Leave the user rules of `config.toml` without the app record that makes their allows count
+    /// (`untrusted_rules`: a list written outside the app).
+    untrusted_rules: bool,
     omit_ids: bool,
     limits: Option<Limits>,
     hooks: TestHooks,
@@ -270,6 +273,15 @@ impl HarnessBuilder {
         self
     }
 
+    /// By default the harness records the `[[rules]]` of the config as the app's own save (the
+    /// `CONFIG_CHANGED {source: app, key: rules}` record that makes the user's allow rules count,
+    /// as if they had been saved on the rules page). This leaves the record out: the list counts
+    /// as written outside the app and its allows are ignored.
+    pub fn untrusted_rules(mut self) -> Self {
+        self.untrusted_rules = true;
+        self
+    }
+
     /// Test hooks installed before the core serves anything (`limits` is set by `limits`).
     pub fn hooks(mut self, hooks: TestHooks) -> Self {
         self.hooks = hooks;
@@ -394,6 +406,9 @@ impl HarnessBuilder {
         if self.seed_origins {
             seed_settings(&store, &instances, &seed_ids, self.strict_https)?;
         }
+        if !self.untrusted_rules {
+            seed_rules(&store, &config)?;
+        }
 
         let faulty = Arc::new(FaultyAudit::wrap(store.port(), self.plan.clone()));
         let port: Arc<dyn AuditPort> = faulty.clone();
@@ -478,6 +493,26 @@ impl HarnessBuilder {
         h.field_cache_filled().await;
         Ok(h)
     }
+}
+
+/// The user's `[[rules]]` of the config as the rules page's save would have recorded them, so the
+/// core's provenance check finds the app's record for them.
+fn seed_rules(store: &TempStore, config: &crate::config::ConfigState) -> Result<(), TestError> {
+    let Ok(set) = crate::config::rules::rule_set(config) else {
+        return Ok(());
+    };
+    if set.user.is_empty() {
+        return Ok(());
+    }
+    let new = serde_json::to_value(&set.user)?;
+    store.port().append(crate::payloads::config_changed(
+        crate::payloads::ConfigSource::App,
+        crate::config::rules::KEY_RULES,
+        &Value::Array(Vec::new()),
+        &new,
+        true,
+    ))?;
+    Ok(())
 }
 
 /// The confirmed origin, proxy and CA fingerprint of every instance, as a user's confirmations
@@ -612,6 +647,7 @@ impl Harness {
             answers: Vec::new(),
             config_text: None,
             extra_config: String::new(),
+            untrusted_rules: false,
             omit_ids: false,
             limits: None,
             hooks: TestHooks::none(),
@@ -1139,6 +1175,37 @@ impl Harness {
         }
         self.evict_candidate(request_id);
         true
+    }
+
+    /// The rules' approval of a write at the revision `rev` they judged, as the engine runs it
+    /// after enrichment (M18 T10 review: a revision a person's edit has since moved on from is
+    /// refused, not approved at its new state). The rule it names is a stand-in.
+    pub async fn auto_approve_at(
+        &self,
+        request_id: &str,
+        rev: atlas_duck_preview::CandidateRev,
+    ) -> Result<(), crate::decision::DecisionError> {
+        use crate::rules::{Applies, ByRule, Effect, Layer, MatchedRule, Rule, Target};
+        let engine = self.core.engine();
+        let entry = engine
+            .entry(request_id)
+            .ok_or(crate::decision::DecisionError::NotDecidable)?;
+        let rule = Rule {
+            instance: entry.head.instance.clone(),
+            target: Target::JiraProject("TEST".into()),
+            applies: Applies::Write,
+            effect: Effect::Allow,
+        };
+        let by = ByRule::from_matched(
+            &MatchedRule {
+                layer: Layer::User,
+                rule,
+            },
+            &engine.rules(),
+        );
+        crate::decision::auto_approve_write(engine, &entry, rev, by)
+            .await
+            .map(|_| ())
     }
 }
 

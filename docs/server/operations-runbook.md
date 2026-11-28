@@ -21,7 +21,10 @@ Admin commands run one at a time, and the scheduler's jobs take the same lock.
 |---|---|
 | `instances list` | Admin-defined instances (alias, product, base URL, proxy, CA ref, default) |
 | `instances add --alias A --product jira\|confluence --url U [--default] [--ca-org] [--proxy P]` | Adds an instance for everyone (SM-4.1). `--ca-org`: verify it against the organisation CA bundle |
-| `instances remove --alias A` | Removes it. Every user's PAT for it is deleted, each with a `CREDENTIAL_CHANGED` record in that user's chain |
+| `instances remove --alias A` | Removes it. Every user's PAT for it is deleted, each with a `CREDENTIAL_CHANGED` record in that user's chain. Admin rules for the alias stay (listed as unknown instance, removable by id); adding an instance with the same alias again revives them |
+| `rules list` | The admin rules (id, rule, whether the instance exists). Only the rules set here: never a user's rules, never which requests a rule decided |
+| `rules add --instance A --target jira_project:KEY\|confluence_space:KEY --applies read\|write\|read_write --effect deny\|always_ask` | Adds a rule that binds every user and agent and that no user can override (`allow` is refused: admin rules only deny or always ask). The instance must exist. Anchored as `RULE_ADDED {rule_id, instance, target, applies, effect}`; every open runtime applies it at once (each records `RULES_LOADED` in its own chain), a closed one gets it when it opens |
+| `rules remove --id ID` | Removes the rule with this id (from `rules list`), anchored as `RULE_REMOVED` with the same body. The web admin page does the same (`/api/admin/rules`) |
 | `users list` | Username, display name, roles, last login, state (`active`, `deactivated`, `deleted`) |
 | `users deactivate <username>` | Offboarding ([offboarding.md](offboarding.md)): sessions end, API keys and OAuth grants are revoked, PATs are deleted, each recorded in the user's chain, then `USER_DEACTIVATED` is anchored. Final and idempotent; a retry finishes what a failed run left |
 | `maintenance on\|off` | Maintenance: `/readyz` 503 and every request except the probes and `/metrics` answers 503 `server/maintenance` |
@@ -36,6 +39,16 @@ Admin commands run one at a time, and the scheduler's jobs take the same lock.
 | `anchor verify` | Recompute the server anchor chain and check every user's anchored head against that user's own chain. Findings name the user and the sequence number. Exit 1 on any finding |
 | `anchor head` | `{seq, hash}` of the anchor chain's last row: a pin for `verify-export --anchor-chain-head` ([auditing.md](auditing.md)) |
 | `sandbox probe` | The script sandbox state (`met`, `not_met`, `probing`, `disabled`) and the probe's evidence ([scripts.md](scripts.md)) |
+
+## Admin rules
+
+Admin rules (`rules list|add|remove`, or the admin page) deny a Jira project or Confluence space, or force a person to decide for it (`always_ask`), for every user and agent; users' allow rules cannot override them. Precedence: admin deny, user deny, admin always-ask, user allow, ask. Keys are case-insensitive and stored upper-case; a rule covers a whole project or space, for read, write or both.
+
+- **Audit.** Each add or remove is anchored (`RULE_ADDED` / `RULE_REMOVED`) and never written to users' chains. Every open runtime applies the change at once and records `RULES_LOADED` in its own chain; a user's automatic decision records the deciding rule (`by_rule`) and the rule-set hash. `anchor verify` covers these anchor rows like any other.
+- **Visibility.** You see only the rules set here, never users' rules or which requests a rule decided, and there are no per-rule counters.
+- **When it applies.** To new requests; items already waiting in a queue are not re-decided. A denied request is refused before anything is fetched when it names the project or space, otherwise the fetched result is stripped.
+- **Instances.** Removing an instance keeps its admin rules (shown as unknown instance, removable by id); adding an instance with the same alias revives them.
+- **Errors.** `rules/invalid` (bad key, `allow`, unknown instance), `rules/duplicate`, `rules/not_found`. `rules/uncertain` means the change is saved but some running sessions could not confirm it; they apply it at their next start, and the list is read again. See the [error reference](../user-guide/en/error-reference.md).
 
 ## The user guide (`/docs`)
 

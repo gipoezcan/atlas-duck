@@ -133,6 +133,10 @@ Das Ergebnis ist bekannt, aber nicht mehr gespeichert. Exit 10. Bei Lesezugriffe
 
 Sie haben die Anfrage abgelehnt. Die Meldung enthält Ihre Begründung. Exit 3, nicht wiederholbar. Der Agent sollte nur erneut einreichen, wenn die Begründung um eine Änderung bittet. Siehe [Freigeben, übergeben oder ablehnen](approvals#approve-or-deny).
 
+### `denied_by_rule` {#err-denied-by-rule}
+
+Eine Regel hat über die Anfrage entschieden, ohne dass eine Person sie angesehen hat. Die Regel stammt von Ihnen oder von einem Admin: `details.layer` ist `user` oder `admin` und sagt, welche. Die Meldung nennt die Regel nicht. Exit 3, nicht wiederholbar. Der Agent sollte Ihnen sagen, dass eine Regel die Anfrage gestoppt hat, und nicht versuchen, sie zu umgehen. Ihre eigenen Regeln sehen Sie auf der Seite „Regeln“. Bei einer Admin-Regel fragen Sie Ihren Admin.
+
 ### `resolution_failed` {#err-resolution-failed}
 
 Ein Name in der Anfrage ließ sich nicht auflösen, zum Beispiel ein Benutzer, ein Feld oder ein Projekt, das es unter diesem Namen nicht gibt. Exit 3, wenn Sie es als Tipp an eine Ablehnung angehängt haben. `details` nennt den Parameter und kann Kandidaten auflisten. Der Agent sollte den genannten Parameter korrigieren.
@@ -356,6 +360,32 @@ HTTP 400. Der Name muss 1 bis 64 Zeichen lang sein und darf keine Steuerzeichen 
 ### `api_key/scope_invalid` {#err-api-key-scope-invalid}
 
 HTTP 400. Wählen Sie mindestens eine Berechtigung, und nur bekannte.
+
+### `rules/invalid` {#err-rules-invalid}
+
+HTTP 400. Die Regeln wurden zurückgewiesen, es wurde nichts gespeichert. Ein Schlüssel ist keine gültige Jira-Projekt- oder Confluence-Bereichsschlüssel, eine Wirkung ist für Ihre Regeln nicht erlaubt (Sie können nur zulassen oder ablehnen), eine Regel kommt doppelt vor, eine Regel nennt keine oder eine zu lange Instanz, oder es sind zu viele Regeln (mehr als 200). Prüfen Sie die Liste auf der Seite [Regeln](rules#rules).
+
+### `rules/duplicate` {#err-rules-duplicate}
+
+HTTP 409. Eine Administrator-Regel mit derselben Instanz, demselben Ziel, demselben Geltungsbereich und derselben Wirkung gibt es schon. Es wurde nichts geändert.
+
+### `rules/not_found` {#err-rules-not-found}
+
+HTTP 404. Keine Administrator-Regel hat diese Kennung. Möglicherweise wurde sie schon entfernt. Laden Sie die Liste neu.
+
+### `rules/read_only` {#err-rules-read-only}
+
+HTTP 409. Die Regeln lassen sich gerade nicht ändern, es wurde nichts geändert. Die Konfiguration Ihres Kontos ist neuer als dieser Server oder nicht lesbar. Versuchen Sie es später noch einmal, und informieren Sie Ihren Administrator, wenn es bleibt.
+
+### `rules/not_recorded` {#err-rules-not-recorded}
+
+HTTP 503. Die Regeln wurden gespeichert und gelten bereits, aber ihr Eintrag im Audit-Protokoll konnte noch nicht geschrieben werden. Er wird mit der nächsten Änderung oder dem nächsten Start nachgetragen. Laden Sie die Seite neu, um die gültige Liste zu sehen.
+
+### `rules/uncertain` {#err-rules-uncertain}
+
+HTTP 503. Die Änderung konnte nicht bestätigt werden. Der Server konnte sie nicht anwenden und die vorherigen Regeln auch nicht zurückschreiben, daher ist möglicherweise die neue Liste gespeichert und wird später wirksam, zum Beispiel bei Ihrem nächsten Start. Laden Sie die Seite neu: Sie zeigt die gespeicherten Regeln, und diese gelten künftig. Ändern Sie sie erneut, wenn sie nicht Ihren Wünschen entsprechen.
+
+Administratoren sehen diesen Code auch, wenn sie eine Administrator-Regel ändern: Die Änderung ist gespeichert und gilt für neue Sitzungen, einige laufende Sitzungen konnten sie aber nicht bestätigen. Laden Sie die Liste neu und wiederholen Sie die Änderung, oder bitten Sie die betroffenen Benutzer, sich neu anzumelden, wenn eine Regel sofort gelten muss.
 
 ### `store/unavailable` {#err-store-unavailable}
 

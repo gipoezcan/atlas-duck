@@ -36,6 +36,7 @@ import restoreCancel from './fixtures/restore_cancel.json';
 import restoreDone from './fixtures/restore_done.json';
 import retestOutcome from './fixtures/retest_outcome.json';
 import retryStarted from './fixtures/retry_started.json';
+import rulesView from './fixtures/rules_view.json';
 import runningScript from './fixtures/running_script.json';
 import settingsGet from './fixtures/settings_get.json';
 import statusLine from './fixtures/status_line.json';
@@ -79,6 +80,7 @@ import {
   isRestoreCancelAnswer,
   isRestoreDone,
   isRetestOutcome,
+  isRulesView,
   isRunningScriptView,
   isSettingsGet,
   isStatusLine,
@@ -110,6 +112,7 @@ describe('fixtures validate against their TS types', () => {
     ['removal_backup_answer', removalBackupAnswer, arrayOf(isRemovalBackupAnswer)],
     ['removal_finish_answer', removalFinishAnswer, arrayOf(isRemovalFinishAnswer)],
     ['verify_now', verifyNow, arrayOf(isVerifyNow)],
+    ['rules_view', rulesView, arrayOf(isRulesView)],
     ['running_script', runningScript, arrayOf(isRunningScriptView)],
     ['kill_answer', killAnswer, arrayOf(isKillAnswer)],
     ['onboarding_text', onboardingText, arrayOf(isOnboardingText)],

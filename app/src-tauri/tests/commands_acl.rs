@@ -1697,6 +1697,14 @@ fn settings_bodies() -> Vec<(&'static str, Value, &'static [&'static str])> {
         ("removal_finish", json!({}), SETTINGS),
         // M10 T16 (PD-176): its compliance export, Settings only (the Audit window has its own).
         ("removal_export", json!({}), SETTINGS),
+        // M18: the rules section, Settings only.
+        ("rules_get", json!({}), SETTINGS),
+        (
+            "rules_set",
+            json!({"rules": [{"instance": "work", "target": "jira_project:ABC",
+                              "applies": "read_write", "effect": "allow"}]}),
+            SETTINGS,
+        ),
     ]
 }
 
@@ -5346,6 +5354,8 @@ const S09_GRANTS: [(&str, &[&str]); 8] = [
             "instance_set_proxy",
             "credential_window_open",
             "retest_token",
+            "rules_get",
+            "rules_set",
             "prune_backlog_now",
             "cli_install",
             "cli_uninstall",
@@ -6214,6 +6224,18 @@ fn s09_cases() -> Vec<S09Case> {
             (Some("choice"), huge()),
         ),
         case("removal_state", "settings", json!({}), whole(), pad()),
+        case("rules_get", "settings", json!({}), whole(), pad()),
+        case(
+            "rules_set",
+            "settings",
+            json!({"rules": []}),
+            num("rules"),
+            (
+                Some("rules"),
+                many(json!({"instance": "work", "target": "jira_project:ABC",
+                            "applies": "read", "effect": "allow"})),
+            ),
+        ),
         case("restore_begin", "settings", json!({}), whole(), pad()),
         case("restore_cancel", "settings", json!({}), whole(), pad()),
         case(
@@ -6469,4 +6491,108 @@ fn dialog_and_notification_plugin_commands_granted_to_none() -> TestResult {
         }
     }
     Ok(())
+}
+
+/// M18 T13: `rules_get` and `rules_set` are registered, granted to `settings` only, refuse a body
+/// that is not a list of wire-form rules before core is asked, and map core's answers.
+#[test]
+fn rules_commands_registered_and_acl() -> TestResult {
+    let app = app()?;
+    assert!(COMMANDS.contains(&"rules_get") && COMMANDS.contains(&"rules_set"));
+    let settings = window(&app, "settings")?;
+    let approvals = window(&app, "approvals")?;
+    for cmd in ["rules_get", "rules_set"] {
+        let body = if cmd == "rules_get" {
+            json!({})
+        } else {
+            json!({"rules": []})
+        };
+        // Granted to settings: reaches its handler (`not_ready` without a serving core).
+        assert_eq!(
+            invoke(&settings, cmd, body.clone()),
+            Err(json!({"kind": "not_ready"})),
+            "{cmd}"
+        );
+        // Another window: Tauri's ACL refuses it first.
+        let r = invoke(&approvals, cmd, body);
+        assert!(
+            r.as_ref()
+                .err()
+                .is_some_and(|e| e.as_str().is_some_and(|s| s.contains("not allowed"))),
+            "{cmd} {r:?}"
+        );
+    }
+    let payload = Err(json!({"kind": "invalid_argument", "field": "payload"}));
+    let invalid_rules = Err(json!({"kind": "invalid_argument", "field": "rules"}));
+    let rule = |target: &str, effect: &str| json!({"instance": "work", "target": target, "applies": "read", "effect": effect});
+    for body in [
+        json!({"rules": [rule("jira_project:bad key", "allow")]}),
+        json!({"rules": [rule("jira_project:ABC", "maybe")]}),
+        json!({"rules": [{"instance": "work", "target": "jira_project:ABC",
+                          "applies": "read", "effect": "allow", "path": "C:\\x"}]}),
+        json!({"rules": "all"}),
+        json!({"rules": vec![rule("jira_project:ABC", "allow"); 201]}),
+        // A bounded newtype that is missing names its own field.
+        json!({}),
+    ] {
+        assert_eq!(
+            invoke(&settings, "rules_set", body.clone()),
+            invalid_rules,
+            "{body}"
+        );
+    }
+    assert_eq!(
+        invoke(&settings, "rules_set", json!({"rules": [], "extra": 1})),
+        payload
+    );
+    // The bound itself passes and reaches the handler (`not_ready` without a serving core).
+    assert_eq!(
+        invoke(
+            &settings,
+            "rules_set",
+            json!({"rules": vec![rule("jira_project:ABC", "allow"); 200]})
+        ),
+        Err(json!({"kind": "not_ready"}))
+    );
+    assert_eq!(invoke(&settings, "rules_get", json!({"x": 1})), payload);
+    Ok(())
+}
+
+#[cfg(feature = "scripted-approver")]
+mod rules_dto {
+    use atlas_duck_app_lib::commands::CommandError;
+    use atlas_duck_app_lib::commands::rules::rules_set_dto;
+    use atlas_duck_core::rules::{Applies, Effect, Rule, RuleError, RulesAdminError, Target};
+    use atlas_duck_core::testing::Harness;
+
+    fn rule(key: &str) -> Rule {
+        Rule {
+            instance: "jira-main".into(),
+            target: Target::JiraProject(key.into()),
+            applies: Applies::Read,
+            effect: Effect::Deny,
+        }
+    }
+
+    /// The command's pure half sets the rules and maps core's refusals into `CommandError::Rules`.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn rules_set_dto_applies_and_maps_errors() -> Result<(), Box<dyn std::error::Error>> {
+        let h = Harness::builder().jira("jira-main").start().await?;
+        let admin = h.core().rules_admin();
+        let view = rules_set_dto(admin, vec![rule("ABC")]).await?;
+        assert_eq!(view.user.len(), 1);
+        assert!(view.user[0].instance_known);
+        assert_eq!(
+            rules_set_dto(admin, vec![rule("ABC"), rule("ABC")]).await,
+            Err(CommandError::Rules(RulesAdminError::Invalid(
+                RuleError::Duplicate(1)
+            )))
+        );
+        assert_eq!(
+            h.engine().rules().user.len(),
+            1,
+            "the refusal changed nothing"
+        );
+        Ok(())
+    }
 }

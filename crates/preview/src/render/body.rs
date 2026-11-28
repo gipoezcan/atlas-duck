@@ -720,6 +720,7 @@ pub(super) fn body(doc: &mut Doc, body: &PreviewBody) {
             logs,
             logs_note,
             stderr,
+            rule_dropped_items,
         } => {
             // T18 review I-1: the script's own sections are in no other tab, so each has its
             // reserved share of the body; the candidate view (sized by the agent) gets the rest.
@@ -763,6 +764,25 @@ pub(super) fn body(doc: &mut Doc, body: &PreviewBody) {
             shown.nested = true;
             self::body(&mut shown, view);
             doc.append(shown);
+            if *rule_dropped_items > 0 {
+                // M18: a fixed text with a count, never script data.
+                let n = *rule_dropped_items;
+                let text = match (doc.lang, n) {
+                    (Lang::En, 1) => "1 item was removed from the script's data by rules".into(),
+                    (Lang::En, _) => {
+                        format!("{n} items were removed from the script's data by rules")
+                    }
+                    (Lang::De, 1) => {
+                        "1 Eintrag wurde durch Regeln aus den Daten des Skripts entfernt".into()
+                    }
+                    (Lang::De, _) => format!(
+                        "{n} Einträge wurden durch Regeln aus den Daten des Skripts entfernt"
+                    ),
+                };
+                doc.open("p");
+                doc.fixed(&text);
+                doc.close("p");
+            }
             doc.close("section");
             doc.append(own);
         }

@@ -394,7 +394,15 @@ pub enum PreviewBody {
         /// record keeps the full text).
         logs_note: Option<String>,
         stderr: String,
+        /// M18: the items the rules removed from the script's host-call results (the release
+        /// view tells the person how many); absent on the wire when none.
+        #[serde(skip_serializing_if = "is_zero")]
+        rule_dropped_items: u64,
     },
+}
+
+fn is_zero(n: &u64) -> bool {
+    *n == 0
 }
 
 /// Which release item a [`PreviewBody::Script`] shows.

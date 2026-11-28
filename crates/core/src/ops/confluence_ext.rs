@@ -339,7 +339,7 @@ fn create_judge(ctx: &EnrichCtx<'_>, answers: &[Value]) -> EnrichVerdict {
         }),
         ..WriteSummaryFacts::default()
     });
-    verdict
+    verdict.with_targets(super::space_targets(&key))
 }
 
 /// `POST /rest/api/content` with the PD-105 body: `{"type":"page","title","space":{"key":<the
@@ -522,6 +522,7 @@ fn move_judge(ctx: &EnrichCtx<'_>, answers: &[Value]) -> EnrichVerdict {
         "to_parent_id": parent.id,
     });
     let mut verdict = EnrichVerdict::preview(baseline, resolved);
+    let targets = super::space_targets(&page.space_key);
     facts.from_path = page.ancestors.into_iter().map(|a| a.title).collect();
     facts.to_path = parent
         .ancestors
@@ -537,7 +538,7 @@ fn move_judge(ctx: &EnrichCtx<'_>, answers: &[Value]) -> EnrichVerdict {
         confluence: Some(facts),
         ..WriteSummaryFacts::default()
     });
-    verdict
+    verdict.with_targets(targets)
 }
 
 /// `PUT /rest/api/content/{id}` with the PD-106 body: `{"id","type":"page","title":<current
@@ -684,7 +685,8 @@ fn comment_judge(ctx: &EnrichCtx<'_>, answers: &[Value]) -> EnrichVerdict {
         }),
         ..WriteSummaryFacts::default()
     });
-    verdict
+    let space_key = space.and_then(|s| text(s, "key")).unwrap_or_default();
+    verdict.with_targets(super::space_targets(&space_key))
 }
 
 /// `POST /rest/api/content` with the §7.4 payload: `{"type":"comment","container":{"id",

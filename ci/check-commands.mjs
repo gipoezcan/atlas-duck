@@ -55,6 +55,9 @@ export const WINDOW_COMMANDS = {
   settings: [
     "settings_get",
     "settings_apply",
+    // M18: the rules section (`rules_get`, `rules_set`).
+    "rules_get",
+    "rules_set",
     "instance_add",
     "instance_change_url",
     "instance_confirm_config",

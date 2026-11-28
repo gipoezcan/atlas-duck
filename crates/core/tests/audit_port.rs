@@ -747,13 +747,13 @@ fn builders_append_with_their_columns() -> TestResult {
             EventFlags::default(),
         ),
         (
-            payloads::read_released(&c, &rev, &binary.body, &ops)?,
+            payloads::read_released(&c, &rev, &binary.body, &ops, &payloads::RuleNote::default())?,
             Some(DecisionColumn::ReleaseRedacted),
             EventFlags::REDACTED,
         ),
         (
             payloads::with_batch(
-                payloads::read_released(&c, &rev, b"{}", &[])?,
+                payloads::read_released(&c, &rev, b"{}", &[], &payloads::RuleNote::default())?,
                 batch.as_str(),
             ),
             Some(DecisionColumn::Release),
@@ -770,7 +770,7 @@ fn builders_append_with_their_columns() -> TestResult {
             EventFlags::default(),
         ),
         (
-            payloads::read_denied(&c, Some("not now")),
+            payloads::read_denied(&c, Some("not now"), None),
             Some(DecisionColumn::Deny),
             EventFlags::default(),
         ),

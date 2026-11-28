@@ -296,6 +296,7 @@ pub const EXIT_MATRIX: &[ExitRow] = {
         (S::Failed, Some(C::UnknownRequest), exit::USAGE_VALIDATION),
         (S::Denied, None, exit::DENIED),
         (S::Failed, Some(C::Denied), exit::DENIED),
+        (S::Failed, Some(C::DeniedByRule), exit::DENIED),
         (S::Failed, Some(C::ResolutionFailed), exit::DENIED),
         (S::Pending, None, exit::PENDING),
         (S::Executing, None, exit::PENDING),

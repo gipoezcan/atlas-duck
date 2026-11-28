@@ -53,14 +53,17 @@ use atlas_duck_audit::{Actor, AuditError, DecisionColumn, EventFlags, EventHeade
 use atlas_duck_core::engine::write::CONFLICT_DENY_PREFILL;
 use atlas_duck_core::payloads::InvalidReason;
 use atlas_duck_core::redact::{BlockReason, DropScope, RedactionPreset};
+use atlas_duck_core::rules::{
+    Applies, Effect, Layer, Rule, RuleError, RuleRow, RulesAdminError, RulesView, Target, rule_id,
+};
 use atlas_duck_core::running::{KillAnswer as CoreKillAnswer, RunningScriptView};
 use atlas_duck_core::validate::ValidationError;
 use atlas_duck_core::{
     AdminError, AttentionMode, BatchFailure, BatchOutcome, CaBundleReason, CandidateRev,
     ConfigBanner, ConnectionFailure, DecisionError, DecisionOutcome, InstanceView, LimitsView,
     PreviewDelivery, Product, PruneReport, QueueItem, RELEASE_BLOCKED_INTERNAL, RecentItem,
-    RedactionContext, RedactionOp, RedactionReport, RequestDetail, SessionKey, SettingsError,
-    SettingsView, StoreHealthView, UrlMode, VerifyNow,
+    RecentRule, RedactionContext, RedactionOp, RedactionReport, RequestDetail, SessionKey,
+    SettingsError, SettingsView, StoreHealthView, UrlMode, VerifyNow,
 };
 use atlas_duck_ipc::envelope::{ErrorCode, Status};
 use atlas_duck_ipc::sandbox::ScriptLimits;
@@ -79,6 +82,8 @@ use serde_json::{Value, json};
 
 const REQ: &str = "req_0123456789abcdefghij";
 const REQ_2: &str = "req_abcdefghij0123456789";
+const REQ_3: &str = "req_klmnopqrst0123456789";
+const REQ_4: &str = "req_uvwxyzabcd0123456789";
 
 fn rev() -> CandidateRev {
     CandidateRev {
@@ -505,6 +510,7 @@ fn bodies() -> Vec<PreviewBody> {
             logs: vec!["step 1".into(), "step 2".into()],
             logs_note: Some("output was cut at its size bound".into()),
             stderr: "warning: slow".into(),
+            rule_dropped_items: 0,
         },
     ]
 }
@@ -701,6 +707,22 @@ fn command_errors() -> Vec<CommandError> {
         CommandError::Settings(SettingsError::ConfigWrite),
         CommandError::Settings(SettingsError::Audit(AuditError::StorageLow)),
         CommandError::Settings(SettingsError::ShuttingDown),
+        // M18 T13: the rules section's refusals and the applied-but-not-recorded kind.
+        CommandError::Rules(RulesAdminError::Invalid(RuleError::BadTarget("x".into()))),
+        CommandError::Rules(RulesAdminError::Invalid(RuleError::BadEffect {
+            layer: Layer::User,
+            effect: Effect::AlwaysAsk,
+        })),
+        CommandError::Rules(RulesAdminError::Invalid(RuleError::Duplicate(1))),
+        CommandError::Rules(RulesAdminError::BadInstance(2)),
+        CommandError::Rules(RulesAdminError::TooMany),
+        CommandError::Rules(RulesAdminError::ReadOnly),
+        CommandError::Rules(RulesAdminError::NoConfigFile),
+        CommandError::Rules(RulesAdminError::ShuttingDown),
+        CommandError::Rules(RulesAdminError::Audit(AuditError::StorageLow)),
+        CommandError::Rules(RulesAdminError::Write),
+        CommandError::Rules(RulesAdminError::NotRecorded(AuditError::StorageLow)),
+        CommandError::Rules(RulesAdminError::Unreadable),
         CommandError::Admin(AdminError::InsecureScheme),
         CommandError::Admin(AdminError::Unconfirmed),
         // M10 T36 (L217): the kinds `add` used to report as `audit`.
@@ -1103,6 +1125,7 @@ fn recent_items() -> Vec<RecentItem> {
             error_text: Some("HTTP 403: no permission".into()),
             needs_attention: true,
             acknowledged: false,
+            decided_by_rule: None,
         },
         RecentItem {
             request_id: REQ_2.into(),
@@ -1115,6 +1138,43 @@ fn recent_items() -> Vec<RecentItem> {
             error_text: None,
             needs_attention: false,
             acknowledged: false,
+            decided_by_rule: None,
+        },
+        RecentItem {
+            request_id: REQ_3.into(),
+            op_id: "jira.search".into(),
+            class: "read",
+            instance_alias: "work".into(),
+            target_display: "SEC issues".into(),
+            status: Status::Failed,
+            decided_at: "2026-10-14T09:32:00.000Z".into(),
+            error_text: None,
+            needs_attention: false,
+            acknowledged: false,
+            decided_by_rule: Some(RecentRule {
+                layer: Layer::Admin,
+                target: Some("jira_project:SEC".into()),
+                applies: Some(Applies::ReadWrite),
+                effect: Some(Effect::Deny),
+            }),
+        },
+        RecentItem {
+            request_id: REQ_4.into(),
+            op_id: "confluence.page.get".into(),
+            class: "read",
+            instance_alias: "wiki".into(),
+            target_display: "Home".into(),
+            status: Status::Released,
+            decided_at: "2026-10-14T09:33:00.000Z".into(),
+            error_text: None,
+            needs_attention: false,
+            acknowledged: false,
+            decided_by_rule: Some(RecentRule {
+                layer: Layer::User,
+                target: Some("confluence_space:DOC".into()),
+                applies: Some(Applies::Read),
+                effect: Some(Effect::Allow),
+            }),
         },
     ]
 }
@@ -1567,6 +1627,59 @@ fn prune_reports() -> Vec<PruneReport> {
     ]
 }
 
+/// `rules_get` / `rules_set` (M18 T13): a view with a known and an unknown instance, an admin
+/// rule, and the empty view.
+fn rules_views() -> Vec<RulesView> {
+    let row = |instance: &str, target: Target, applies, effect, known| {
+        let rule = Rule {
+            instance: instance.into(),
+            target,
+            applies,
+            effect,
+        };
+        RuleRow {
+            id: rule_id(&rule),
+            rule,
+            instance_known: known,
+        }
+    };
+    vec![
+        RulesView {
+            admin: vec![row(
+                "jira-main",
+                Target::JiraProject("SEC".into()),
+                Applies::ReadWrite,
+                Effect::AlwaysAsk,
+                true,
+            )],
+            user: vec![
+                row(
+                    "jira-main",
+                    Target::JiraProject("ABC".into()),
+                    Applies::Read,
+                    Effect::Allow,
+                    true,
+                ),
+                row(
+                    "gone",
+                    Target::ConfluenceSpace("~ME".into()),
+                    Applies::Write,
+                    Effect::Deny,
+                    false,
+                ),
+            ],
+            unconfirmed_allows: true,
+            unreadable: false,
+        },
+        RulesView {
+            admin: vec![],
+            user: vec![],
+            unconfirmed_allows: false,
+            unreadable: true,
+        },
+    ]
+}
+
 /// `verify_now` (M6 T30, PD-82): the three outcomes.
 fn verify_nows() -> Vec<VerifyNow> {
     vec![
@@ -1934,6 +2047,7 @@ fn all() -> Result<Vec<(&'static str, Value)>, serde_json::Error> {
         ("restore_done", value(&restore_dones())?),
         ("retest_outcome", value(&retest_outcomes())?),
         ("retry_started", value(&retry_started())?),
+        ("rules_view", value(&rules_views())?),
         ("running_script", value(&running_scripts())?),
         ("settings_get", value(&settings_gets())?),
         ("status_line", value(&status_lines())?),

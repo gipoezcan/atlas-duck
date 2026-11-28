@@ -44,7 +44,7 @@ use atlas_duck_ipc::envelope::ErrorCode;
 use atlas_duck_preview::form::{ChoiceRefusal, EditForm, EditInput, InputKind};
 use atlas_duck_preview::invisible::escape_for_display;
 use atlas_duck_preview::warning::{self, Warning, WarningId};
-use atlas_duck_preview::{Level, OutcomeKind as CardKind};
+use atlas_duck_preview::{CandidateRev, Level, OutcomeKind as CardKind};
 use atlas_duck_registry::{OperationSpec, Product, StatusSet, SuccessBody};
 use serde_json::{Map, Value, json};
 
@@ -57,6 +57,7 @@ use super::read::{
 use super::{
     Engine, EntryState, InFlight, InstanceHttp, OnAuditFailure, RequestEntry, TransitionError,
 };
+use crate::decision::DecisionError;
 use crate::edit::{EditedKeys, Edits, is_not_inlined};
 use crate::gate::{AttentionKind, UiEvent};
 use crate::identity::{self, Lost};
@@ -76,6 +77,7 @@ use crate::payloads::{
     self, EventCtx, FetchRecord, OutcomeKind, PreviewFetchPurpose, WriteFailure, WriteStaleReason,
 };
 use crate::proxy::ResolvedProxy;
+use crate::rules::{ByRule, RuleSet, Verdict};
 use crate::validate::{ValidationError, echo};
 
 /// §5.4 step 2 (verbatim): the deny reason the approvals UI pre-fills for a conflict (M6).
@@ -2221,16 +2223,104 @@ async fn enriched(
     };
     if applied {
         entry.set_fetch_control(None);
-        queue_changed(engine, entry);
-        // A refresh already drew attention when the write came back.
-        if !refresh {
-            attention(engine, AttentionKind::New);
+        // M18: a write coming back from a stale check is never decided by a rule again; it is
+        // the person's to review.
+        let auto = if refresh {
+            Auto::Ask
+        } else {
+            Auto::of(engine, entry)
+        };
+        let denied_by_rule = matches!(auto, Auto::Deny(..));
+        let decision = match auto {
+            Auto::Approve(by, rev) => {
+                Some(crate::decision::auto_approve_write(engine, entry, rev, by).await)
+            }
+            Auto::Deny(by, rev) => {
+                Some(crate::decision::auto_deny_write(engine, entry, rev, by).await)
+            }
+            Auto::Ask => None,
+        };
+        let decided = matches!(decision, Some(Ok(_)));
+        // The audit log refused the decision: nothing was recorded for it.
+        let audit_failed = matches!(decision, Some(Err(DecisionError::Audit(_))));
+        // A denial that could not be recorded fails the request closed: the write never waits
+        // for a person. One that was refused because a person got there first (a decision, or
+        // an edit that moved the revision on) is theirs: the request stays as it is, and an
+        // edited write is judged again when its enrichment returns.
+        if !decided && denied_by_rule {
+            if audit_failed && is_pending(entry.state().model.phase()) {
+                engine.fail_unlogged(entry);
+            }
+            return;
+        }
+        // Only a write that waits in the queue is news: not one an approval that could not be
+        // recorded has failed, nor one a person has already decided or edited.
+        if !decided && matches!(entry.state().model.phase(), Phase::AwaitingApproval(_)) {
+            queue_changed(engine, entry);
+            // A refresh already drew attention when the write came back.
+            if !refresh {
+                attention(engine, AttentionKind::New);
+            }
         }
         let missed = pending
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take();
         follow_pending(engine, entry, missed).await;
+    }
+}
+
+/// What the rules decide for an enriched write (M18): the automatic decision, if any.
+enum Auto {
+    /// The revision is the one judged, read in the locked step that judged it.
+    Approve(ByRule, CandidateRev),
+    Deny(ByRule, CandidateRev),
+    /// The queue, as without rules.
+    Ask,
+}
+
+impl Auto {
+    /// The verdict over the targets enrichment resolved (`None`: ask). `Deny` always denies.
+    /// `Allow` approves only what a person could approve right now without having looked: an
+    /// approvable `Preview` of an unedited write that no duplicate or similar-request flag
+    /// holds back.
+    fn of(engine: &Arc<Engine>, entry: &Arc<RequestEntry>) -> Auto {
+        let rules = engine.rules();
+        if rules.is_empty() {
+            return Auto::Ask;
+        }
+        let (targets, plain, rev) = {
+            let st = entry.state();
+            let Some(w) = st.write.as_ref() else {
+                return Auto::Ask;
+            };
+            let plain = st.model.approvable()
+                && st.model.phase() == Phase::AwaitingApproval(Hold::Preview)
+                && w.verdict.hold == Hold::Preview
+                && !w.requests.is_empty()
+                && w.edit.is_none();
+            let rev = CandidateRev {
+                counter: st.model.rev(),
+                candidate_hash: st.candidate_hash,
+            };
+            (w.verdict.targets.clone(), plain, rev)
+        };
+        let Some(targets) = targets else {
+            return Auto::Ask;
+        };
+        let alias = &entry.head.instance;
+        let verdict = RuleSet::combine(
+            targets
+                .iter()
+                .map(|t| rules.verdict(alias, t, entry.spec.class)),
+        );
+        match verdict {
+            Verdict::Deny(m) => Auto::Deny(ByRule::from_matched(&m, &rules), rev),
+            Verdict::Allow(m) if plain && !crate::decision::Flags::of(engine, entry).any() => {
+                Auto::Approve(ByRule::from_matched(&m, &rules), rev)
+            }
+            _ => Auto::Ask,
+        }
     }
 }
 

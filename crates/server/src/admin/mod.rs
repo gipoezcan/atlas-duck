@@ -13,6 +13,7 @@ pub mod maintenance;
 pub mod restore;
 pub mod retention;
 pub mod rotate;
+pub mod rules;
 #[cfg(unix)]
 pub mod socket;
 pub mod stream;
@@ -28,6 +29,9 @@ mod retention_tests;
 #[cfg(test)]
 #[path = "../tests/admin_rotate.rs"]
 mod rotate_tests;
+#[cfg(test)]
+#[path = "../tests/admin_rules.rs"]
+mod rules_tests;
 #[cfg(test)]
 #[path = "../tests/admin.rs"]
 mod tests;
@@ -147,6 +151,15 @@ pub struct AliasArg {
     pub alias: String,
 }
 
+/// `rules add`'s arguments: the web body's own shape (`rules::RuleSpec`).
+pub use crate::rules::RuleSpec as RuleArgs;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IdArg {
+    pub id: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct UsernameArg {
@@ -191,6 +204,9 @@ pub enum Request {
     InstancesList(NoArgs),
     InstancesAdd(InstanceArgs),
     InstancesRemove(AliasArg),
+    RulesList(NoArgs),
+    RulesAdd(RuleArgs),
+    RulesRemove(IdArg),
     UsersList(NoArgs),
     UsersDeactivate(UsernameArg),
     Maintenance(SwitchArg),
@@ -222,6 +238,9 @@ impl Request {
             Request::InstancesList(_) => "instances_list",
             Request::InstancesAdd(_) => "instances_add",
             Request::InstancesRemove(_) => "instances_remove",
+            Request::RulesList(_) => "rules_list",
+            Request::RulesAdd(_) => "rules_add",
+            Request::RulesRemove(_) => "rules_remove",
             Request::UsersList(_) => "users_list",
             Request::UsersDeactivate(_) => "users_deactivate",
             Request::Maintenance(_) => "maintenance",
@@ -289,6 +308,9 @@ pub async fn handle(ctx: &AdminCtx, req: Request) -> Response {
         Request::InstancesList(_) => instances::list(ctx),
         Request::InstancesAdd(a) => instances::add(ctx, a).await,
         Request::InstancesRemove(a) => instances::remove(ctx, &a.alias).await,
+        Request::RulesList(_) => rules::list(ctx),
+        Request::RulesAdd(a) => rules::add(ctx, a).await,
+        Request::RulesRemove(a) => rules::remove(ctx, &a.id).await,
         Request::UsersList(_) => users::list(ctx),
         Request::UsersDeactivate(u) => users::deactivate_by_name(ctx, &u.username).await,
         Request::Maintenance(m) => maintenance::set(ctx, m.on),

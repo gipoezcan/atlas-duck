@@ -1,4 +1,4 @@
-import { type FormEvent, useCallback, useEffect, useState } from 'react';
+import { type FormEvent, type ReactNode, useCallback, useEffect, useState } from 'react';
 
 import type { Dict } from '../../shared/i18n';
 import { useText } from '../../shared/i18n/context';
@@ -158,15 +158,25 @@ function AdminInstances() {
   );
 }
 
-/** The admin instances page (SM-4.1, SM-2.5): admins only; others send no data request. */
-export function Instances() {
+/**
+ * The admin instances page (SM-4.1, SM-2.5): admins only; others send no data request. `children`
+ * (the rules section, M18) are shown below the instances for admins only.
+ */
+export function Instances({ children }: { children?: ReactNode }) {
   const t = useText();
   const session = useSession();
   const admin = session?.roles.includes('admin') ?? false;
   return (
     <main id="main" tabIndex={-1} className="window window-admin">
       <h1>{t.admin.instances.title}</h1>
-      {admin ? <AdminInstances /> : <p role="alert" className="notice notice-danger">{t.admin.instances.admins_only}</p>}
+      {admin ? (
+        <>
+          <AdminInstances />
+          {children}
+        </>
+      ) : (
+        <p role="alert" className="notice notice-danger">{t.admin.instances.admins_only}</p>
+      )}
     </main>
   );
 }

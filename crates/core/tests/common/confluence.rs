@@ -272,6 +272,17 @@ pub fn server_example(op_id: &str) -> Result<Value, String> {
         answer["body"] =
             json!({"storage": {"value": PAGE_EXAMPLE_STORAGE, "representation": "storage"}});
     }
+    if op_id == "confluence.search"
+        && let Some(results) = answer["results"].as_array_mut()
+    {
+        // The instance sends the space under `content.space` (`expand=content.space`); the
+        // released example shows the pruned `space.key`.
+        for r in results {
+            if let Some(space) = r.as_object_mut().and_then(|o| o.remove("space")) {
+                r["content"]["space"] = space;
+            }
+        }
+    }
     Ok(answer)
 }
 

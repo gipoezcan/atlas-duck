@@ -47,6 +47,7 @@ import type {
   ReAnchored,
   ReAnchorFailure,
   RecentItem,
+  RecentRule,
   RedactionContext,
   RedactionOp,
   RedactionReport,
@@ -55,6 +56,8 @@ import type {
   RemovalItem,
   RemovalState,
   RequestDetail,
+  RuleRow,
+  RulesView,
   RestoreCancelAnswer,
   RestoreDone,
   RestoreFailure,
@@ -164,6 +167,12 @@ export const isBatchOutcome = (v: unknown): v is BatchOutcome =>
 
 export const isDenyCount = (v: unknown): v is DenyCount => fields(v, { denied: isNum });
 
+/** A key that core omits when it has nothing to say (`skip_serializing_if`): absent or valid. */
+const optionalStr = (rec: Rec, key: string): boolean => !(key in rec) || isStr(rec[key]);
+
+const isRecentRule = (v: unknown): v is RecentRule =>
+  fields(v, { layer: isStr }) && ['target', 'applies', 'effect'].every((k) => optionalStr(v, k));
+
 export const isRecentItem = (v: unknown): v is RecentItem =>
   fields(v, {
     request_id: isStr,
@@ -176,7 +185,8 @@ export const isRecentItem = (v: unknown): v is RecentItem =>
     error_text: strOrNull,
     needs_attention: isBool,
     acknowledged: isBool,
-  });
+  }) &&
+  (!('decided_by_rule' in v) || isRecentRule(v.decided_by_rule));
 
 const isBlockReason = (v: unknown): v is BlockReason => fields(v, { reason: isStr, path: isStr });
 
@@ -236,6 +246,8 @@ const isProvenanceRow = (v: unknown): v is ProvenanceRow =>
 function isPreviewBody(b: unknown): boolean {
   if (!fields(b, { kind: isStr })) return false;
   if (b.kind !== 'script') return true;
+  // Absent unless the rules removed items from the run's data (M18).
+  if (b.rule_dropped_items !== undefined && !isNum(b.rule_dropped_items)) return false;
   return fields(b, {
     item: (i) => i === 'result' || i === 'error_details',
     view: isPreviewBody,
@@ -420,6 +432,28 @@ export const isRetestOutcome = (v: unknown): v is RetestOutcome => {
     (!('conn' in v.failed) || isStr(v.failed.conn))
   );
 };
+
+export const isRuleRow = (v: unknown): v is RuleRow =>
+  fields(v, {
+    id: isStr,
+    rule: (r) =>
+      fields(r, {
+        instance: isStr,
+        target: isStr,
+        applies: oneOf('read', 'write', 'read_write'),
+        effect: oneOf('allow', 'deny', 'always_ask'),
+      }),
+    instance_known: isBool,
+  });
+
+/** `rules_get` / `rules_set`. */
+export const isRulesView = (v: unknown): v is RulesView =>
+  fields(v, {
+    admin: arrayOf(isRuleRow),
+    user: arrayOf(isRuleRow),
+    unconfirmed_allows: isBool,
+    unreadable: isBool,
+  });
 
 export const isPruneReport = (v: unknown): v is PruneReport => {
   if (!rec(v)) return false;
@@ -748,6 +782,7 @@ export function toCommandError(raw: unknown): CommandError {
       case 'decision':
       case 'admin':
       case 'settings':
+      case 'rules':
       case 'cli_install':
       case 'removal':
         if (isCoreError(raw.error)) return { kind: raw.kind, error: raw.error };

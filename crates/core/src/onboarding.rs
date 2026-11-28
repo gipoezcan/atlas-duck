@@ -39,7 +39,7 @@ pub const RULE_BATCH: &str =
 pub const RULE_DRY_RUN: &str = "run every new or changed script with `--dry-run=sparse` and `--dry-run=full` first (no approval needed; results come from documented examples, `meta.dry_run: true`), then run it for real once";
 
 /// §12.4 bullet "branch on `status`" (verbatim).
-pub const RULE_STATUS: &str = "branch on `status` + `error.code` + `error.retryable`, never on the exit code alone. Resubmit only if `retryable` is true, with these exceptions: `denied` — resubmit (changed) only if the message asks for a change; `expired` — only if the user asks; `resolution_failed` — fix the named param. `pending` (exit 4, also after `connection_lost`) — `await` the id, never resubmit";
+pub const RULE_STATUS: &str = "branch on `status` + `error.code` + `error.retryable`, never on the exit code alone. Resubmit only if `retryable` is true, with these exceptions: `denied` — resubmit (changed) only if the message asks for a change; `denied_by_rule` — do not resubmit, tell the user a rule blocked it; `expired` — only if the user asks; `resolution_failed` — fix the named param. `pending` (exit 4, also after `connection_lost`) — `await` the id, never resubmit";
 
 /// §12.4 bullet "on `outcome_unknown`" (verbatim).
 pub const RULE_OUTCOME_UNKNOWN: &str = "on `outcome_unknown`, check the target before retrying";

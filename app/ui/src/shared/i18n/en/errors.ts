@@ -29,6 +29,7 @@ export const errors = {
     sandbox_unavailable: 'The script sandbox is not available.',
     result_evicted: 'The result is no longer stored.',
     denied: 'The request was denied.',
+    denied_by_rule: 'Denied by a rule.',
     resolution_failed: 'The request could not be resolved.',
     expired: 'The request expired.',
     cancelled: 'The request was cancelled.',
@@ -86,6 +87,14 @@ export const errors = {
     'api_key/expiry_out_of_range': 'The expiry must be a whole number of days from 1 to 90.',
     'api_key/name_invalid': 'The name must be 1 to 64 characters, without control characters.',
     'api_key/scope_invalid': 'Choose at least one scope.',
+    'rules/invalid': 'The rules were refused: a key, an effect or a repeated rule is not allowed.',
+    'rules/duplicate': 'This rule exists already.',
+    'rules/not_found': 'This rule does not exist (any more).',
+    'rules/read_only': 'The rules cannot be changed right now.',
+    'rules/not_recorded':
+      'The rules were changed, but the change could not be recorded yet. It is recorded with the next change or the next start.',
+    'rules/uncertain':
+      'The change could not be confirmed and may take effect later. Reload to see the saved rules.',
     'store/unavailable': 'The store is not available.',
     'oauth/disabled': 'OAuth is not enabled on this server.',
     'oauth/request_unknown': 'This authorization request is unknown.',

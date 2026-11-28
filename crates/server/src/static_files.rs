@@ -18,7 +18,7 @@ use axum::response::{IntoResponse, Response};
 pub const CSP: &str = "default-src 'self'; frame-src 'self'; script-src 'self'; style-src 'self' 'sha256-QjDb0ujXyJk4o6e18x54ga50tEBTqHBD+DgAUfAsG7I='; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
 
 /// URL path → HTML file of the server build.
-pub const PAGES: [(&str, &str); 10] = [
+pub const PAGES: [(&str, &str); 11] = [
     ("/", "index.html"),
     ("/login", "login.html"),
     ("/approvals", "approvals.html"),
@@ -32,6 +32,8 @@ pub const PAGES: [(&str, &str); 10] = [
     ("/audit", "audit.html"),
     // M14 T20.
     ("/auditor", "auditor.html"),
+    // M18 T14.
+    ("/rules", "rules.html"),
 ];
 
 /// The web dir and the user guide's page table (`<dir>/docs/<lang>/manifest.json`, read once).

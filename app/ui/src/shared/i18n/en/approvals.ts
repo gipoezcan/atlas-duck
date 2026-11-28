@@ -369,4 +369,22 @@ export const approvals = {
     outcome_unknown: 'outcome unknown',
     awaiting_approval: 'returned for re-review',
   },
+  /** M18: the line under a row the rules decided without a person, by what the rule did. */
+  by_rule_labels: {
+    released: 'Released by rule',
+    approved: 'Approved by rule',
+    denied: 'Denied by rule',
+  },
+  /** M18: the rule behind it, as `Rule: PROJ (read, you)`; only the layer when core knows no more. */
+  rule_line: (target: string, applies: string, layer: string) => `Rule: ${target} (${applies}, ${layer})`,
+  rule_line_layer: (layer: string) => `Rule: ${layer}`,
+  rule_applies: {
+    read: 'read',
+    write: 'write',
+    read_write: 'read & write',
+  },
+  rule_layers: {
+    admin: 'admin',
+    user: 'you',
+  },
 } as const;

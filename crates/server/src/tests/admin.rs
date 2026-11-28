@@ -23,17 +23,17 @@ use crate::store::{PatRecord, Sealed};
 
 const LIMIT: Duration = Duration::from_secs(60);
 
-async fn within<T>(f: impl std::future::Future<Output = T>) -> T {
+pub(super) async fn within<T>(f: impl std::future::Future<Output = T>) -> T {
     tokio::time::timeout(LIMIT, f).await.expect("timed out")
 }
 
-struct T {
-    env: Env,
-    ctx: Arc<AdminCtx>,
+pub(super) struct T {
+    pub(super) env: Env,
+    pub(super) ctx: Arc<AdminCtx>,
     clock: Arc<ManualClock>,
 }
 
-fn harness() -> T {
+pub(super) fn harness() -> T {
     let env = Env::new();
     let clock = ManualClock::at(1_800_000_000);
     let mut deps = env.deps();
@@ -90,7 +90,7 @@ async fn call_raw(ctx: &Arc<AdminCtx>, line: &[u8]) -> Response {
     serde_json::from_slice(&out).unwrap()
 }
 
-async fn call(ctx: &Arc<AdminCtx>, req: Value) -> Response {
+pub(super) async fn call(ctx: &Arc<AdminCtx>, req: Value) -> Response {
     call_raw(ctx, req.to_string().as_bytes()).await
 }
 

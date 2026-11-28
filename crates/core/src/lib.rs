@@ -54,6 +54,8 @@ pub mod proxy;
 pub mod reconcile;
 /// Redaction engine: drops with copies and mirrors, masks in the canonical match form (§5.3).
 pub mod redact;
+/// M18 allow/deny rules for Jira projects and Confluence spaces.
+pub mod rules;
 /// The live script runs (PD-81, §9.6).
 pub mod running;
 /// `SettingsAdmin` (M6 Δ3): limits, attention mode, retention, legal hold, prune, verify now.
@@ -104,7 +106,7 @@ pub use credentials::KeychainCredentials;
 pub use decision::{
     BatchFailure, BatchItem, BatchOutcome, Decision, DecisionApi, DecisionError, DecisionKind,
     DecisionOutcome, DenyDetails, PreviewDelivery, QueueItem, RELEASE_BLOCKED_INTERNAL, RawPage,
-    RecentItem, RedactionContext, RedactionReport, RequestDetail, SessionKey,
+    RecentItem, RecentRule, RedactionContext, RedactionReport, RequestDetail, SessionKey,
 };
 pub use edit::Edits;
 pub use engine::script::{

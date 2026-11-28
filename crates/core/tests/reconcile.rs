@@ -237,6 +237,8 @@ async fn start_order_and_pats_deleted() -> TestResult {
             "append:APP_START",
             "append:INSTANCE_STATE_CHANGED",
             "append:INSTANCE_STATE_CHANGED",
+            // M18: the rule set in force closes the start batch.
+            "append:RULES_LOADED",
             // PD-46: the field-name cache's start fill follows APP_START (start, result).
             "append:SYSTEM_FETCH",
             "append:SYSTEM_FETCH",
@@ -251,7 +253,7 @@ async fn start_order_and_pats_deleted() -> TestResult {
     assert_eq!(
         calls.len(),
         1,
-        "APP_START and the needs_token records are one batch"
+        "APP_START, the needs_token records and RULES_LOADED are one batch"
     );
     assert_eq!(
         calls[0].iter().map(|e| e.event_type).collect::<Vec<_>>(),
@@ -259,6 +261,7 @@ async fn start_order_and_pats_deleted() -> TestResult {
             EventType::APP_START,
             EventType::INSTANCE_STATE_CHANGED,
             EventType::INSTANCE_STATE_CHANGED,
+            EventType::RULES_LOADED,
         ]
     );
     let headers = h.store().recent_headers(Duration::from_secs(3600))?;

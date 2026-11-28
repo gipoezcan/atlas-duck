@@ -33,7 +33,7 @@ Status: accepted 2026-10-26 (design interview with the product owner). Extends `
 
 ## SM-5 Approvals
 
-- SM-5.1 Every write requires the owning user's approval, exactly as the base spec (pending queue, expiry, decisions, audit records). No pre-approval rules in M12–M14.
+- SM-5.1 Every write requires the owning user's approval, exactly as the base spec (pending queue, expiry, decisions, audit records). No pre-approval rules in M12–M14. [2026-11-27, M18] Rules (spec `2026-11-27-allow-deny-rules-design.md`, ADR 0005) are the one exception: a user's allow and deny rules and the admin's deny and always-ask rules can decide a request, each decision audited in the user's chain with the deciding rule.
 - SM-5.2 The approvals page lives in the web UI; open tabs receive new items over server-sent events and raise a browser (Web Notifications API) notification when permission was granted. No email/chat notifications.
 - SM-5.3 When a user has no open session, the request waits until its base-spec expiry; the agent's response carries `approval_url` (deep link to the item) so the agent can tell the user.
 
@@ -41,7 +41,7 @@ Status: accepted 2026-10-26 (design interview with the product owner). Extends `
 
 - SM-6.1 Storage: one store directory per user (the M2 store, unchanged on-disk format) under the data volume, plus one server store (sessions, API key hashes, instances, roles cache, server anchor chain). One replica, ReadWriteOnce volume, `Recreate` rollout (ADR 0003). Storage access goes through a trait so a PostgreSQL backend can follow later.
 - SM-6.2 Keys: each user store has a random data key; it is wrapped by the master key (AES-256-GCM key wrap, versioned). The master key is read from a mounted Kubernetes Secret file (`ATLAS_DUCK_MASTER_KEY_FILE`), never from an env var, CI variable or image layer (ADR 0002). Rotation re-wraps all data keys (admin CLI) and is audited in the server anchor chain. The base spec's keychain modes do not apply in server mode.
-- SM-6.3 Audit: every user has one audit chain (base spec semantics, record kinds and export format unchanged; new kinds `LOGIN`, `API_KEY_CREATED`, `API_KEY_REVOKED`, `AUDITOR_READ`). The server anchor chain records every user chain head at least every 15 minutes and on each user's deactivation; it takes the role of the desktop anchor directory. `verify-export` accepts a server export together with the matching anchor-chain excerpt.
+- SM-6.3 Audit: every user has one audit chain (base spec semantics, record kinds and export format unchanged; new kinds `LOGIN`, `API_KEY_CREATED`, `API_KEY_REVOKED`, `AUDITOR_READ`; [2026-11-27, M18] `RULES_LOADED` in the user chain, and the anchor-chain kinds `RULE_ADDED` and `RULE_REMOVED` for admin rule edits, which are never written to users' chains). The server anchor chain records every user chain head at least every 15 minutes and on each user's deactivation; it takes the role of the desktop anchor directory. `verify-export` accepts a server export together with the matching anchor-chain excerpt.
 - SM-6.4 Users see and export only their own chain. Auditors can browse and export any user's chain; every auditor read/export writes `AUDITOR_READ` into the auditor's own chain and the anchor chain's operational log. Admins get no audit read access.
 - SM-6.5 Offboarding: a user who is disabled or gone from the directory (daily check, or admin CLI `deactivate`) loses all PATs and API keys immediately; the chain stays for auditors for the retention period (setting, default 365 days) and is then deleted, recorded in the anchor chain.
 - SM-6.6 No import of desktop data; server users start with a fresh chain.
@@ -72,4 +72,4 @@ Status: accepted 2026-10-26 (design interview with the product owner). Extends `
 
 ## SM-11 Later (not planned)
 
-Pre-approval rules; Teams/Slack/email notifications; PostgreSQL backend and HA; desktop data import; Kerberos/SPNEGO SSO; Atlassian OAuth/impersonation.
+[2026-11-27: pre-approval rules moved out of this list, built as M18 allow/deny rules, see ADR 0005.] Teams/Slack/email notifications; PostgreSQL backend and HA; desktop data import; Kerberos/SPNEGO SSO; Atlassian OAuth/impersonation.

@@ -78,6 +78,10 @@ Agents call the `atlas-duck` command from a terminal. The section "Command line"
 
 After an install, open a new terminal and restart your MCP clients so they find the command. If `~/.local/bin` is not on the PATH of your terminals, Settings tells you to add it. If you move or rename the AppImage file, choose "Install CLI to PATH" again: until then the wrapper reports that the AppImage was not found.
 
+## Rules {#rules}
+
+The section "Rules" in Settings lists your allow and deny rules for Jira projects and Confluence spaces. A rule names an instance, a project or space key, what it applies to (read, write or read and write) and an effect (allow or deny). Add a rule with "Add rule" and take one away with "Remove". Rules an administrator set are listed above yours and cannot be changed here. Anything no rule covers still asks you, and a deny rule wins over an allow rule.
+
 ## Backup and restore {#backup}
 
 The section "Recovery and backup" in Settings protects your audit log.

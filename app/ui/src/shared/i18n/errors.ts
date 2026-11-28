@@ -26,6 +26,7 @@ export const ENVELOPE_ERROR_CODES = [
   'sandbox_unavailable',
   'result_evicted',
   'denied',
+  'denied_by_rule',
   'resolution_failed',
   'expired',
   'cancelled',

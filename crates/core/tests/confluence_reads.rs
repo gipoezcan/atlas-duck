@@ -237,15 +237,15 @@ async fn page_history_version_markdown() -> TestResult {
     assert_eq!(query(only, "status").as_deref(), Some("historical"));
     assert_eq!(
         query(only, "expand").as_deref(),
-        Some("body.storage,version")
+        Some("body.storage,version,space")
     );
     assert!(read_fetched(&h, &id).await?["user_resolutions"].is_object());
 
     // The other two formats apply to the historical body too: `view` swaps the expand, and
     // neither converts.
     for (format, expand) in [
-        ("view", "body.view,version"),
-        ("storage", "body.storage,version"),
+        ("view", "body.view,version,space"),
+        ("storage", "body.storage,version,space"),
     ] {
         let id = queued(
             &h,
@@ -1897,6 +1897,7 @@ async fn search_results_pruned_to_spec_fields() -> TestResult {
                     "excerpt": "About Release checklist",
                     "url": "/display/DOC/Release+checklist",
                     "resultGlobalContainer": {"title": "Docs"},
+                    "space": {"key": "DOC"},
                     "lastModified": "2026-10-06T14:00:00.000+02:00"
                 },
                 {

@@ -1,0 +1,46 @@
+[
+  {
+    "admin": [
+      {
+        "id": "d8031ddc327baedb",
+        "instance_known": true,
+        "rule": {
+          "applies": "read_write",
+          "effect": "always_ask",
+          "instance": "jira-main",
+          "target": "jira_project:SEC"
+        }
+      }
+    ],
+    "unconfirmed_allows": true,
+    "unreadable": false,
+    "user": [
+      {
+        "id": "52ced2b8e868223b",
+        "instance_known": true,
+        "rule": {
+          "applies": "read",
+          "effect": "allow",
+          "instance": "jira-main",
+          "target": "jira_project:ABC"
+        }
+      },
+      {
+        "id": "5b2cef201cb814ea",
+        "instance_known": false,
+        "rule": {
+          "applies": "write",
+          "effect": "deny",
+          "instance": "gone",
+          "target": "confluence_space:~ME"
+        }
+      }
+    ]
+  },
+  {
+    "admin": [],
+    "unconfirmed_allows": false,
+    "unreadable": true,
+    "user": []
+  }
+]

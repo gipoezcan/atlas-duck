@@ -29,6 +29,8 @@
     "allow-restore-begin",
     "allow-restore-cancel",
     "allow-retest-token",
+    "allow-rules-get",
+    "allow-rules-set",
     "allow-settings-apply",
     "allow-settings-get",
     "allow-help-open",

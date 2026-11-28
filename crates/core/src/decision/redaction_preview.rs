@@ -13,13 +13,12 @@ use std::sync::Arc;
 use atlas_duck_audit::AuditError;
 use atlas_duck_preview::CandidateRev;
 use serde::Serialize;
-use serde_json::Value;
 
 use super::{
     DecisionError, MSG_NO_WRITE_REDACTIONS, current_rev, decidable, edit_refused, takes_redactions,
 };
 use crate::engine::cache::{RebuildError, check_redacted, source_body};
-use crate::engine::read::normalizer;
+use crate::engine::read::entry_normalizer;
 use crate::engine::{Engine, script};
 use crate::lifecycle::model::{Kind, ReleaseItem};
 use crate::payloads::InvalidReason;
@@ -100,8 +99,7 @@ pub(super) async fn redaction_preview(
             .blocking(move |p| Ok(source_body(p, &rid, script::normalizer())))
             .await
     } else {
-        let params = entry.validated.as_ref().map_or(&Value::Null, |v| &v.params);
-        let normalize = normalizer(spec, params);
+        let normalize = entry_normalizer(&entry);
         engine
             .blocking(move |p| Ok(source_body(p, &rid, normalize)))
             .await

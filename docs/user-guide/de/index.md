@@ -23,7 +23,8 @@ Für Sie funktionieren beide Modi gleich. Diese Begriffe kehren auf jeder Seite 
 | Agent | Ein KI-Programm, das über atlas-duck in Ihrem Auftrag handelt. Es schlägt Schreibvorgänge vor, gibt aber nie etwas frei. |
 | Instanz | Ein Jira- oder Confluence-Data-Center-Server, mit dem atlas-duck spricht, bekannt unter einem Alias. |
 | Persönliches Zugriffstoken (PAT) | Ihr eigenes Jira- oder Confluence-Token. atlas-duck handelt immer als Sie, nie als gemeinsames Dienstkonto. |
-| Freigabe | Ihr ausdrückliches Ja oder Nein zu einem vorgeschlagenen Schreibvorgang, bevor er eine Instanz erreicht. Jeder Schreibvorgang braucht eine, in beiden Modi. |
+| Freigabe | Ihr ausdrückliches Ja oder Nein zu einem vorgeschlagenen Schreibvorgang, bevor er eine Instanz erreicht. Jeder Schreibvorgang braucht eine, in beiden Modi, es sei denn, eine von Ihnen festgelegte Regel entscheidet. |
+| Regel | Eine Einstellung für ein Jira-Projekt oder einen Confluence-Bereich, die Anfragen dort ohne Rückfrage genehmigt, freigibt oder ablehnt. Siehe [Regeln](rules). |
 | Audit-Kette | Ihr manipulationssicherer Nachweis über alles, was atlas-duck für Sie getan hat. Jeder Benutzer hat eine, in beiden Modi. |
 
 ::: server
@@ -42,7 +43,7 @@ Im Servermodus kommen drei weitere Begriffe hinzu:
 
 1. Ein Agent bittet atlas-duck um etwas, zum Beispiel ein Jira-Ticket zu lesen oder zu ändern.
 2. Die Anfrage erscheint in Ihren Freigaben. Noch erreicht nichts die Instanz.
-3. Sie entscheiden. Sie geben einen Schreibvorgang frei, übergeben das Ergebnis eines Lesezugriffs oder eines Skripts an den Agent oder lehnen die Anfrage ab. Ein Agent kann nie etwas freigeben.
+3. Sie entscheiden. Sie geben einen Schreibvorgang frei, übergeben das Ergebnis eines Lesezugriffs oder eines Skripts an den Agent oder lehnen die Anfrage ab. Ein Agent kann nie etwas freigeben. Deckt eine von Ihnen festgelegte [Regel](rules) die Anfrage ab, entscheidet stattdessen die Regel, und die Entscheidung wird mit ihr festgehalten.
 4. Nach Ihrer Freigabe sendet atlas-duck die Anfrage als Sie an die Instanz, mit Ihrem eigenen persönlichen Zugriffstoken.
 5. atlas-duck hält fest, was geschehen ist, und zwar in Ihrer Audit-Kette.
 

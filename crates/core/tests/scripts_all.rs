@@ -1159,3 +1159,99 @@ async fn i22_all_confluence_absent_next_ends_paging() -> TestResult {
     );
     Ok(())
 }
+
+// ---- M18 Task 11: rules strip every page ---------------------------------------------------------
+
+const ALLOW_ABC_DENY_SEC: &str = r#"
+[[rules]]
+instance = "jira-main"
+target = "jira_project:ABC"
+applies = "read"
+effect = "allow"
+
+[[rules]]
+instance = "jira-main"
+target = "jira_project:SEC"
+applies = "read"
+effect = "deny"
+"#;
+
+/// A search whose five issues alternate between a denied and an allowed project, served by
+/// `startAt`/`maxResults`: ABC-1, SEC-2, SEC-3, ABC-4, ABC-5 (`total` 5).
+struct Mixed(ResponseTemplate);
+
+impl Respond for Mixed {
+    fn respond(&self, r: &Request) -> ResponseTemplate {
+        let body: Value = serde_json::from_slice(&r.body).unwrap_or(Value::Null);
+        let start = usize::try_from(body["startAt"].as_u64().unwrap_or(0)).unwrap_or(0);
+        let size = usize::try_from(body["maxResults"].as_u64().unwrap_or(50)).unwrap_or(50);
+        let all = ["ABC-1", "SEC-2", "SEC-3", "ABC-4", "ABC-5"];
+        let issues: Vec<Value> = all
+            .iter()
+            .enumerate()
+            .skip(start)
+            .take(size)
+            .map(|(i, k)| json!({"id": (i + 1).to_string(), "key": k, "fields": {"summary": k}}))
+            .collect();
+        self.0.clone().set_body_raw(
+            json!({"startAt": start, "maxResults": size, "total": all.len(), "issues": issues})
+                .to_string(),
+            "application/json",
+        )
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn script_all_pages_stripped_and_total_consistent() -> TestResult {
+    let runner = FakeScriptRunner::new(vec![ScriptPlan::new(
+        vec![search_all(1, 2)],
+        result_end(json!(1)),
+    )]);
+    let h = Harness::builder()
+        .jira("jira-main")
+        .scripts(runner.clone())
+        .extra_config(ALLOW_ABC_DENY_SEC)
+        .start()
+        .await?;
+    let mock = h.mock("jira-main").ok_or("no jira mock")?;
+    Mock::given(method("POST"))
+        .and(path(mock.path("/rest/api/2/search")))
+        .respond_with(Mixed(mock.response(200)))
+        .mount(mock.server())
+        .await;
+    let id = submit(&h, json!({ "source": SRC })).await?;
+    h.queued(&id, 20_000).await.ok_or("never queued")?;
+    let result = match runner.results().as_slice() {
+        [HostCallResult::Ok(v)] => v.clone(),
+        other => return Err(format!("unexpected answers: {:?}", outline(other)).into()),
+    };
+    // Every page is stripped, and what the script got is all it is told about: the items and a
+    // total that counts them, from the first page to the last.
+    assert_eq!(keys(&result), ["ABC-1", "ABC-4", "ABC-5"]);
+    assert_eq!(result["total"], 3, "{result}");
+    assert!(!result.to_string().contains("SEC-"), "{result}");
+
+    // One record per page: each lists what its own page lost, and keeps the raw answer.
+    let calls = script_calls(&h, &id).await?;
+    assert_eq!(calls.len(), 3);
+    assert_eq!(
+        calls[0]["rule_drops"],
+        json!({"items": ["SEC-2"], "refs": []})
+    );
+    assert_eq!(
+        calls[1]["rule_drops"],
+        json!({"items": ["SEC-3"], "refs": []})
+    );
+    assert!(calls[2].get("rule_drops").is_none(), "{}", calls[2]);
+    assert!(calls[0].to_string().contains("SEC-2"), "the record is raw");
+
+    // The release view counts the run's drops.
+    let p = h.approver().open(&id).map_err(de)?.preview;
+    match p.body {
+        PreviewBody::Script {
+            rule_dropped_items, ..
+        } => assert_eq!(rule_dropped_items, 2),
+        other => return Err(format!("not a script body: {other:?}").into()),
+    }
+    Ok(())
+}

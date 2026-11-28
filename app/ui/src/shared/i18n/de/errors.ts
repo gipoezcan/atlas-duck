@@ -26,6 +26,7 @@ export const errors: Dict['errors'] = {
     sandbox_unavailable: 'Die Skript-Sandbox ist nicht verfügbar.',
     result_evicted: 'Das Ergebnis ist nicht mehr gespeichert.',
     denied: 'Die Anfrage wurde abgelehnt.',
+    denied_by_rule: 'Durch eine Regel abgelehnt.',
     resolution_failed: 'Die Anfrage konnte nicht aufgelöst werden.',
     expired: 'Die Anfrage ist abgelaufen.',
     cancelled: 'Die Anfrage wurde storniert.',
@@ -80,6 +81,15 @@ export const errors: Dict['errors'] = {
     'api_key/expiry_out_of_range': 'Das Ablaufdatum muss eine ganze Zahl von Tagen zwischen 1 und 90 sein.',
     'api_key/name_invalid': 'Der Name muss 1 bis 64 Zeichen lang sein und darf keine Steuerzeichen enthalten.',
     'api_key/scope_invalid': 'Wählen Sie mindestens einen Geltungsbereich.',
+    'rules/invalid':
+      'Die Regeln wurden zurückgewiesen: Ein Schlüssel, eine Wirkung oder eine doppelte Regel ist nicht erlaubt.',
+    'rules/duplicate': 'Diese Regel gibt es schon.',
+    'rules/not_found': 'Diese Regel gibt es nicht (mehr).',
+    'rules/read_only': 'Die Regeln lassen sich gerade nicht ändern.',
+    'rules/not_recorded':
+      'Die Regeln wurden geändert, die Änderung konnte aber noch nicht protokolliert werden. Sie wird mit der nächsten Änderung oder dem nächsten Start protokolliert.',
+    'rules/uncertain':
+      'Die Änderung konnte nicht bestätigt werden und wird möglicherweise später wirksam. Laden Sie neu, um die gespeicherten Regeln zu sehen.',
     'store/unavailable': 'Der Speicher ist nicht verfügbar.',
     'oauth/disabled': 'OAuth ist auf diesem Server nicht aktiviert.',
     'oauth/request_unknown': 'Diese Autorisierungsanfrage ist unbekannt.',

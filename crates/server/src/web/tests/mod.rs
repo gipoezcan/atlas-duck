@@ -40,6 +40,8 @@ mod mcp;
 mod oauth;
 /// M15 T4: `PUT /api/me/preferences` and `lang_pref` in `/api/session`.
 mod prefs;
+/// M18 T14: `GET/PUT /api/me/rules`.
+mod rules;
 
 const ORIGIN: &str = "https://duck.example.test";
 const T0: i64 = 1_800_000_000;
@@ -1422,6 +1424,13 @@ async fn pending_read(h: &H, user: &str, mock: &MockDc) -> String {
 }
 
 async fn submit_read(h: &H, user: &str) -> String {
+    let env = submit_read_envelope(h, user).await;
+    assert_eq!(env["status"], "pending", "{env}");
+    env["request_id"].as_str().unwrap().to_owned()
+}
+
+/// The envelope of an agent's read of `ABC-1` on `work` (whatever its status).
+async fn submit_read_envelope(h: &H, user: &str) -> Value {
     let uid = user_id_for(user);
     let rt = h
         .registry
@@ -1458,9 +1467,7 @@ async fn submit_read(h: &H, user: &str) -> String {
             },
         )
         .await;
-    let env = serde_json::to_value(&reply.envelope).unwrap();
-    assert_eq!(env["status"], "pending", "{env}");
-    env["request_id"].as_str().unwrap().to_owned()
+    serde_json::to_value(&reply.envelope).unwrap()
 }
 
 async fn jira_mock() -> MockDc {

@@ -337,6 +337,8 @@ function answer(cmd: string, args: Record<string, unknown>): Promise<Json> {
     case 'credential_window_open': return Promise.resolve(null);
     case 'settings_get': return pinned('settings_get').then(withTokenStates);
     case 'settings_apply': return reply(cmd, 'settings_get', (l) => (l[0] as { settings: unknown }).settings);
+    case 'rules_get':
+    case 'rules_set': return reply(cmd, 'rules_view');
     case 'instance_add':
     case 'instance_change_url':
     case 'instance_confirm_config':

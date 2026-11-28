@@ -43,6 +43,8 @@ vi.mock('../shared/ipc/invoke', () => ({
   cliInstall: vi.fn(),
   cliUninstall: vi.fn(),
   settingsGet: vi.fn(),
+  rulesGet: vi.fn(() => Promise.resolve({ admin: [], user: [] })),
+  rulesSet: vi.fn(),
   settingsApply: vi.fn(),
   instanceAdd: vi.fn(),
   instanceChangeUrl: vi.fn(),

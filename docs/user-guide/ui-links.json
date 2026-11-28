@@ -11,6 +11,7 @@
   "desktop_sections": {
     "settings/language": "settings#language",
     "settings/cli": "settings#cli-install",
+    "settings/rules": "settings#rules",
     "audit/verification": "audit#verify",
     "audit/jobs": "audit#export"
   },
@@ -24,6 +25,7 @@
     "/oauth/consent": "agents-server#oauth-consent",
     "/connected-apps": "agents-server#connected-apps",
     "/audit": "audit#audit-log",
-    "/auditor": "auditor#auditor-role"
+    "/auditor": "auditor#auditor-role",
+    "/rules": "rules#rules"
   }
 }

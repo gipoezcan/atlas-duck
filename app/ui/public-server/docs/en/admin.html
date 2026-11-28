@@ -30,6 +30,7 @@
 <li><a href="/docs/en/scripts">Scripts</a></li>
 <li><a href="/docs/en/audit">Audit log</a></li>
 <li><a href="/docs/en/settings">Settings</a></li>
+<li><a href="/docs/en/rules">Rules</a></li>
 <li><a href="/docs/en/admin" aria-current="page">Administration</a>
 <ul>
 <li><a href="#users-and-roles">Users and roles</a></li>
@@ -72,6 +73,7 @@
 <p>Choose &quot;Add instance&quot;. The messages tell you what is wrong: the alias exists already, the instance is not valid, or the change failed.</p>
 <p>&quot;Remove&quot; removes an instance for everybody. atlas-duck asks first: &quot;Remove the instance ALIAS? Every user's token for this instance will be deleted.&quot; Each user must then store a new token if the instance comes back. Removing is recorded in the audit log of each affected user.</p>
 <p>Instances can also be managed from the command line inside the server container with <code>admin instances list</code>, <code>add</code> and <code>remove</code>.</p>
+<p>On the same page, &quot;Rules for all users&quot; lets you deny a Jira project or Confluence space for everybody, or make every user decide for it; see <a href="/docs/en/rules#admin-rules">Rules for all users</a>.</p>
 <h2 id="maintenance">Maintenance</h2>
 <p>Some work needs the server to stand still, for example restoring a backup. The operator switches the server into maintenance mode with <code>admin maintenance on</code>. While it is on, every page and request except the health probes and the metrics answers with 503, and the pages say &quot;The server is in maintenance.&quot; Nothing is lost; try again later. The operator switches maintenance off after the work.</p>
 <p>What the operator does is described in the operations documents that come with the server: backup and restore, rotating the master key, offboarding and the daily retention sweep. They need access to the server container and are not part of the web pages. If maintenance takes longer than expected, ask your operator.</p>

@@ -21,7 +21,12 @@ no-default-features = false
 # example proc-macro-error under gtk-rs 0.18, pulled in by Tauri on Linux)
 # cannot be replaced by this project. cargo-audit still prints it as a warning.
 unmaintained = "workspace"
-ignore = []
+ignore = [
+    # chrono is unmaintained (2026-11) and has no successor release yet; it is used
+    # only for date formatting and parsing in atlassian/audit/core/server, no
+    # vulnerability is reported. Replace it (jiff/time) in a planned change.
+    { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained, no safe upgrade; replacement planned" },
+]
 
 [licenses]
 # Plan choice (spec silent on the list).

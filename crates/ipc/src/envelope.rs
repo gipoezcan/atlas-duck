@@ -47,6 +47,7 @@ pub enum ErrorCode {
     SandboxUnavailable,
     ResultEvicted,
     Denied,
+    DeniedByRule,
     ResolutionFailed,
     Expired,
     Cancelled,
@@ -57,7 +58,7 @@ pub enum ErrorCode {
 
 impl ErrorCode {
     /// Every code, in §4.2 order.
-    pub const ALL: [ErrorCode; 30] = [
+    pub const ALL: [ErrorCode; 31] = [
         ErrorCode::Usage,
         ErrorCode::Validation,
         ErrorCode::MarkdownPlaceholders,
@@ -82,6 +83,7 @@ impl ErrorCode {
         ErrorCode::SandboxUnavailable,
         ErrorCode::ResultEvicted,
         ErrorCode::Denied,
+        ErrorCode::DeniedByRule,
         ErrorCode::ResolutionFailed,
         ErrorCode::Expired,
         ErrorCode::Cancelled,
@@ -181,7 +183,7 @@ mod tests {
     use super::*;
 
     /// The §4.2 list, copied verbatim and in order.
-    const SPEC_CODES: [&str; 30] = [
+    const SPEC_CODES: [&str; 31] = [
         "usage",
         "validation",
         "markdown_placeholders",
@@ -206,6 +208,7 @@ mod tests {
         "sandbox_unavailable",
         "result_evicted",
         "denied",
+        "denied_by_rule",
         "resolution_failed",
         "expired",
         "cancelled",

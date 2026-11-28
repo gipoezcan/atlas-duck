@@ -30,6 +30,7 @@
 <li><a href="/docs/en/scripts">Scripts</a></li>
 <li><a href="/docs/en/audit">Audit log</a></li>
 <li><a href="/docs/en/settings">Settings</a></li>
+<li><a href="/docs/en/rules">Rules</a></li>
 <li><a href="/docs/en/admin">Administration</a></li>
 <li><a href="/docs/en/auditor">Auditor</a></li>
 <li><a href="/docs/en/troubleshooting">Troubleshooting</a></li>
@@ -111,6 +112,8 @@
 <p>The outcome is known, but the result is no longer stored. Exit 10. For reads and scripts the agent can submit the request again. Do not simply repeat a write: its outcome was already decided, and it may have failed. Check the target in Jira or Confluence first.</p>
 <h3 id="err-denied"><code>denied</code></h3>
 <p>You denied the request. The message holds your reason. Exit 3, not retryable. The agent should resubmit only when the reason asks for a change. See <a href="/docs/en/approvals#approve-or-deny">Approve, release or deny</a>.</p>
+<h3 id="err-denied-by-rule"><code>denied_by_rule</code></h3>
+<p>A rule decided the request, and no person looked at it. The rule was set by you or by an admin: <code>details.layer</code> is <code>user</code> or <code>admin</code> and tells which. The message does not name the rule. Exit 3, not retryable. The agent should tell you that a rule blocked the request and not try to get around it. To see your own rules, open the Rules page. For an admin rule, ask your admin.</p>
 <h3 id="err-resolution-failed"><code>resolution_failed</code></h3>
 <p>A name in the request could not be resolved, for example a user, a field or a project that does not exist under that name. Exit 3 when you attached it as a hint to a deny. The <code>details</code> name the parameter and may list candidates. The agent should fix the named parameter.</p>
 <h3 id="err-expired"><code>expired</code></h3>
@@ -220,6 +223,19 @@
 <p>HTTP 400. The name must be 1 to 64 characters long and contain no control characters.</p>
 <h3 id="err-api-key-scope-invalid"><code>api_key/scope_invalid</code></h3>
 <p>HTTP 400. Choose at least one scope, and only known ones.</p>
+<h3 id="err-rules-invalid"><code>rules/invalid</code></h3>
+<p>HTTP 400. The rules were refused and nothing was saved. A key is not a valid Jira project or Confluence space key, an effect is not allowed for your rules (you can only allow or deny), a rule appears twice, a rule names no instance or one that is too long, or there are too many rules (more than 200). Check the list on the <a href="/docs/en/rules#rules">Rules</a> page.</p>
+<h3 id="err-rules-duplicate"><code>rules/duplicate</code></h3>
+<p>HTTP 409. An administrator rule with the same instance, target, scope and effect exists already. Nothing was changed.</p>
+<h3 id="err-rules-not-found"><code>rules/not_found</code></h3>
+<p>HTTP 404. No administrator rule has this id. It may have been removed already. Reload the list.</p>
+<h3 id="err-rules-read-only"><code>rules/read_only</code></h3>
+<p>HTTP 409. The rules cannot be changed right now, and nothing was changed. The configuration of your account is newer than this server or cannot be read. Try again later, and tell your administrator if it persists.</p>
+<h3 id="err-rules-not-recorded"><code>rules/not_recorded</code></h3>
+<p>HTTP 503. The rules were saved and are already in force, but their entry in the audit log could not be written yet. It is added with the next change or the next start. Reload the page to see the list in force.</p>
+<h3 id="err-rules-uncertain"><code>rules/uncertain</code></h3>
+<p>HTTP 503. The change could not be confirmed. The server could not apply it and could not put the previous rules back either, so the saved list may be the new one and take effect later, for example at your next start. Reload the page: it shows the rules that are saved, and those are the ones that will apply. Change them again if they are not what you want.</p>
+<p>Administrators also see this code when they change an administrator rule: the change is saved and applies to new sessions, but some running sessions could not confirm it. Read the list again, and repeat the change or ask the affected users to sign in again if a rule must apply at once.</p>
 <h3 id="err-store-unavailable"><code>store/unavailable</code></h3>
 <p>HTTP 503. The store is not available. Try again in a moment. If it persists, tell your administrator.</p>
 <h3 id="err-oauth-disabled"><code>oauth/disabled</code></h3>

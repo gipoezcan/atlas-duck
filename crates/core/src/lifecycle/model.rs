@@ -122,6 +122,15 @@ pub enum Event {
     Approve {
         rev: u64,
     },
+    /// Rule-driven release: like `Release`, but does not require the revision to be opened.
+    AutoRelease {
+        rev: u64,
+        redacted: bool,
+    },
+    /// Rule-driven approve: like `Approve`, but does not require the revision to be opened.
+    AutoApprove {
+        rev: u64,
+    },
     Edit {
         rev: u64,
         target_or_baseline_changed: bool,
@@ -353,11 +362,14 @@ pub fn step(m: &mut Model, e: Event) -> Result<Applied, Rejection> {
         }
         (P::AwaitingRelease(_) | P::AwaitingApproval(_), E::CandidateChanged) => m.bump(),
 
-        (P::AwaitingRelease(item), E::Release { rev, redacted }) => {
+        (
+            P::AwaitingRelease(item),
+            E::Release { rev, redacted } | E::AutoRelease { rev, redacted },
+        ) => {
             if rev != m.rev {
                 return Err(Rejection::StaleRev { current: m.rev });
             }
-            if !m.opened {
+            if !m.opened && !matches!(e, E::AutoRelease { .. }) {
                 return Err(Rejection::NotOpened);
             }
             if !m.approvable {
@@ -382,11 +394,11 @@ pub fn step(m: &mut Model, e: Event) -> Result<Applied, Rejection> {
             done(m, Terminal::Denied);
         }
 
-        (P::AwaitingApproval(hold), E::Approve { rev }) => {
+        (P::AwaitingApproval(hold), E::Approve { rev } | E::AutoApprove { rev }) => {
             if rev != m.rev {
                 return Err(Rejection::StaleRev { current: m.rev });
             }
-            if !m.opened {
+            if !m.opened && !matches!(e, E::AutoApprove { .. }) {
                 return Err(Rejection::NotOpened);
             }
             if hold != Hold::Preview || !m.approvable {
@@ -607,9 +619,11 @@ mod tests {
             E::Expire => 27,
             E::AuditFailure => 28,
             E::Crash => 29,
+            E::AutoRelease { .. } => 30,
+            E::AutoApprove { .. } => 31,
         }
     }
-    const EVENT_VARIANTS: usize = 30;
+    const EVENT_VARIANTS: usize = 32;
 
     /// Same guard for `Phase`: a new phase must be added to `all_phases` and `targets`.
     fn phase_index(p: Phase) -> usize {
@@ -680,6 +694,15 @@ mod tests {
                 redacted: true,
             },
             E::Approve { rev },
+            E::AutoRelease {
+                rev,
+                redacted: false,
+            },
+            E::AutoRelease {
+                rev,
+                redacted: true,
+            },
+            E::AutoApprove { rev },
         ]);
         for target_or_baseline_changed in [false, true] {
             for rerun_enrichment in [false, true] {
@@ -1080,21 +1103,30 @@ mod tests {
             (_, E::CandidateChanged) if decidable => bump(phase),
             (_, E::Deny { .. }) if decidable => done(Terminal::Denied),
             // An outcome item has no redactable content (§5.2 step 6).
-            (P::AwaitingRelease(I::Outcome), E::Release { redacted: true, .. }) => {
-                Err(Rejection::Illegal)
-            }
+            (
+                P::AwaitingRelease(I::Outcome),
+                E::Release { redacted: true, .. } | E::AutoRelease { redacted: true, .. },
+            ) => Err(Rejection::Illegal),
             (
                 P::AwaitingRelease(i),
                 E::Release {
                     redacted: false, ..
+                }
+                | E::AutoRelease {
+                    redacted: false, ..
                 },
             ) => done(Terminal::Released(i)),
-            (P::AwaitingRelease(i), E::Release { redacted: true, .. }) => {
-                done(Terminal::ReleasedRedacted(i))
-            }
+            (
+                P::AwaitingRelease(i),
+                E::Release { redacted: true, .. } | E::AutoRelease { redacted: true, .. },
+            ) => done(Terminal::ReleasedRedacted(i)),
             // Only AwaitingApproval(preview) is approvable (inv. 6).
-            (P::AwaitingApproval(Hold::Preview), E::Approve { .. }) => to(P::StaleCheck),
-            (P::AwaitingApproval(_), E::Approve { .. }) => Err(Rejection::NotApprovable),
+            (P::AwaitingApproval(Hold::Preview), E::Approve { .. } | E::AutoApprove { .. }) => {
+                to(P::StaleCheck)
+            }
+            (P::AwaitingApproval(_), E::Approve { .. } | E::AutoApprove { .. }) => {
+                Err(Rejection::NotApprovable)
+            }
             (
                 P::AwaitingApproval(_),
                 E::Edit {
@@ -1971,6 +2003,86 @@ mod tests {
     }
 
     #[test]
+    fn auto_release_needs_no_open_but_needs_approvable() -> TestResult {
+        let mut m = run(Kind::Read, &read_to(ReleaseItem::Result))?;
+        let ev = E::AutoRelease {
+            rev: 1,
+            redacted: false,
+        };
+        assert!(!m.opened());
+        // Not approvable yet: rejected, nothing changes.
+        rejects(&mut m, ev, Rejection::NotApprovable)?;
+        // The manual release stays gated on the open.
+        m.set_approvable(true);
+        rejects(
+            &mut m,
+            E::Release {
+                rev: 1,
+                redacted: false,
+            },
+            Rejection::NotOpened,
+        )?;
+        let a = ok(&mut m, ev)?;
+        assert!(a.became_terminal);
+        assert_eq!(m.phase(), P::Done(Terminal::Released(ReleaseItem::Result)));
+        Ok(())
+    }
+
+    #[test]
+    fn auto_release_stale_rev_rejected() -> TestResult {
+        let mut m = run(Kind::Read, &read_to(ReleaseItem::Result))?;
+        m.set_approvable(true);
+        rejects(
+            &mut m,
+            E::AutoRelease {
+                rev: 0,
+                redacted: false,
+            },
+            Rejection::StaleRev { current: 1 },
+        )?;
+        // Redacting an outcome item stays illegal.
+        let mut o = run(Kind::Read, &read_to(ReleaseItem::Outcome))?;
+        o.set_approvable(true);
+        rejects(
+            &mut o,
+            E::AutoRelease {
+                rev: 1,
+                redacted: true,
+            },
+            Rejection::Illegal,
+        )?;
+        Ok(())
+    }
+
+    #[test]
+    fn auto_approve_needs_preview_hold_and_approvable() -> TestResult {
+        let mut m = run(Kind::Write, &write_to(Hold::Preview))?;
+        assert!(!m.opened());
+        rejects(&mut m, E::AutoApprove { rev: 1 }, Rejection::NotApprovable)?;
+        rejects(
+            &mut m,
+            E::AutoApprove { rev: 0 },
+            Rejection::StaleRev { current: 1 },
+        )?;
+        let mut h = run(Kind::Write, &write_to(Hold::Collision))?;
+        h.set_approvable(true);
+        rejects(&mut h, E::AutoApprove { rev: 1 }, Rejection::NotApprovable)?;
+        Ok(())
+    }
+
+    #[test]
+    fn auto_approve_moves_to_stale_check() -> TestResult {
+        let mut m = run(Kind::Write, &write_to(Hold::Preview))?;
+        m.set_approvable(true);
+        assert!(!m.opened());
+        let a = ok(&mut m, E::AutoApprove { rev: 1 })?;
+        assert!(!a.became_terminal);
+        assert_eq!(m.phase(), P::StaleCheck);
+        assert!(m.approved_unreturned);
+        Ok(())
+    }
+
+    #[test]
     fn u01_rev_race_rejects_old_rev() -> TestResult {
         let mut m = run(Kind::Read, &read_to(ReleaseItem::Result))?;
         ok(&mut m, E::PreviewShown { rev: 1 })?;
@@ -2006,6 +2118,8 @@ mod tests {
         Shown(RevOff),
         Release(RevOff, bool),
         Approve(RevOff),
+        AutoRelease(RevOff, bool),
+        AutoApprove(RevOff),
         Edit(RevOff, bool, bool),
         Deny(RevOff),
     }
@@ -2024,6 +2138,11 @@ mod tests {
                 redacted,
             },
             T::Approve(o) => E::Approve { rev: r(o) },
+            T::AutoRelease(o, redacted) => E::AutoRelease {
+                rev: r(o),
+                redacted,
+            },
+            T::AutoApprove(o) => E::AutoApprove { rev: r(o) },
             T::Edit(o, a, b) => E::Edit {
                 rev: r(o),
                 target_or_baseline_changed: a,
@@ -2095,6 +2214,8 @@ mod tests {
                     E::PreviewShown { .. }
                         | E::Release { .. }
                         | E::Approve { .. }
+                        | E::AutoRelease { .. }
+                        | E::AutoApprove { .. }
                         | E::Edit { .. }
                         | E::Deny { .. }
                 )
@@ -2109,6 +2230,8 @@ mod tests {
             2 => rev_off().prop_map(T::Shown),
             2 => (rev_off(), any::<bool>()).prop_map(|(o, x)| T::Release(o, x)),
             3 => rev_off().prop_map(T::Approve),
+            2 => (rev_off(), any::<bool>()).prop_map(|(o, x)| T::AutoRelease(o, x)),
+            2 => rev_off().prop_map(T::AutoApprove),
             1 => (rev_off(), any::<bool>(), any::<bool>()).prop_map(|(o, a, b)| T::Edit(o, a, b)),
             1 => rev_off().prop_map(T::Deny),
         ]
@@ -2198,9 +2321,15 @@ mod tests {
                 e
             );
         }
-        // (4) Release/Approve only on the opened current revision, approvable at that moment.
+        // (4) A manual Release/Approve only on the opened current revision; an automatic one needs
+        // no open. Both only while approvable at that moment.
         if matches!(e, E::Release { .. } | E::Approve { .. }) {
             prop_assert_eq!(sh.opened_at, Some(b.rev), "{:?} on an unopened revision", e);
+        }
+        if matches!(
+            e,
+            E::Release { .. } | E::Approve { .. } | E::AutoRelease { .. } | E::AutoApprove { .. }
+        ) {
             prop_assert!(b.approvable, "{:?} accepted while not approvable", e);
         }
         if let E::PreviewShown { rev } = e {
@@ -2212,7 +2341,11 @@ mod tests {
             prop_assert!(b.phase == P::StaleCheck && e == E::StalePassed, "{:?}", e);
         }
         if a.phase == P::StaleCheck && b.phase != P::StaleCheck {
-            prop_assert!(matches!(e, E::Approve { .. }), "{:?} entered StaleCheck", e);
+            prop_assert!(
+                matches!(e, E::Approve { .. } | E::AutoApprove { .. }),
+                "{:?} entered StaleCheck",
+                e
+            );
             prop_assert_eq!(b.phase, P::AwaitingApproval(Hold::Preview));
         }
         // (10) A refresh never fails directly; its failures return to the queue with the prior hold
@@ -2253,7 +2386,7 @@ mod tests {
         }
         // (7) Crash → outcome_unknown iff approved and not returned.
         match e {
-            E::Approve { .. } => sh.approved_live = true,
+            E::Approve { .. } | E::AutoApprove { .. } => sh.approved_live = true,
             E::Stale(_) | E::VersionConflict | E::Deny { .. } | E::Executed(_) => {
                 sh.approved_live = false
             }

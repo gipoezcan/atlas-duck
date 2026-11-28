@@ -27,7 +27,7 @@
 pub mod audit_wire;
 mod batch;
 mod offers;
-mod recent;
+pub(crate) mod recent;
 mod redaction_preview;
 /// The approvals commands' wire types and the UI event table, shared by desktop and server
 /// (M12 PD-206).
@@ -49,7 +49,7 @@ use serde::{Serialize, Serializer};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-pub use recent::RecentItem;
+pub use recent::{RecentItem, RecentRule};
 pub use redaction_preview::RedactionReport;
 
 /// M5 M-11 (PD-90 banner level caution): the header banner of a candidate that failed closed
@@ -67,7 +67,7 @@ pub const SESSION_NO_AGENT_NAME: &str = "(no agent name)";
 use crate::edit::{EditError, Edits, apply_edits};
 use crate::engine::cache::{Candidate, RebuildError, build_redacted, source_body, source_payload};
 use crate::engine::read::{
-    OUTCOME_HINT, ReadContext, caution_count, normalizer, preview_field_names, preview_model,
+    OUTCOME_HINT, ReadContext, caution_count, entry_normalizer, preview_field_names, preview_model,
     release_meta,
 };
 use crate::engine::script;
@@ -80,6 +80,7 @@ use crate::ops::confluence_ext::request_tab_params;
 use crate::ops::{ExecError, MissingField, PreviewModel, op_table};
 use crate::payloads::{self, InvalidReason, ReleasedItem, SubmittedDecision};
 use crate::redact::{BlockReason, RedactionOp};
+use crate::rules::ByRule;
 use crate::similarity::SimHit;
 use crate::validate::{ValidateCtx, ValidationError, echo};
 
@@ -459,13 +460,13 @@ fn decidable(p: Phase) -> bool {
 /// never stored with a revision. Both are Caution; neither disables Approve, both keep the item
 /// out of a batch approval.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-struct Flags {
+pub(crate) struct Flags {
     duplicate_of: Option<String>,
     similar: Option<SimHit>,
 }
 
 impl Flags {
-    fn of(engine: &Engine, e: &RequestEntry) -> Flags {
+    pub(crate) fn of(engine: &Engine, e: &RequestEntry) -> Flags {
         let index = engine.similarity();
         let duplicate_of = index
             .duplicates(&e.params_sha256, &e.head.request_id)
@@ -480,7 +481,7 @@ impl Flags {
         }
     }
 
-    fn any(&self) -> bool {
+    pub(crate) fn any(&self) -> bool {
         self.duplicate_of.is_some() || self.similar.is_some()
     }
 
@@ -586,7 +587,7 @@ fn dry_step(
         return Err((r, snap));
     }
     let mut m = st.model.clone();
-    if st.rebuild_failed {
+    if st.rebuild_failed || st.read.as_ref().is_some_and(|r| r.rule_denied) {
         m.set_approvable(false);
     }
     match step(&mut m, event(&snap)) {
@@ -670,12 +671,7 @@ async fn candidate(
 ) -> Result<Arc<Candidate>, RebuildError> {
     match entry.kind() {
         Kind::Script | Kind::DryRun => engine.candidate(entry, script::normalizer()).await,
-        _ => {
-            let params = entry.validated.as_ref().map_or(&Value::Null, |v| &v.params);
-            engine
-                .candidate(entry, normalizer(entry.spec, params))
-                .await
-        }
+        _ => engine.candidate(entry, entry_normalizer(entry)).await,
     }
 }
 
@@ -990,21 +986,78 @@ async fn release(
     entry: &Arc<RequestEntry>,
     rev: CandidateRev,
 ) -> Result<DecisionOutcome, DecisionError> {
+    release_as(engine, entry, rev, None).await
+}
+
+/// The current revision of a read the rules decided to release: the manual release's machinery
+/// (the same candidate, hash check, `READ_RELEASED` and delivery), as [`Event::AutoRelease`] (no
+/// opened check) with `by_rule` in the record. A step that is refused records nothing: no
+/// person submitted anything, and the item stays for one.
+pub(crate) async fn auto_release(
+    engine: &Arc<Engine>,
+    entry: &Arc<RequestEntry>,
+    by: ByRule,
+) -> Result<DecisionOutcome, DecisionError> {
+    let rev = current_candidate_rev(entry);
+    release_as(engine, entry, rev, Some(&by)).await
+}
+
+/// The revision a decision made without a person binds to: the one current now.
+fn current_candidate_rev(entry: &RequestEntry) -> CandidateRev {
+    let st = entry.state();
+    CandidateRev {
+        counter: st.model.rev(),
+        candidate_hash: st.candidate_hash,
+    }
+}
+
+/// A refusal of the dry step. A person's decision records it (PD-19); a rule's decision does not.
+async fn refuse(
+    engine: &Arc<Engine>,
+    entry: &Arc<RequestEntry>,
+    rej: (Rejection, Snapshot),
+    counter: u64,
+    dec: SubmittedDecision,
+    auto: bool,
+) -> DecisionError {
+    if auto {
+        DecisionError::NotDecidable
+    } else {
+        rejected(engine, entry, rej, counter, dec).await
+    }
+}
+
+async fn release_as(
+    engine: &Arc<Engine>,
+    entry: &Arc<RequestEntry>,
+    rev: CandidateRev,
+    by: Option<&ByRule>,
+) -> Result<DecisionOutcome, DecisionError> {
     let dec = SubmittedDecision::Release;
-    let release = |snap: &Snapshot| Event::Release {
-        rev: rev.counter,
-        redacted: snap.redacted,
+    let auto = by.is_some();
+    let release = |snap: &Snapshot| {
+        if auto {
+            Event::AutoRelease {
+                rev: rev.counter,
+                redacted: snap.redacted,
+            }
+        } else {
+            Event::Release {
+                rev: rev.counter,
+                redacted: snap.redacted,
+            }
+        }
     };
     let event = match dry_step(entry, release, Some(&rev)) {
         Ok(snap) => release(&snap),
-        Err(rej) => return Err(rejected(engine, entry, rej, rev.counter, dec).await),
+        Err(rej) => return Err(refuse(engine, entry, rej, rev.counter, dec, auto).await),
     };
     let c = match candidate(engine, entry).await {
         Ok(c) => c,
         Err(RebuildError::Transient(e)) => return Err(DecisionError::Audit(e)),
         Err(_) => {
             let rej = (Rejection::NotApprovable, snapshot(&entry.state()));
-            return Err(rejected(engine, entry, rej, rev.counter, dec).await);
+            return Err(refuse(engine, entry, rej, rev.counter, dec, auto).await);
         }
     };
     if c.hash() != &rev.candidate_hash {
@@ -1012,14 +1065,18 @@ async fn release(
         let r = Rejection::StaleRev {
             current: at.current.counter,
         };
-        return Err(rejected(engine, entry, (r, at), rev.counter, dec).await);
+        return Err(refuse(engine, entry, (r, at), rev.counter, dec, auto).await);
     }
-    let record = release_record(entry, &rev, &c)?;
+    let record = release_record_by(entry, &rev, &c, by)?;
     match engine.transition(entry, event, move |_| record).await {
         Ok(_) => {
             queue_changed(engine, entry);
             Ok(outcome(entry))
         }
+        Err(e) if auto => Err(match e {
+            TransitionError::Audit(e) => DecisionError::Audit(e),
+            _ => DecisionError::NotDecidable,
+        }),
         Err(e) => Err(transition_failed(engine, entry, e, rev.counter, dec).await),
     }
 }
@@ -1030,6 +1087,17 @@ fn release_record(
     entry: &RequestEntry,
     rev: &CandidateRev,
     c: &Candidate,
+) -> Result<NewEvent, DecisionError> {
+    release_record_by(entry, rev, c, None)
+}
+
+/// [`release_record`] of a decision a rule made (`by`), or of a person's (`None`). A result
+/// that lost items or references to a rule records them as `rule_drops`, whoever released it.
+fn release_record_by(
+    entry: &RequestEntry,
+    rev: &CandidateRev,
+    c: &Candidate,
+    by: Option<&ByRule>,
 ) -> Result<NewEvent, DecisionError> {
     if entry.kind() == Kind::Script {
         return script_release_record(entry, rev, c);
@@ -1064,9 +1132,46 @@ fn release_record(
                 ReleasedItem::Result
             };
             let meta = release_meta(entry.spec, &read, c.value());
-            payloads::read_released_item(ctx, rev, c.bytes(), &ops, marker, &meta)
+            let drops = rule_drops_json(&read);
+            let note = payloads::RuleNote {
+                by_rule: by,
+                rule_drops: drops.as_ref(),
+            };
+            payloads::read_released_item(ctx, rev, c.bytes(), &ops, (marker, &meta), &note)
                 .map_err(|_| DecisionError::Audit(AuditError::Invalid("release record")))
         }
+    }
+}
+
+/// `{"items": [ids], "refs": [ids]}` of what the rules removed from a read's result; `None` if
+/// they removed nothing.
+fn rule_drops_json(read: &crate::engine::read::ReadState) -> Option<Value> {
+    let (plan, counts) = (read.strip_plan.as_ref()?, read.rule_drops?);
+    (counts.items + counts.refs > 0)
+        .then(|| serde_json::json!({ "items": plan.drop_items, "refs": plan.drop_refs }))
+}
+
+/// A read the rules deny after its fetch: `READ_DENIED {reason: null, by_rule}`, then `Deny`
+/// (`denied_by_rule` for the agent). No person is involved: the record carries no reason and the
+/// refusal of a step records nothing.
+pub(crate) async fn auto_deny_read(
+    engine: &Arc<Engine>,
+    entry: &Arc<RequestEntry>,
+    by: ByRule,
+) -> Result<DecisionOutcome, DecisionError> {
+    let rev = current_candidate_rev(entry);
+    let event = Event::Deny { rev: rev.counter };
+    if dry_step(entry, |_| event, Some(&rev)).is_err() {
+        return Err(DecisionError::NotDecidable);
+    }
+    let record = payloads::read_denied(&entry.ctx, None, Some(&by));
+    match engine.transition(entry, event, move |_| record).await {
+        Ok(_) => {
+            queue_changed(engine, entry);
+            Ok(outcome(entry))
+        }
+        Err(TransitionError::Audit(e)) => Err(DecisionError::Audit(e)),
+        Err(_) => Err(DecisionError::NotDecidable),
     }
 }
 
@@ -1088,7 +1193,7 @@ async fn deny(
     let record = if entry.kind() == Kind::Script {
         payloads::script_denied(&entry.ctx, reason.as_deref())
     } else {
-        payloads::read_denied(&entry.ctx, reason.as_deref())
+        payloads::read_denied(&entry.ctx, reason.as_deref(), None)
     };
     match engine.transition(entry, event, move |_| record).await {
         Ok(_) => {
@@ -1112,6 +1217,10 @@ async fn takes_redactions(
 ) -> Result<Option<bool>, DecisionError> {
     let (failed, no_ops) = {
         let st = entry.state();
+        // A result a rule denied takes no redaction: it could only be made releasable.
+        if st.read.as_ref().is_some_and(|r| r.rule_denied) {
+            return Ok(None);
+        }
         (st.rebuild_failed, st.redaction_ops.is_empty())
     };
     if !failed {
@@ -1179,8 +1288,7 @@ async fn redact(
         .await);
     }
     let (spec, id) = (entry.spec, entry.head.request_id.clone());
-    let params = entry.validated.as_ref().map_or(&Value::Null, |v| &v.params);
-    let normalize = normalizer(spec, params);
+    let normalize = entry_normalizer(entry);
     let base = engine
         .blocking(move |p| Ok(source_body(p, &id, normalize)))
         .await
@@ -1534,10 +1642,38 @@ async fn approve_write(
     entry: &Arc<RequestEntry>,
     rev: CandidateRev,
 ) -> Result<DecisionOutcome, DecisionError> {
+    approve_write_as(engine, entry, rev, None).await
+}
+
+/// The revision `rev` of a write the rules decided to approve (the one they judged): the manual
+/// approval's machinery (same list, hash check, `WRITE_APPROVED`, stale check), as
+/// [`Event::AutoApprove`] (no opened check) with `by_rule` in the record. A step that is refused
+/// records nothing: no person submitted anything, and the write stays for one. A revision that
+/// moved on since the judgment (a person's edit) is refused as stale.
+pub(crate) async fn auto_approve_write(
+    engine: &Arc<Engine>,
+    entry: &Arc<RequestEntry>,
+    rev: CandidateRev,
+    by: ByRule,
+) -> Result<DecisionOutcome, DecisionError> {
+    approve_write_as(engine, entry, rev, Some(&by)).await
+}
+
+async fn approve_write_as(
+    engine: &Arc<Engine>,
+    entry: &Arc<RequestEntry>,
+    rev: CandidateRev,
+    by: Option<&ByRule>,
+) -> Result<DecisionOutcome, DecisionError> {
     let dec = SubmittedDecision::Approve;
-    let event = Event::Approve { rev: rev.counter };
+    let auto = by.is_some();
+    let event = if auto {
+        Event::AutoApprove { rev: rev.counter }
+    } else {
+        Event::Approve { rev: rev.counter }
+    };
     if let Err(rej) = dry_step(entry, |_| event, Some(&rev)) {
-        return Err(rejected(engine, entry, rej, rev.counter, dec).await);
+        return Err(refuse(engine, entry, rej, rev.counter, dec, auto).await);
     }
     let Some((records, hash, edited)) = write::approval(entry) else {
         return Err(DecisionError::NotDecidable);
@@ -1548,11 +1684,18 @@ async fn approve_write(
         let r = Rejection::StaleRev {
             current: at.current.counter,
         };
-        return Err(rejected(engine, entry, (r, at), rev.counter, dec).await);
+        return Err(refuse(engine, entry, (r, at), rev.counter, dec, auto).await);
     }
     let ctx = entry.ctx.clone();
+    let by_rule = by.cloned();
     let record = move |_: &crate::lifecycle::model::Model| {
-        vec![payloads::write_approved(&ctx, &rev, &records, edited)]
+        vec![payloads::write_approved_by(
+            &ctx,
+            &rev,
+            &records,
+            edited,
+            by_rule.as_ref(),
+        )]
     };
     match engine
         .transition_with(
@@ -1569,6 +1712,10 @@ async fn approve_write(
             write::start_stale_check(engine, entry, rev.counter);
             Ok(outcome(entry))
         }
+        Err(e) if auto => Err(match e {
+            TransitionError::Audit(e) => DecisionError::Audit(e),
+            _ => DecisionError::NotDecidable,
+        }),
         Err(e) => Err(transition_failed(engine, entry, e, rev.counter, dec).await),
     }
 }
@@ -1989,6 +2136,36 @@ async fn deny_write(
             Ok(outcome(entry))
         }
         Err(e) => Err(transition_failed(engine, entry, e, rev.counter, dec).await),
+    }
+}
+
+/// A write the rules deny after its enrichment: `WRITE_DENIED {reason: null, hint:
+/// {code: denied_by_rule, details: {layer}}, by_rule}`, then `Deny`, bound to the revision `rev`
+/// the rules judged. No person is involved: the record carries no reason and the refusal of a
+/// step records nothing.
+pub(crate) async fn auto_deny_write(
+    engine: &Arc<Engine>,
+    entry: &Arc<RequestEntry>,
+    rev: CandidateRev,
+    by: ByRule,
+) -> Result<DecisionOutcome, DecisionError> {
+    let event = Event::Deny { rev: rev.counter };
+    if dry_step(entry, |_| event, Some(&rev)).is_err() {
+        return Err(DecisionError::NotDecidable);
+    }
+    let hint = serde_json::json!({
+        "code": "denied_by_rule",
+        "message": crate::engine::envelope::MSG_DENIED_BY_RULE,
+        "details": { "layer": by.layer },
+    });
+    let record = payloads::write_denied_by(&entry.ctx, None, Some(&hint), Some(&by));
+    match engine.transition(entry, event, move |_| record).await {
+        Ok(_) => {
+            queue_changed(engine, entry);
+            Ok(outcome(entry))
+        }
+        Err(TransitionError::Audit(e)) => Err(DecisionError::Audit(e)),
+        Err(_) => Err(DecisionError::NotDecidable),
     }
 }
 

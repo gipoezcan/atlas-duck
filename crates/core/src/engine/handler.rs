@@ -42,6 +42,7 @@ use super::{
 };
 use crate::audit_port::commit_request_received;
 use crate::config::instances::product_str;
+use crate::decision::recent::{RecentRule, carries_rule, rule_of};
 use crate::gate::{GateState, hello_check, ops_describe_local, ops_list_local};
 use crate::ids::RequestId;
 use crate::instances::{InstanceRuntime, InstanceState, RouteError};
@@ -64,6 +65,9 @@ const RECENT_WINDOW: Duration = Duration::from_secs(24 * 3600);
 /// outcome answer (`{code, hint}`) is far smaller. Larger rows read `released` in `requests
 /// list` without being decrypted; smaller ones are decrypted once to tell `failed` items apart.
 const RELEASED_STATUS_DECRYPT_MAX: u64 = 256 * 1024;
+/// The decisive record is decrypted once per memoized row to read its `by_rule` (M18); a release
+/// carries the released bytes, so the cap is higher than the status one.
+const RULE_DECRYPT_MAX: u64 = 8 * 1024 * 1024;
 
 pub struct CoreHandler {
     engine: Arc<Engine>,
@@ -208,6 +212,16 @@ async fn record_and_validate(engine: Arc<Engine>, j: Received) -> Envelope {
     };
     // 9. Into the map, then dispatch (Tasks 21/22/27; the request waits in `Validated`). A
     // model that refuses `ValidationPassed` would be a bug: rejected in the log, never orphaned.
+    // 8b. M18: a request that names a denied project or space never reaches Atlassian. Only a
+    // `Deny` decides here; allow and ask are settled at release (the agent sees the layer only).
+    let denied = match refusal {
+        None => denied_by_rule(&engine, spec, &validated.params, &j.routed.alias),
+        Some(_) => None,
+    };
+    if let Some((err, by_rule)) = denied {
+        let _ = step(&mut new.model, Event::ValidationFailed);
+        return CoreHandler::reject_with(&engine, new, err, Some(by_rule)).await;
+    }
     let refusal = refusal.or_else(|| {
         step(&mut new.model, Event::ValidationPassed)
             .is_err()
@@ -234,6 +248,37 @@ async fn record_and_validate(engine: Arc<Engine>, j: Received) -> Envelope {
         entry.head.instance_opt(),
         OpenStatus::Pending,
     )
+}
+
+/// The pre-check: `Some` when the combined verdict of the request's certain targets is `Deny`.
+/// The error is what the agent sees (`{"layer"}` only); the second value is the full `by_rule`
+/// for the audit record.
+pub(super) fn denied_by_rule(
+    engine: &Engine,
+    spec: &'static OperationSpec,
+    params: &Value,
+    alias: &str,
+) -> Option<(ValidationError, Value)> {
+    let rules = engine.rules();
+    let verdict = crate::rules::RuleSet::combine(
+        crate::rules::request_targets(spec, params)
+            .iter()
+            .map(|t| rules.verdict(alias, t, spec.class)),
+    );
+    let crate::rules::Verdict::Deny(m) = verdict else {
+        return None;
+    };
+    let by = crate::rules::ByRule::from_matched(&m, &rules);
+    let mut details = Map::new();
+    details.insert("layer".into(), json!(m.layer));
+    Some((
+        ValidationError {
+            code: ErrorCode::DeniedByRule,
+            message: envelope::MSG_DENIED_BY_RULE.to_owned(),
+            details,
+        },
+        by.json(),
+    ))
 }
 
 pub(super) fn internal_error(message: &str) -> ValidationError {
@@ -353,6 +398,8 @@ pub(crate) struct Decided {
     /// The latest `WRITE_APPROVED` before the terminal record: a write's result is deliverable
     /// for 1 h after it (§4.4).
     pub(crate) approved_at: Option<String>,
+    /// The rule behind the decisive record (M18), read once with the memoized row.
+    pub(crate) by_rule: Option<RecentRule>,
 }
 
 /// `requests list`'s recorded rows (M6 Δ2 `DecisionApi::recent`): every request decided within
@@ -392,11 +439,22 @@ impl CoreHandler {
     /// Steps 7–8 failure: `REQUEST_REJECTED {code, message, details}` (decision `reject`), then
     /// `failed` with the request id. The id is never cover-ready again.
     pub(super) async fn reject(engine: &Engine, new: NewEntry, err: ValidationError) -> Envelope {
-        let ev = payloads::request_rejected(
+        Self::reject_with(engine, new, err, None).await
+    }
+
+    /// [`Self::reject`], with `by_rule` added to the `REQUEST_REJECTED` record only.
+    pub(super) async fn reject_with(
+        engine: &Engine,
+        new: NewEntry,
+        err: ValidationError,
+        by_rule: Option<Value>,
+    ) -> Envelope {
+        let ev = payloads::request_rejected_by_rule(
             &new.ctx,
             err.code,
             &err.message,
             &Value::Object(err.details.clone()),
+            by_rule.as_ref(),
         );
         let head = new.head.clone();
         let kind = new.model.kind();
@@ -647,15 +705,29 @@ impl CoreHandler {
                         start.op_class.as_deref(),
                     );
                     let mut upto = hs.iter().filter(|h| h.seq <= terminal.seq);
+                    let decisive = upto
+                        .clone()
+                        .rfind(|h| h.decision.is_some())
+                        .unwrap_or(terminal);
+                    // Only a record type that can carry `by_rule` is decrypted for it, and the
+                    // release payload read above for the status is reused when it is the
+                    // decisive record too (a release is the largest payload).
+                    let fetched: Option<Value>;
+                    let rule_payload = if decisive.seq == terminal.seq && released.is_some() {
+                        released.as_ref()
+                    } else {
+                        fetched = (carries_rule(decisive.event_type)
+                            && decisive.payload_len <= RULE_DECRYPT_MAX)
+                            .then(|| payload_json(p, decisive.seq))
+                            .flatten();
+                        fetched.as_ref()
+                    };
+                    let by_rule = rule_payload.and_then(|v| rule_of(decisive.event_type, v));
                     let decided = Decided {
                         terminal: terminal.event_type,
                         op_class: start.op_class.clone(),
-                        decided_at: upto
-                            .clone()
-                            .rfind(|h| h.decision.is_some())
-                            .unwrap_or(terminal)
-                            .ts_utc
-                            .clone(),
+                        by_rule,
+                        decided_at: decisive.ts_utc.clone(),
                         approved_at: upto
                             .rfind(|h| {
                                 h.seq < terminal.seq && h.event_type == EventType::WRITE_APPROVED
