@@ -363,7 +363,7 @@ HTTP 400. Wählen Sie mindestens eine Berechtigung, und nur bekannte.
 
 ### `rules/invalid` {#err-rules-invalid}
 
-HTTP 400. Die Regeln wurden zurückgewiesen, es wurde nichts gespeichert. Ein Schlüssel ist keine gültige Jira-Projekt- oder Confluence-Bereichsschlüssel, eine Wirkung ist für Ihre Regeln nicht erlaubt (Sie können nur zulassen oder ablehnen), eine Regel kommt doppelt vor, eine Regel nennt keine oder eine zu lange Instanz, oder es sind zu viele Regeln (mehr als 200). Prüfen Sie die Liste auf der Seite [Regeln](rules#rules).
+HTTP 400. Die Regeln wurden zurückgewiesen, es wurde nichts gespeichert. Ein Schlüssel ist kein gültiger Jira-Projekt- oder Confluence-Bereichsschlüssel, eine Wirkung ist für Ihre Regeln nicht erlaubt (Sie können nur zulassen oder ablehnen), eine Regel kommt doppelt vor, eine Regel nennt keine oder eine zu lange Instanz, oder es sind zu viele Regeln (mehr als 200). Prüfen Sie die Liste auf der Seite [Regeln](rules#rules).
 
 ### `rules/duplicate` {#err-rules-duplicate}
 
