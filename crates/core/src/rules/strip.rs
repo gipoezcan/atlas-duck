@@ -26,7 +26,7 @@ pub enum Outcome {
     NoTarget,
 }
 
-/// What `apply` removes plus the verdict over the rest. `matched[0]` is the deciding rule.
+/// What `apply_plan` removes plus the verdict over the rest. `matched[0]` is the deciding rule.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct StripPlan {
     /// Jira issue key, project or space key, or Confluence content id.
@@ -403,7 +403,7 @@ fn plan_list(items: &[Value], it: ItemTarget, ctx: &Ctx, drop_unclassified: bool
 
 /// Removes the planned items and references and corrects the result counters. Deterministic
 /// given the plan.
-pub fn apply(op_id: &str, body: &mut Value, plan: &StripPlan) -> StripCounts {
+pub fn apply_plan(op_id: &str, body: &mut Value, plan: &StripPlan) -> StripCounts {
     let mut counts = StripCounts::default();
     let drop_items: HashSet<&str> = plan.drop_items.iter().map(String::as_str).collect();
     let drop_refs: HashSet<&str> = plan.drop_refs.iter().map(String::as_str).collect();
@@ -495,7 +495,7 @@ mod tests {
         let p = plan_for("jira.search", json!({"jql": "x"}), &body, false);
         assert_eq!(p.drop_items, vec!["SEC-2"]);
         assert_eq!(p.outcome, Outcome::Allow);
-        let c = apply("jira.search", &mut body, &p);
+        let c = apply_plan("jira.search", &mut body, &p);
         assert_eq!(c, StripCounts { items: 1, refs: 0 });
         assert_eq!(body["total"], 2);
         let keys: Vec<Value> = body["issues"]
@@ -555,7 +555,7 @@ mod tests {
         assert_eq!(p.outcome, Outcome::Allow);
         assert_eq!(p.matched.len(), 1);
         assert_eq!(p.matched[0].rule.effect, Effect::Deny);
-        apply("jira.search", &mut body, &p);
+        apply_plan("jira.search", &mut body, &p);
         assert_eq!(body["issues"], json!([]));
         assert_eq!(body["total"], 0);
     }
@@ -573,7 +573,7 @@ mod tests {
         assert_eq!(p.unclassified, 1);
         assert_eq!(p.drop_items, vec!["weird"]);
         assert_eq!(p.outcome, Outcome::Allow);
-        apply("jira.search", &mut b, &p);
+        apply_plan("jira.search", &mut b, &p);
         assert_eq!(len(&b["issues"]), 1);
     }
 
@@ -602,7 +602,7 @@ mod tests {
         assert_eq!(p.outcome, Outcome::Allow);
         assert_eq!(p.unclassified, 0);
         assert_eq!(p.drop_refs, vec!["SEC-1", "SEC-5", "SEC-7"]);
-        let c = apply("jira.issue.get", &mut body, &p);
+        let c = apply_plan("jira.issue.get", &mut body, &p);
         assert_eq!(c.refs, 3);
         let f = &body["fields"];
         assert_eq!(len(&f["issuelinks"]), 2);
@@ -618,7 +618,7 @@ mod tests {
         let before = body.clone();
         let p = plan_for("jira.search", json!({}), &body, false);
         assert!(p.drop_items.is_empty() && p.drop_refs.is_empty());
-        let c = apply("jira.search", &mut body, &p);
+        let c = apply_plan("jira.search", &mut body, &p);
         assert_eq!(c, StripCounts::default());
         assert_eq!(body, before);
     }
@@ -630,7 +630,7 @@ mod tests {
         let p = plan_for("confluence.search", json!({"cql": "x"}), &body, false);
         assert_eq!(p.drop_items, vec!["2"]);
         assert_eq!(p.outcome, Outcome::Allow);
-        apply("confluence.search", &mut body, &p);
+        apply_plan("confluence.search", &mut body, &p);
         assert_eq!(body["size"], 2);
         assert_eq!(body["totalSize"], 6);
         assert_eq!(len(&body["results"]), 2);
@@ -646,7 +646,7 @@ mod tests {
         let p = plan_for("confluence.page.get", json!({"id": "10"}), &body, false);
         assert_eq!(p.outcome, Outcome::Allow);
         assert_eq!(p.drop_refs, vec!["1", "4"]);
-        let c = apply("confluence.page.get", &mut body, &p);
+        let c = apply_plan("confluence.page.get", &mut body, &p);
         assert_eq!(c.refs, 2);
         assert_eq!(len(&body["ancestors"]), 2);
         assert_eq!(len(&body["children"]["page"]["results"]), 1);
@@ -750,7 +750,10 @@ mod tests {
         let p = plan_for("jira.myself", json!({}), &body, true);
         assert_eq!(p.outcome, Outcome::NoTarget);
         assert!(p.drop_items.is_empty() && p.drop_refs.is_empty());
-        assert_eq!(apply("jira.myself", &mut body, &p), StripCounts::default());
+        assert_eq!(
+            apply_plan("jira.myself", &mut body, &p),
+            StripCounts::default()
+        );
         assert_eq!(body, before);
         let p = plan_for("nope.nothing", json!({}), &body, true);
         assert_eq!(p.outcome, Outcome::NoTarget);
@@ -764,8 +767,8 @@ mod tests {
             issue("SEC-3"), issue("ABC-5")]});
         let p = plan_for("jira.search", json!({}), &body, false);
         let (mut a, mut b) = (body.clone(), body.clone());
-        apply("jira.search", &mut a, &p);
-        apply("jira.search", &mut b, &p);
+        apply_plan("jira.search", &mut a, &p);
+        apply_plan("jira.search", &mut b, &p);
         assert_eq!(
             serde_json::to_vec(&a).unwrap_or_default(),
             serde_json::to_vec(&b).unwrap_or_default()

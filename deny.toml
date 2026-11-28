@@ -26,11 +26,6 @@ ignore = [
     # only for date formatting and parsing in atlassian/audit/core/server, no
     # vulnerability is reported. Replace it (jiff/time) in a planned change.
     { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained, no safe upgrade; replacement planned" },
-    # cookie 0.18 private-cookie nonce reuse after fork(): cookie reaches the graph
-    # only through tauri (desktop webview cookie types). atlas-duck never forks and
-    # never seals private cookies (PrivateJar); the server uses its own session
-    # cookies. No patched 0.18 release exists (0.19 is a release candidate).
-    { id = "RUSTSEC-2026-0594", reason = "cookie only via tauri, no fork + PrivateJar use; no patched release" },
 ]
 
 [licenses]

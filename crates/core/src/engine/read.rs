@@ -1789,7 +1789,7 @@ fn build_item(
                 if plan.outcome == Outcome::Deny && plan.matched.is_empty() {
                     return Err(rec.responses);
                 }
-                let counts = crate::rules::apply(cx.spec.id, &mut n.body, &plan);
+                let counts = crate::rules::apply_plan(cx.spec.id, &mut n.body, &plan);
                 strip = Some((plan, counts));
             }
             match build_unredacted(cx.spec, n.body) {
@@ -2067,7 +2067,7 @@ fn normalize_with_drops(
         read_markdown_budget(),
     )?;
     if let Some(plan) = plan {
-        crate::rules::apply(spec.id, &mut n.body, plan);
+        crate::rules::apply_plan(spec.id, &mut n.body, plan);
     }
     Ok(n)
 }
@@ -2549,7 +2549,7 @@ mod tests {
                 true,
             );
             assert_eq!(p.drop_items, vec!["2"], "{op}");
-            crate::rules::apply(op, &mut body, &p);
+            crate::rules::apply_plan(op, &mut body, &p);
             assert_eq!(body["results"].as_array().map(Vec::len), Some(1), "{op}");
         }
         Ok(())

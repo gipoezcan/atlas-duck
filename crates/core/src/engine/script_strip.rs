@@ -104,7 +104,7 @@ pub(super) fn strip(
     if plan.outcome == Outcome::Deny || unreadable_single {
         return Err(layer_of(&plan, rules, alias));
     }
-    let counts = crate::rules::apply(spec.id, body, &plan);
+    let counts = crate::rules::apply_plan(spec.id, body, &plan);
     let mut drops = RuleDrops {
         item_count: counts.items,
         ref_count: counts.refs,

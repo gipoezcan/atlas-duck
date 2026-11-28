@@ -18,7 +18,7 @@ pub use model::{
     validate,
 };
 pub(crate) use provenance::{Checked, check as check_provenance, without_user_allows};
-pub use strip::{Outcome, StripCounts, StripPlan, apply, plan};
+pub use strip::{Outcome, StripCounts, StripPlan, apply_plan, plan};
 
 /// The rule behind a decision, as lifecycle records carry it (`by_rule`): its layer, the rule
 /// itself and the hash of the rule set it was matched in (the `RULES_LOADED` record names that
