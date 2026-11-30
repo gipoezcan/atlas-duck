@@ -1,11 +1,16 @@
 //! What one read sends to the detector and what it masks afterwards (pure, no I/O).
 //!
 //! Every string value of the candidate (object keys are not sent: they are field names) goes
-//! once, deduplicated, as `"{label}: {value}\n\n"`, where the label is the nearest object key
-//! on its path: the field name gives the model the context a bare value lacks. The texts are
-//! packed into chunks of at most [`CHUNK_CHARS`] code points; a value too long for one chunk is
-//! cut into windows that overlap by [`OVERLAP_CHARS`]. Each value's place in its chunk is kept,
-//! so an entity is cut back to the values it overlaps (never a label or a separator).
+//! once, deduplicated, as `"{label}: {value} | "`, where the label is the nearest object key on
+//! its path: a field name such as `displayName` gives the model the context a bare value lacks.
+//! Generic keys ([`GENERIC_LABELS`]: `name`, `key`, ...) are left out, the value goes bare:
+//! measured against duck-detective (2026-11-30), `name: Bug` and `key: KIDI` made it report
+//! usernames and API keys, while these labels and ` | ` separators found every name, username,
+//! user key, email, phone number, IBAN, password and IP address of the samples and nothing else.
+//! The texts are packed into chunks of at most [`CHUNK_CHARS`] code points; a value too long for
+//! one chunk is cut into windows that overlap by [`OVERLAP_CHARS`]. Each value's place in its
+//! chunk is kept, so an entity is cut back to the values it overlaps (never a label or a
+//! separator).
 
 use std::collections::{BTreeSet, HashSet};
 use std::fmt;
@@ -17,9 +22,15 @@ use crate::redact::{RedactionOp, UrlMode};
 
 /// Code points of a label kept (an object key can be any length).
 const LABEL_CHARS: usize = 40;
+/// Between a label and its value.
+const LABEL_SEP: &str = ": ";
+/// After every value.
+const VALUE_SEP: &str = " | ";
 /// Code points of one value piece: a chunk holds at least one piece with its label and
-/// separators.
-const PIECE_CHARS: usize = CHUNK_CHARS - LABEL_CHARS - 4;
+/// separators (both ASCII: bytes are code points).
+const PIECE_CHARS: usize = CHUNK_CHARS - LABEL_CHARS - LABEL_SEP.len() - VALUE_SEP.len();
+/// Object keys sent without a label (compared ASCII case-insensitively): they mislead the model.
+pub const GENERIC_LABELS: &[&str] = &["name", "key", "id", "value", "self", "type"];
 
 /// One value (or window of one) inside a chunk's text.
 struct Segment {
@@ -58,18 +69,18 @@ impl Chunk {
         }
     }
 
-    fn push(&mut self, label: &str, piece: &str, piece_chars: usize) {
-        self.text.push_str(label);
-        self.text.push_str(": ");
-        let start = self.chars + label.chars().count() + 2;
+    /// `prefix` is the label with its separator, or empty.
+    fn push(&mut self, prefix: &str, piece: &str, piece_chars: usize) {
+        self.text.push_str(prefix);
+        let start = self.chars + prefix.chars().count();
         self.text.push_str(piece);
-        self.text.push_str("\n\n");
+        self.text.push_str(VALUE_SEP);
         self.segments.push(Segment {
             start,
             len: piece_chars,
             value: piece.to_owned(),
         });
-        self.chars = start + piece_chars + 2;
+        self.chars = start + piece_chars + VALUE_SEP.len();
     }
 
     /// The parts of the values each entity overlaps, trimmed; empty parts and Jira issue keys
@@ -113,13 +124,14 @@ pub fn chunks(candidate: &Value) -> Option<Vec<Chunk>> {
     let mut out = Vec::new();
     let mut cur = Chunk::new();
     for (label, value) in values {
-        let label = slice_chars(label, 0, LABEL_CHARS);
+        let prefix = prefix(label);
+        let prefix_chars = prefix.chars().count();
         for (piece, n) in pieces(value) {
-            let need = label.chars().count() + 2 + n + 2;
+            let need = prefix_chars + n + VALUE_SEP.len();
             if cur.chars > 0 && cur.chars + need > CHUNK_CHARS {
                 out.push(std::mem::replace(&mut cur, Chunk::new()));
             }
-            cur.push(label, piece, n);
+            cur.push(&prefix, piece, n);
         }
     }
     if cur.chars > 0 {
@@ -175,6 +187,14 @@ fn collect<'a>(
         }
         Value::Null | Value::Bool(_) | Value::Number(_) => {}
     }
+}
+
+/// `"{label}: "` (the label cut to [`LABEL_CHARS`]), or nothing for an empty or generic label.
+fn prefix(label: &str) -> String {
+    if label.is_empty() || GENERIC_LABELS.iter().any(|g| g.eq_ignore_ascii_case(label)) {
+        return String::new();
+    }
+    format!("{}{LABEL_SEP}", slice_chars(label, 0, LABEL_CHARS))
 }
 
 /// `value` whole, or in overlapping windows of [`PIECE_CHARS`] code points, with each piece's
@@ -242,14 +262,22 @@ mod tests {
 
     #[test]
     fn strings_deduplicated_and_labelled() {
-        let c = only(&json!({"a": {"name": "X Y"}, "b": ["X Y", "--", 3, null], "n": 4}));
-        assert_eq!(c.text, "name: X Y\n\n");
+        let c = only(&json!({
+            "a": {"name": "X Y", "displayName": "Z", "Key": "K"},
+            "b": ["X Y", "--", 3, null],
+            "n": 4
+        }));
+        // serde_json maps iterate in key order.
+        assert_eq!(c.text, "K | displayName: Z | X Y | ");
+        let long = "k".repeat(100);
+        let c = only(&json!({ long.as_str(): "v" }));
+        assert_eq!(c.text, format!("{}: v | ", "k".repeat(LABEL_CHARS)));
     }
 
     #[test]
     fn entity_across_segments_splits() {
         let c = only(&json!({"first": "Maria", "last": "Jensen"}));
-        assert_eq!(c.text, "first: Maria\n\nlast: Jensen\n\n");
+        assert_eq!(c.text, "first: Maria | last: Jensen | ");
         let e = Entity {
             start: at(&c, "Maria").start,
             end: at(&c, "Jensen").end,
