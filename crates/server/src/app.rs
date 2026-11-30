@@ -474,8 +474,6 @@ async fn run(config: Config) -> u8 {
     }
 }
 
-/// A secret file's content without its trailing newline (the service-bind password, M13 T9).
-/// Never logged; `None` when unreadable or empty.
 /// ADR 0006: the PII detector at `ATLAS_DUCK_PII_URL`, trusting the OS roots plus the org CA
 /// bundle (`ATLAS_DUCK_CA_BUNDLE_FILE`), plain HTTP in dev mode only. A client that cannot be
 /// built leaves the server without one (rule releases of reads then queue); the URL itself was
@@ -508,6 +506,8 @@ fn pii_detector(config: &Config) -> Option<atlas_duck_core::pii::PiiClient> {
     }
 }
 
+/// A secret file's content without its trailing newline (the service-bind password, M13 T9).
+/// Never logged; `None` when unreadable or empty.
 pub fn read_secret_file(path: &std::path::Path) -> Option<secrecy::SecretString> {
     let text = zeroize::Zeroizing::new(std::fs::read_to_string(path).ok()?);
     let line = text

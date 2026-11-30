@@ -90,7 +90,7 @@ When a rule releases a read, no person looks at it. atlas-duck therefore first s
 - The masks are recorded with the release in your audit chain, like masks you set yourself, together with the name and version of the detector.
 - A read you release yourself is not masked automatically: you see the result and decide.
 
-If atlas-duck cannot mask a result, the rule does not release it. The read waits for you instead, unmasked, as without the rule. That happens when the detector cannot be reached or does not answer within 90 seconds, when the result holds more than 60 000 characters of text, or when a mask cannot be applied cleanly (for example when a text it found is also the name of a field).
+If atlas-duck cannot mask a result, the rule does not release it. The read waits for you instead, unmasked, as without the rule. That happens when the detector cannot be reached or does not answer within 90 seconds, when the result holds more than 60 000 characters of text, when a mask cannot be applied cleanly (for example when a text it found is also the name of a field), or when the rules change while the result is being checked.
 
 The detector is a model and can be wrong both ways. It can miss personal data, and it can mask words that are not personal data, such as product or team names that look like names of people. An allow rule still means you trust agents with that project or space; masking narrows what reaches them.
 

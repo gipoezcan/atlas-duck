@@ -90,7 +90,7 @@ Gibt eine Regel einen Lesezugriff frei, sieht ihn niemand an. atlas-duck schickt
 - Die Schwärzungen werden mit der Freigabe in Ihrer Audit-Kette festgehalten, wie Schwärzungen, die Sie selbst setzen, zusammen mit Name und Version der Erkennung.
 - Einen Lesezugriff, den Sie selbst freigeben, schwärzt atlas-duck nicht automatisch: Sie sehen das Ergebnis und entscheiden.
 
-Kann atlas-duck ein Ergebnis nicht schwärzen, gibt die Regel es nicht frei. Der Lesezugriff wartet dann ungeschwärzt auf Sie, wie ohne die Regel. Das passiert, wenn die Erkennung nicht erreichbar ist oder nicht innerhalb von 90 Sekunden antwortet, wenn das Ergebnis mehr als 60 000 Zeichen Text enthält oder wenn sich eine Schwärzung nicht sauber anwenden lässt (zum Beispiel wenn ein gefundener Text zugleich der Name eines Felds ist).
+Kann atlas-duck ein Ergebnis nicht schwärzen, gibt die Regel es nicht frei. Der Lesezugriff wartet dann ungeschwärzt auf Sie, wie ohne die Regel. Das passiert, wenn die Erkennung nicht erreichbar ist oder nicht innerhalb von 90 Sekunden antwortet, wenn das Ergebnis mehr als 60 000 Zeichen Text enthält wenn sich eine Schwärzung nicht sauber anwenden lässt (zum Beispiel wenn ein gefundener Text zugleich der Name eines Felds ist) oder wenn sich die Regeln ändern, während das Ergebnis geprüft wird.
 
 Die Erkennung ist ein Modell und kann sich in beide Richtungen irren. Sie kann personenbezogene Daten übersehen, und sie kann Wörter schwärzen, die keine sind, etwa Produkt- oder Teamnamen, die wie Personennamen aussehen. Eine Regel zum Erlauben heißt also weiterhin, dass Sie Agenten dieses Projekt oder diesen Bereich anvertrauen; die Schwärzung verringert, was bei ihnen ankommt.
 
