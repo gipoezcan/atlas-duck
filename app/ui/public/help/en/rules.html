@@ -36,6 +36,7 @@
 <li><a href="#rule-fields">What a rule says</a></li>
 <li><a href="#precedence">Which rule wins</a></li>
 <li><a href="#what-happens">What happens to a request</a></li>
+<li><a href="#pii">Personal data in automatic releases</a></li>
 <li><a href="#agent-view">What the agent sees</a></li>
 <li><a href="#history">Where you see decisions</a></li>
 <li><a href="#limits">What rules do not cover</a></li>
@@ -76,16 +77,27 @@
 <p>A write you edited yourself is never approved by a rule.</p>
 <p><strong>Reads.</strong> A read result is checked item by item. Items from a denied project or space are removed before anything reaches the agent, and so are references to them inside the other items: Jira issue links, subtasks and the parent; Confluence ancestors and child pages. Totals and counts are corrected. You cannot undo these removals when you release.</p>
 <ul>
-<li>If every remaining item is allowed and none could not be classified, the result is released automatically, without the removed items.</li>
+<li>If every remaining item is allowed and none could not be classified, the result is released automatically, without the removed items and with personal data masked (see <a href="rules.html#pii">Personal data in automatic releases</a>).</li>
 <li>If the read asked for a single item and that item is denied, the read is denied.</li>
 <li>Otherwise the read waits for you, with the removals already applied. Its detail shows how many items a rule removed.</li>
 </ul>
 <p>A request that names a denied project or space (for example an issue key or a space key of a denied place) is refused before anything is fetched from Jira or Confluence.</p>
 <p><strong>Scripts.</strong> The final result of a script always waits for your release; no rule releases it. The data the script reads is checked like any read: denied items are removed before the script sees them, and when the instance has any deny rule, items that cannot be classified are removed as well. The release view tells you how many items were removed from the script's data. A script call that names a denied project or space gets the error <code>denied_by_rule</code>.</p>
 <p><strong>Requests without a project or space</strong> (for example &quot;who am I&quot; or the list of fields) are not covered by rules and always wait for you.</p>
+<h2 id="pii">Personal data in automatic releases</h2>
+<p>When a rule releases a read, no person looks at it. atlas-duck therefore first sends the text of the result to the organisation's personal data detector (duck-detective) and masks what it finds: names, email addresses, phone numbers, usernames, postal addresses, IP addresses, bank and card numbers, identity numbers and secrets such as passwords or API keys. Each text it finds is replaced by <code>[REDACTED]</code> everywhere in the result, and a link that contains one is replaced whole. Jira issue keys are never masked.</p>
+<ul>
+<li>The detector runs inside the organisation's network and keeps nothing it receives.</li>
+<li>The masks are recorded with the release in your audit chain, like masks you set yourself, together with the name and version of the detector.</li>
+<li>A read you release yourself is not masked automatically: you see the result and decide.</li>
+</ul>
+<p>If atlas-duck cannot mask a result, the rule does not release it. The read waits for you instead, unmasked, as without the rule. That happens when the detector cannot be reached or does not answer within 90 seconds, when the result holds more than 60 000 characters of text, or when a mask cannot be applied cleanly (for example when a text it found is also the name of a field).</p>
+<p>The detector is a model and can be wrong both ways. It can miss personal data, and it can mask words that are not personal data, such as product or team names that look like names of people. An allow rule still means you trust agents with that project or space; masking narrows what reaches them.</p>
+<p>The agent sees the masking in <code>meta.redactions.spans_masked</code>, as for masks you set.</p>
+<p>The desktop app uses <code>https://duck-detective.dux.intern.gipmbh.de</code>. To use another detector, set <code>service_url</code> in the <code>[pii]</code> table of <code>config.toml</code> to its <code>https://</code> address and restart atlas-duck. A value that cannot be used leaves atlas-duck without a detector: reads under allow rules then wait for you.</p>
 <h2 id="agent-view">What the agent sees</h2>
 <ul>
-<li>When a rule approves or releases, the agent gets the same answer as after your own decision.</li>
+<li>When a rule approves or releases, the agent gets the same answer as after your own decision, except that personal data in a released read is masked (see <a href="rules.html#pii">Personal data in automatic releases</a>).</li>
 <li>When a rule denies, the agent gets <code>denied_by_rule</code> (exit 3, not retryable). Its <code>details.layer</code> says whether the rule is an administrator's (<code>admin</code>) or your own (<code>user</code>). The agent never sees the list of rules or which rule matched. The agent should tell you that a rule blocked the request, and not try to get around it.</li>
 <li>A read with removed items says so in its <code>meta</code>: <code>meta.rule_drops</code> holds counts, not the items.</li>
 </ul>

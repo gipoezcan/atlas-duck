@@ -50,6 +50,15 @@ Admin rules (`rules list|add|remove`, or the admin page) deny a Jira project or 
 - **Instances.** Removing an instance keeps its admin rules (shown as unknown instance, removable by id); adding an instance with the same alias revives them.
 - **Errors.** `rules/invalid` (bad key, `allow`, unknown instance), `rules/duplicate`, `rules/not_found`. `rules/uncertain` means the change is saved but some running sessions could not confirm it; they apply it at their next start, and the list is read again. See the [error reference](../user-guide/en/error-reference.md).
 
+## PII detector
+
+A read a user's allow rule releases is masked for personal data first (ADR 0006): the server sends the result's text to the PII detector at `ATLAS_DUCK_PII_URL` (chart value `pii.url`, default `https://duck-detective.dux.intern.gipmbh.de`) and masks every text it reports. The detector is reached over HTTPS (egress 443, already open in the network policy) and trusted through the OS roots plus the org CA bundle.
+
+- **Down or slow.** Nothing breaks and nothing leaks: reads under allow rules wait in the users' queues until the detector answers again. The log shows `pii_detect_failed` (reason `unavailable`, `timeout`, `rejected`, `malformed` or `deadline`); `pii_detector_unavailable` at start means the client could not be built (CA bundle unreadable) and no rule releases a read until the next start.
+- **Large results.** Results with more than 60 000 characters of text are not sent (`pii_over_budget`) and wait for a person.
+- **Load.** duck-detective handles one request at a time per pod (about 0.4 s for a paragraph, 5-10 s for 8 000 characters); atlas-duck sends each read in chunks of at most 8 000 characters, one after another, within 90 s. Scale duck-detective if many users rely on allow rules.
+- **Audit.** The masks are in `READ_RELEASED.redaction_ops` and the record's `pii` field names the detector and how many texts were masked.
+
 ## The user guide (`/docs`)
 
 The server serves the end-user guide (English and German, server set) under `/docs/<lang>/` and `/docs/<lang>/assets/…`, with `/docs` redirecting to the language the browser asks for. It is public: no session, no cookie, no data of any user or instance, only the static pages that were baked into the image (`/app/web/docs`, built from `app/ui/public-server/docs`, which is generated from `docs/user-guide`). Nothing is read from the data volume, so it needs no configuration and adds no state. The pages carry the same CSP as the other pages and `Cache-Control: no-cache`.

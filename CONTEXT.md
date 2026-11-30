@@ -41,8 +41,12 @@ A per-instance setting on one Jira project key or one Confluence space key, for 
 _Avoid_: policy, whitelist, blacklist, auto-approve setting
 
 **Allow rule**:
-A **User**'s **Rule** that approves a write or releases a read for one project or space without asking; never for a script's result, which always asks.
+A **User**'s **Rule** that approves a write or releases a read for one project or space without asking, a released read after **PII masking**; never for a script's result, which always asks.
 _Avoid_: whitelist, pre-approval
+
+**PII masking**:
+What happens to a read an **Allow rule** releases before the agent gets it: the organisation's PII detector (duck-detective) finds personal data in the result and every text it finds is masked, as a person's redaction would; when that cannot be done the read waits for a person instead (ADR 0006). Reads a person releases and writes are not masked.
+_Avoid_: anonymisation, PII filter
 
 **Deny rule**:
 A **Rule** that refuses a request for one project or space without asking and removes denied items from reads; set by a **User** for themselves, or by an **Admin** for everyone in **Server mode**, where it wins over any user's allow rule.
