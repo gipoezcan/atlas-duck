@@ -152,53 +152,92 @@ pub fn chunks(candidate: &Value) -> Option<Vec<Chunk>> {
     Some(out)
 }
 
-/// Bound on the texts after adding overlap merges, and on the merge rounds.
+/// Bounds of the merge step, all fail-closed (`None`: the read waits for a person): detected
+/// texts, extra joined texts, occurrences of texts in the values, and elementary steps of the
+/// interval closure. They keep the work per read small whatever the content.
 const MERGE_MAX_TEXTS: usize = 512;
-const MERGE_MAX_ROUNDS: usize = 8;
+const MERGE_MAX_INPUT_TEXTS: usize = 4_096;
+const MERGE_MAX_OCCURRENCES: usize = 4_096;
+const MERGE_MAX_STEPS: usize = 2_000_000;
 
-/// `texts` plus, for every pair where a suffix of one is a prefix of the other, the two joined
-/// on that overlap (to a fixpoint). Masking the joined text first keeps a value like
-/// "Jane Doe Smith" from releasing "Smith" when the detector found "Jane Doe" and "Doe Smith"
-/// apart. A join is kept only when some of `values` (the candidate's string values) holds it: a
-/// join that occurs nowhere masks nothing, and one that occurs has all its parts occurring too, so
-/// growth is bounded by the content. Extra needles only mask where they occur: this may
-/// over-mask, never under-mask.
-/// `None` when the fixpoint is not reached within [`MERGE_MAX_ROUNDS`] / [`MERGE_MAX_TEXTS`]: the
-/// merges would be incomplete, so the caller must not release.
-fn with_overlap_merges(mut texts: BTreeSet<String>, values: &[&str]) -> Option<BTreeSet<String>> {
-    for _ in 0..MERGE_MAX_ROUNDS {
-        let mut added = BTreeSet::new();
-        for a in &texts {
-            for b in &texts {
-                if a == b {
-                    continue;
+/// `texts` plus the joins that occur: where two occurrences of texts in a value overlap without
+/// one holding the other (`[s, e)` and `[s2, e2)` with `s < s2 < e < e2`), the value's text
+/// `[s, e2)` is a text of its own, and so on for chains (to a closure over the occurrences).
+/// Masking the joined text first keeps a value like "Jane Doe Smith" from releasing "Smith" when
+/// the detector found "Jane Doe" and "Doe Smith" apart. Only joins that occur in a value are
+/// added, so growth follows the content; extra needles only mask where they occur: this may
+/// over-mask, never under-mask. Every distinct value is searched once.
+/// `None` when a bound ([`MERGE_MAX_INPUT_TEXTS`], [`MERGE_MAX_OCCURRENCES`], [`MERGE_MAX_TEXTS`],
+/// [`MERGE_MAX_STEPS`]) is exceeded: the merges would be incomplete, so the caller must not
+/// release.
+fn with_overlap_merges(texts: BTreeSet<String>, values: &[&str]) -> Option<BTreeSet<String>> {
+    if texts.len() > MERGE_MAX_INPUT_TEXTS {
+        return None;
+    }
+    let distinct: BTreeSet<&str> = values.iter().copied().collect();
+    let mut occurrences = 0usize;
+    let mut steps = MERGE_MAX_STEPS;
+    let mut extra: BTreeSet<String> = BTreeSet::new();
+    for v in distinct {
+        let mut spans: BTreeSet<(usize, usize)> = BTreeSet::new();
+        for t in texts.iter().filter(|t| !t.is_empty()) {
+            for (i, _) in v.match_indices(t.as_str()) {
+                occurrences += 1;
+                if occurrences > MERGE_MAX_OCCURRENCES {
+                    return None;
                 }
-                // Every suffix of `a` starting at a char boundary.
-                let ends: Vec<usize> = a.char_indices().map(|(i, _)| i).collect();
-                for i in ends {
-                    let suffix = &a[i..];
-                    if suffix.len() < b.len() && b.starts_with(suffix) && i > 0 {
-                        let merged = format!("{}{}", a, &b[suffix.len()..]);
-                        if !texts.contains(&merged)
-                            && values.iter().any(|v| v.contains(merged.as_str()))
-                        {
-                            added.insert(merged);
-                        }
-                    }
-                }
+                spans.insert((i, i + t.len()));
             }
         }
-        if added.is_empty() {
-            return Some(texts);
-        }
-        for t in added {
-            if texts.len() >= MERGE_MAX_TEXTS {
-                return None;
+        for (s, e) in overlap_closure(spans, &mut steps)? {
+            let joined = &v[s..e];
+            if !texts.contains(joined) {
+                extra.insert(joined.to_owned());
+                if extra.len() > MERGE_MAX_TEXTS {
+                    return None;
+                }
             }
-            texts.insert(t);
         }
     }
-    None
+    let mut texts = texts;
+    texts.extend(extra);
+    Some(texts)
+}
+
+/// The spans the closure adds to `spans`: `[s, e2)` for any two spans `[s, e)`, `[s2, e2)` with
+/// `s < s2 < e < e2`, repeated until nothing new appears. `None` when `steps` runs out.
+fn overlap_closure(
+    spans: BTreeSet<(usize, usize)>,
+    steps: &mut usize,
+) -> Option<Vec<(usize, usize)>> {
+    let mut all = spans;
+    let mut added = Vec::new();
+    loop {
+        let sorted: Vec<(usize, usize)> = all.iter().copied().collect();
+        let mut fresh = BTreeSet::new();
+        for &(s, e) in &sorted {
+            let from = sorted.partition_point(|&(s2, _)| s2 <= s);
+            for &(s2, e2) in &sorted[from..] {
+                if s2 >= e {
+                    break;
+                }
+                *steps = steps.checked_sub(1)?;
+                if e2 > e && !all.contains(&(s, e2)) {
+                    fresh.insert((s, e2));
+                }
+            }
+        }
+        if fresh.is_empty() {
+            return Some(added);
+        }
+        for span in fresh {
+            all.insert(span);
+            added.push(span);
+            if added.len() > MERGE_MAX_TEXTS {
+                return None;
+            }
+        }
+    }
 }
 
 /// One every-occurrence mask per text, longest first (code points; ties sorted, so the ops are
@@ -672,6 +711,99 @@ mod tests {
         let texts: BTreeSet<String> = grams(3).into_iter().collect();
         let value = grams(5).concat();
         assert!(try_mask_ops(texts, &[value.as_str()]).is_none());
+    }
+
+    /// R3-F1: crafted content with thousands of detected names must not make the plan step burn
+    /// CPU for seconds to minutes. Either answer (ops or `None` = wait for a person) is fine, but
+    /// it has to come back within a small budget. Runs on a thread so a slow implementation fails
+    /// by assertion instead of hanging the suite (the thread is abandoned).
+    #[test]
+    fn r3_f1_many_detected_names_are_planned_within_a_bound() {
+        use std::sync::mpsc;
+        use std::time::{Duration, Instant};
+
+        let words: Vec<String> = (0..55).map(|i| format!("Wx{i:02}")).collect();
+        let mut names = Vec::new();
+        for a in &words {
+            for b in &words {
+                if a != b {
+                    names.push(format!("{a} {b}"));
+                }
+            }
+        }
+        assert!(names.len() > 2_900);
+        let list = names.join(" | ");
+        let texts: BTreeSet<String> = names.into_iter().collect();
+
+        let (tx, rx) = mpsc::channel();
+        let started = Instant::now();
+        std::thread::spawn(move || {
+            let copies: Vec<&str> = (0..20).map(|_| list.as_str()).collect();
+            let r = try_mask_ops(texts, &copies);
+            let _ = tx.send(r.map(|ops| ops.len()));
+        });
+        let got = rx.recv_timeout(Duration::from_secs(2));
+        assert!(
+            got.is_ok(),
+            "plan step still running after {:?}: unbounded work on crafted content",
+            started.elapsed()
+        );
+    }
+
+    /// R3-F1 probe: a realistic 50-issue search (same few people as assignee, reporter and
+    /// comment authors, 8 comments per issue naming them) must still be planned (`Some`), with the
+    /// join of an overlapping pair present.
+    #[test]
+    fn r3_f1_probe_realistic_search_is_not_queued() {
+        let people = ["Maria Jensen", "Tom Lee", "Anna Berg", "Jensen Klaus"];
+        let mut values: Vec<String> = Vec::new();
+        for i in 0..50 {
+            for p in people {
+                values.push(p.to_owned());
+            }
+            for c in 0..8 {
+                values.push(format!(
+                    "Comment {i}-{c}: Maria Jensen Klaus asked Tom Lee and Anna Berg about step {c}"
+                ));
+            }
+        }
+        let refs: Vec<&str> = values.iter().map(String::as_str).collect();
+        let texts: BTreeSet<String> = people.iter().map(|p| (*p).to_owned()).collect();
+        let ops = try_mask_ops(texts, &refs);
+        assert!(ops.is_some(), "realistic read must not fail closed");
+        let masks = masks_of(ops.unwrap_or_default());
+        assert!(masks.contains(&"Maria Jensen Klaus".to_owned()), "{masks:?}");
+    }
+
+    /// R3-F1 probe: exceeding a cap never drops joins silently, it fails closed.
+    #[test]
+    fn r3_f1_probe_caps_fail_closed() {
+        // Too many input texts.
+        let many: BTreeSet<String> = (0..4_200).map(|i| format!("Nm{i} Zz{i}")).collect();
+        assert!(try_mask_ops(many, &["x"]).is_none());
+        // Too many occurrences of one text.
+        let v = "Jane Doe | ".repeat(5_000);
+        let one: BTreeSet<String> = ["Jane Doe".to_owned()].into_iter().collect();
+        assert!(try_mask_ops(one, &[v.as_str()]).is_none());
+        // Too many distinct joins.
+        let letters = ['a', 'b', 'c', 'd'];
+        let grams = |n: usize| -> Vec<String> {
+            (0..4usize.pow(n as u32))
+                .map(|i| (0..n).map(|k| letters[(i >> (2 * k)) & 3]).collect())
+                .collect()
+        };
+        let texts: BTreeSet<String> = grams(3).into_iter().collect();
+        let value = grams(5).concat();
+        assert!(try_mask_ops(texts, &[value.as_str()]).is_none());
+    }
+
+    fn masks_of(ops: Vec<RedactionOp>) -> Vec<String> {
+        ops.into_iter()
+            .filter_map(|o| match o {
+                RedactionOp::MaskText { text, .. } => Some(text),
+                _ => None,
+            })
+            .collect()
     }
 
     #[test]

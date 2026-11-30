@@ -61,6 +61,7 @@ pub(super) async fn auto_release(
     };
     // A cancel or expiry (or a person's decision) ends the wait: dropping the call frees the
     // detector for the next read.
+    let chunks = Arc::new(chunks);
     let detected = tokio::select! {
         r = tokio::time::timeout(DEADLINE, detect_all(&*detector, &chunks)) => r,
         () = left_pending(entry) => {
@@ -80,8 +81,14 @@ pub(super) async fn auto_release(
         }
     };
     let note = json!({"detector": detector_name, "masked_texts": texts.len()});
-    let values = plan::string_values(&merge_value);
-    let Some(ops) = plan::try_mask_ops(texts, &values) else {
+    // Crafted content can make the plan step expensive (bounded, but still CPU): never on a
+    // runtime worker.
+    let planned = tokio::task::spawn_blocking(move || {
+        let values = plan::string_values(&merge_value);
+        plan::try_mask_ops(texts, &values)
+    })
+    .await;
+    let Ok(Some(ops)) = planned else {
         tracing::warn!(event = "pii_merge_incomplete");
         return Err(DecisionError::NotDecidable);
     };
@@ -110,14 +117,19 @@ async fn left_pending(entry: &RequestEntry) {
 /// `name@version` (several joined by `,`; `null` when nothing was sent).
 async fn detect_all(
     detector: &dyn PiiDetector,
-    chunks: &[Chunk],
+    chunks: &Arc<Vec<Chunk>>,
 ) -> Result<(Value, BTreeSet<String>), PiiError> {
     let mut names = BTreeSet::new();
     let mut texts = BTreeSet::new();
-    for chunk in chunks {
-        let d = detector.detect(&chunk.text).await?;
+    for i in 0..chunks.len() {
+        let d = detector.detect(&chunks[i].text).await?;
         names.insert(d.detector);
-        texts.extend(chunk.entity_texts(&d.entities));
+        // Cutting entities back to values is work proportional to the answer: off the runtime.
+        let (chunks, entities) = (chunks.clone(), d.entities);
+        let found = tokio::task::spawn_blocking(move || chunks[i].entity_texts(&entities))
+            .await
+            .map_err(|_| PiiError::Malformed)?;
+        texts.extend(found);
     }
     let name = if names.is_empty() {
         Value::Null
