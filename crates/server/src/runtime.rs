@@ -117,6 +117,9 @@ pub struct RuntimeDeps {
     pub scripts: Option<Arc<crate::scripts::ServerScripts>>,
     /// ADR 0004: the journal mode of every user store (`ATLAS_DUCK_SQLITE_JOURNAL`).
     pub journal: atlas_duck_audit::JournalMode,
+    /// ADR 0006: the one PII detector every user's core masks rule releases with; `None`: reads
+    /// an allow rule covers wait in the queue.
+    pub pii: Option<atlas_duck_core::pii::PiiClient>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -388,6 +391,7 @@ impl UserRuntime {
             app_start_extra: extra,
             pats_deleted: Vec::new(),
             scripts,
+            pii: deps.pii.clone(),
         };
         let core = start_core(core_deps, &store, deps.allow_http)
             .await

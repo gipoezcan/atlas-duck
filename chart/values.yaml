@@ -55,6 +55,12 @@ resources:
 
 # Scripts in the pod (M14 PD-246..PD-250): the sandbox needs no capability (RuntimeDefault
 # seccomp, no privilege escalation); a pod where it cannot start reports scripts: not_met.
+# ADR 0006: the PII detector (duck-detective) that masks personal data before an allow rule
+# releases a read (ATLAS_DUCK_PII_URL). Reached over HTTPS (egress 443); trusts the OS roots and
+# the org CA bundle. When it cannot be reached, those reads wait for a person instead.
+pii:
+  url: https://duck-detective.dux.intern.gipmbh.de
+
 scripts:
   # ATLAS_DUCK_SCRIPTS: false is the operator's kill switch.
   enabled: true

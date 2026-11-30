@@ -95,6 +95,7 @@ case. A user outside `GROUP_USERS` cannot sign in (`auth/not_permitted`), unless
 | `ATLAS_DUCK_OAUTH_GRANT_MAX_DAYS` | no | `90` | grant lifetime, 1..=90 |
 | `ATLAS_DUCK_OAUTH_REGISTER_PER_IP_HOUR` | no | `10` | client registrations per client IP and hour, 1..=100 |
 | `ATLAS_DUCK_OAUTH_MAX_CLIENTS` | no | `1000` | registered clients, 10..=100000 |
+| `ATLAS_DUCK_PII_URL` | no | `https://duck-detective.dux.intern.gipmbh.de` | PII detector that masks reads an allow rule releases (ADR 0006); `https://` (`http://` in dev mode only), trusts the OS roots plus `ATLAS_DUCK_CA_BUNDLE_FILE`. Unreachable: those reads wait in the queue |
 | `ATLAS_DUCK_SCRIPTS` | no | `enabled` | `enabled` or `disabled` ([scripts.md](scripts.md)) |
 | `ATLAS_DUCK_SANDBOX_BIN` | no | `/app/atlas-duck-sandbox` | absolute path of the sandbox worker; the file must exist |
 | `ATLAS_DUCK_SCRIPT_RUNS_MAX` | no | `4` | real script runs across all users, 1..=32 |

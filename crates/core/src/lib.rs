@@ -48,6 +48,8 @@ pub mod onboarding;
 pub mod ops;
 /// §8.3 payload builders.
 pub mod payloads;
+/// ADR 0006: personal data masked before a rule releases a read.
+pub mod pii;
 /// Proxy resolution (L42) and the per-OS static proxy readers (V17).
 pub mod proxy;
 /// The start of `Core` that is not the engine: audit policy, crash reconciliation, `APP_START`.

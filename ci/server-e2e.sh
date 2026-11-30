@@ -52,7 +52,7 @@ docker run -d --name "$NAME" --network host --read-only --cap-drop ALL \
   -e ATLAS_DUCK_METRICS_LISTEN=127.0.0.1:9090 \
   -e ATLAS_DUCK_DATA_DIR=/data \
   -e ATLAS_DUCK_MASTER_KEY_FILE=/run/secrets/master-key \
-  -e ATLAS_DUCK_TEST_DIRECTORY_FILE=/fixtures/test-directory.json \
+  -e ATLAS_DUCK_TEST_DIRECTORY_FILE=/fixtures/test-directory.json   -e ATLAS_DUCK_PII_URL=http://127.0.0.1:18444 \
   -e GROUP_USERS=cn=atlas-duck-users,ou=groups,dc=test \
   -e GROUP_ADMINS=cn=atlas-duck-admins,ou=groups,dc=test \
   -e GROUP_AUDITORS=cn=atlas-duck-auditors,ou=groups,dc=test \

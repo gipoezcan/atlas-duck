@@ -125,6 +125,7 @@ async fn verify_staged(
         sse_capacity: deps.sse_capacity,
         scripts: None,
         journal: deps.journal,
+        pii: None,
     };
     let mut heads = Vec::new();
     for (u, _) in users.iter().filter(|(u, s)| live(u, s)) {

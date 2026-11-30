@@ -72,6 +72,7 @@ impl Env {
             sse_capacity: crate::runtime::SSE_CAPACITY,
             scripts: self.scripts.clone(),
             journal: atlas_duck_audit::JournalMode::Delete,
+            pii: None,
         }
     }
 }

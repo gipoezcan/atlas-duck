@@ -36,6 +36,7 @@
 <li><a href="#rule-fields">Was eine Regel festlegt</a></li>
 <li><a href="#precedence">Welche Regel gewinnt</a></li>
 <li><a href="#what-happens">Was mit einer Anfrage geschieht</a></li>
+<li><a href="#pii">Personenbezogene Daten bei automatischer Freigabe</a></li>
 <li><a href="#agent-view">Was der Agent sieht</a></li>
 <li><a href="#history">Wo Sie Entscheidungen sehen</a></li>
 <li><a href="#limits">Was Regeln nicht abdecken</a></li>
@@ -76,16 +77,27 @@
 <p>Einen Schreibvorgang, den Sie selbst bearbeitet haben, genehmigt nie eine Regel.</p>
 <p><strong>Lesezugriffe.</strong> Das Ergebnis eines Lesezugriffs wird Eintrag für Eintrag geprüft. Einträge aus einem abgelehnten Projekt oder Bereich werden entfernt, bevor irgendetwas den Agenten erreicht, ebenso Verweise darauf innerhalb der übrigen Einträge: Jira-Vorgangsverknüpfungen, Unteraufgaben und der übergeordnete Vorgang sowie Confluence-Vorgängerseiten und Unterseiten. Summen und Zähler werden angepasst. Diese Entfernungen können Sie beim Freigeben nicht rückgängig machen.</p>
 <ul>
-<li>Sind alle übrigen Einträge erlaubt und konnte keiner nicht zugeordnet werden, wird das Ergebnis automatisch freigegeben, ohne die entfernten Einträge.</li>
+<li>Sind alle übrigen Einträge erlaubt und konnte keiner nicht zugeordnet werden, wird das Ergebnis automatisch freigegeben, ohne die entfernten Einträge und mit geschwärzten personenbezogenen Daten (siehe <a href="rules.html#pii">Personenbezogene Daten bei automatischer Freigabe</a>).</li>
 <li>Wurde ein einzelner Eintrag angefordert und ist er abgelehnt, wird der Lesezugriff abgelehnt.</li>
 <li>Sonst wartet der Lesezugriff auf Sie, mit den bereits angewendeten Entfernungen. Seine Details zeigen, wie viele Einträge eine Regel entfernt hat.</li>
 </ul>
 <p>Eine Anfrage, die ein abgelehntes Projekt oder einen abgelehnten Bereich nennt (zum Beispiel einen Vorgangsschlüssel oder einen Bereichsschlüssel), wird abgelehnt, bevor irgendetwas von Jira oder Confluence abgerufen wird.</p>
 <p><strong>Skripte.</strong> Das Endergebnis eines Skripts wartet immer auf Ihre Freigabe; keine Regel gibt es frei. Die Daten, die das Skript liest, werden wie jeder Lesezugriff geprüft: Abgelehnte Einträge werden entfernt, bevor das Skript sie sieht, und hat die Instanz irgendeine Regel zum Ablehnen, werden auch Einträge entfernt, die sich nicht zuordnen lassen. Die Ansicht zur Freigabe nennt Ihnen, wie viele Einträge aus den Daten des Skripts entfernt wurden. Ein Skriptaufruf, der ein abgelehntes Projekt oder einen abgelehnten Bereich nennt, erhält den Fehler <code>denied_by_rule</code>.</p>
 <p><strong>Anfragen ohne Projekt oder Bereich</strong> (zum Beispiel „Wer bin ich?“ oder die Liste der Felder) fallen nicht unter Regeln und warten immer auf Sie.</p>
+<h2 id="pii">Personenbezogene Daten bei automatischer Freigabe</h2>
+<p>Gibt eine Regel einen Lesezugriff frei, sieht ihn niemand an. atlas-duck schickt den Text des Ergebnisses deshalb zuerst an die Erkennung für personenbezogene Daten der Organisation (duck-detective) und schwärzt, was sie findet: Namen, E-Mail-Adressen, Telefonnummern, Benutzernamen, Postanschriften, IP-Adressen, Konto- und Kartennummern, Ausweisnummern und Geheimnisse wie Passwörter oder API-Schlüssel. Jeder gefundene Text wird überall im Ergebnis durch <code>[REDACTED]</code> ersetzt, und ein Link, der ihn enthält, wird als Ganzes ersetzt. Jira-Vorgangsschlüssel werden nie geschwärzt.</p>
+<ul>
+<li>Die Erkennung läuft im Netz der Organisation und behält nichts von dem, was sie erhält.</li>
+<li>Die Schwärzungen werden mit der Freigabe in Ihrer Audit-Kette festgehalten, wie Schwärzungen, die Sie selbst setzen, zusammen mit Name und Version der Erkennung.</li>
+<li>Einen Lesezugriff, den Sie selbst freigeben, schwärzt atlas-duck nicht automatisch: Sie sehen das Ergebnis und entscheiden.</li>
+</ul>
+<p>Kann atlas-duck ein Ergebnis nicht schwärzen, gibt die Regel es nicht frei. Der Lesezugriff wartet dann ungeschwärzt auf Sie, wie ohne die Regel. Das passiert, wenn die Erkennung nicht erreichbar ist oder nicht innerhalb von 90 Sekunden antwortet, wenn das Ergebnis mehr als 60 000 Zeichen Text enthält wenn sich eine Schwärzung nicht sauber anwenden lässt (zum Beispiel wenn ein gefundener Text zugleich der Name eines Felds ist) oder wenn sich die Regeln ändern, während das Ergebnis geprüft wird.</p>
+<p>Die Erkennung ist ein Modell und kann sich in beide Richtungen irren. Sie kann personenbezogene Daten übersehen, und sie kann Wörter schwärzen, die keine sind, etwa Produkt- oder Teamnamen, die wie Personennamen aussehen. Eine Regel zum Erlauben heißt also weiterhin, dass Sie Agenten dieses Projekt oder diesen Bereich anvertrauen; die Schwärzung verringert, was bei ihnen ankommt.</p>
+<p>Der Agent sieht die Schwärzung in <code>meta.redactions.spans_masked</code>, wie bei Schwärzungen, die Sie setzen.</p>
+<p>Die Desktop-App nutzt <code>https://duck-detective.dux.intern.gipmbh.de</code>. Für eine andere Erkennung tragen Sie deren <code>https://</code>-Adresse als <code>service_url</code> in der Tabelle <code>[pii]</code> der Datei <code>config.toml</code> ein und starten atlas-duck neu. Ein Wert, der sich nicht verwenden lässt, lässt atlas-duck ohne Erkennung: Lesezugriffe unter Regeln zum Erlauben warten dann auf Sie.</p>
 <h2 id="agent-view">Was der Agent sieht</h2>
 <ul>
-<li>Wenn eine Regel genehmigt oder freigibt, erhält der Agent dieselbe Antwort wie nach Ihrer eigenen Entscheidung.</li>
+<li>Wenn eine Regel genehmigt oder freigibt, erhält der Agent dieselbe Antwort wie nach Ihrer eigenen Entscheidung, nur sind personenbezogene Daten in einem freigegebenen Lesezugriff geschwärzt (siehe <a href="rules.html#pii">Personenbezogene Daten bei automatischer Freigabe</a>).</li>
 <li>Wenn eine Regel ablehnt, erhält der Agent <code>denied_by_rule</code> (Exit 3, nicht wiederholbar). In <code>details.layer</code> steht, ob die Regel von einem Administrator (<code>admin</code>) oder von Ihnen (<code>user</code>) stammt. Die Liste der Regeln und die passende Regel sieht der Agent nie. Der Agent soll Ihnen sagen, dass eine Regel die Anfrage blockiert hat, und nicht versuchen, sie zu umgehen.</li>
 <li>Ein Lesezugriff mit entfernten Einträgen sagt das in seinen <code>meta</code>-Angaben: <code>meta.rule_drops</code> enthält Zahlen, nicht die Einträge.</li>
 </ul>

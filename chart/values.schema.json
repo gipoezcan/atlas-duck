@@ -7,6 +7,14 @@
     "publicUrl": { "type": "string" },
     "trustedProxyHops": { "type": "integer", "minimum": 0 },
     "maxOpenUsers": { "type": "integer", "minimum": 1 },
+    "pii": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["url"],
+      "properties": {
+        "url": { "type": "string", "pattern": "^https?://[^?#@ ]+$" }
+      }
+    },
     "scripts": {
       "type": "object",
       "additionalProperties": false,

@@ -115,6 +115,8 @@ pub struct HarnessBuilder {
     strict_https: bool,
     seed_origins: bool,
     scripts: Option<Arc<dyn ScriptRunner>>,
+    /// ADR 0006: `NoPii` unless a test sets another (or none).
+    pii: Option<crate::pii::PiiClient>,
     pats_deleted: Vec<String>,
     app_start_extra: Map<String, Value>,
     live: LiveState,
@@ -301,6 +303,18 @@ impl HarnessBuilder {
         self
     }
 
+    /// The PII detector a rule's release masks with (ADR 0006); the default finds nothing.
+    pub fn pii(mut self, detector: Arc<dyn crate::pii::PiiDetector>) -> Self {
+        self.pii = Some(crate::pii::PiiClient::new(detector));
+        self
+    }
+
+    /// No PII detector: reads an allow rule covers wait in the queue.
+    pub fn no_pii(mut self) -> Self {
+        self.pii = None;
+        self
+    }
+
     /// `CoreDeps.pats_deleted` of the first start (a restore or recovery deleted these PATs).
     pub fn pats_deleted(mut self, ids: Vec<String>) -> Self {
         self.pats_deleted = ids;
@@ -436,6 +450,7 @@ impl HarnessBuilder {
             app_start_extra: self.app_start_extra,
             pats_deleted: self.pats_deleted,
             scripts: self.scripts.clone(),
+            pii: self.pii.clone(),
         };
         // Raw servers answer scripted connections in order: no background fill may take one.
         let at_raw = self
@@ -477,6 +492,7 @@ impl HarnessBuilder {
             hooks,
             timeouts: self.timeouts,
             scripts: self.scripts,
+            pii: self.pii,
             _config_dir: config_dir,
             store,
         };
@@ -632,6 +648,7 @@ pub struct Harness {
     hooks: TestHooks,
     timeouts: Option<Timeouts>,
     scripts: Option<Arc<dyn ScriptRunner>>,
+    pii: Option<crate::pii::PiiClient>,
     _config_dir: TempDir,
     /// Last: the core lets go of the store before the temp dir goes.
     store: TempStore,
@@ -655,6 +672,9 @@ impl Harness {
             strict_https: false,
             seed_origins: true,
             scripts: None,
+            pii: Some(crate::pii::PiiClient::new(Arc::new(
+                crate::testing::pii::NoPii::default(),
+            ))),
             pats_deleted: Vec::new(),
             app_start_extra: Map::new(),
             live: LiveState::Off,
@@ -716,6 +736,7 @@ impl Harness {
             app_start_extra: Map::new(),
             pats_deleted: Vec::new(),
             scripts: self.scripts.clone(),
+            pii: self.pii.clone(),
         };
         let core = Core::start_with_port(deps, self.port.clone(), self.hooks.clone()).await?;
         self.handler = CapturingHandler::wrap(core.handler(), self.capture.clone());

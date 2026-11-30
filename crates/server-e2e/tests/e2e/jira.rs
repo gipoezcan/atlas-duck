@@ -16,6 +16,52 @@ use tokio::net::{TcpListener, TcpStream};
 use super::client::{Ctx, R};
 
 const CA_NAME: &str = "atlas-duck e2e throwaway test CA";
+/// ADR 0006: the PII detector stub's fixed port (`ci/server-e2e.sh` gives the server
+/// `ATLAS_DUCK_PII_URL=http://127.0.0.1:18444`; the server is in dev mode, which admits http).
+pub const PII_STUB_PORT: u16 = 18444;
+/// The text the stub reports as a person (the assignee of the fixture issues).
+pub const PII_STUB_NAME: &str = "Jane Doe";
+
+/// duck-detective's `POST /v1/detect`, reporting every [`PII_STUB_NAME`] in the text.
+struct FlagName;
+
+impl wiremock::Respond for FlagName {
+    fn respond(&self, req: &wiremock::Request) -> wiremock::ResponseTemplate {
+        let text = serde_json::from_slice::<serde_json::Value>(&req.body)
+            .ok()
+            .and_then(|v| v["text"].as_str().map(str::to_owned))
+            .unwrap_or_default();
+        let len = PII_STUB_NAME.chars().count();
+        let entities: Vec<serde_json::Value> = text
+            .match_indices(PII_STUB_NAME)
+            .map(|(byte, _)| {
+                let start = text[..byte].chars().count();
+                serde_json::json!({"type": "person", "start": start, "end": start + len,
+                                   "text": PII_STUB_NAME, "score": 0.99})
+            })
+            .collect();
+        wiremock::ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "detector": {"name": "e2e-stub", "version": "1"},
+            "entities": entities
+        }))
+    }
+}
+
+/// Starts the stub on [`PII_STUB_PORT`].
+async fn start_pii_stub() -> R<wiremock::MockServer> {
+    let listener =
+        std::net::TcpListener::bind(("127.0.0.1", PII_STUB_PORT)).ctx("PII stub bind")?;
+    let server = wiremock::MockServer::builder()
+        .listener(listener)
+        .start()
+        .await;
+    wiremock::Mock::given(wiremock::matchers::method("POST"))
+        .and(wiremock::matchers::path("/v1/detect"))
+        .respond_with(FlagName)
+        .mount(&server)
+        .await;
+    Ok(server)
+}
 
 /// The CA's parameters; the same every time, so a key loaded from disk issues under the
 /// certificate written next to it (same subject, key identifier from the key).
@@ -55,6 +101,8 @@ pub struct Jira {
     pub mock: MockDc,
     /// `https://127.0.0.1:<port>`.
     pub base_url: String,
+    /// The PII detector stub the server masks rule releases with (ADR 0006).
+    pub pii: wiremock::MockServer,
 }
 
 impl Jira {
@@ -135,9 +183,11 @@ impl Jira {
                 });
             }
         });
+        let pii = start_pii_stub().await?;
         Ok(Jira {
             mock,
             base_url: format!("https://127.0.0.1:{port}"),
+            pii,
         })
     }
 

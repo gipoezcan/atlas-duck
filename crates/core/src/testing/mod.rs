@@ -10,6 +10,7 @@ pub mod credentials;
 pub mod fault;
 pub mod flows;
 pub mod harness;
+pub mod pii;
 pub mod runner;
 pub mod store;
 

@@ -191,7 +191,7 @@ async fn run(engine: Arc<Engine>, entry: Arc<RequestEntry>) {
     {
         std::panic::panic_any("read task panic (test hook)");
     }
-    let Some(_permit) = fetch_slot(&engine, &entry).await else {
+    let Some(permit) = fetch_slot(&engine, &entry).await else {
         return;
     };
     // Cancelled or expired while waiting for the slot: the model refuses, nothing is sent.
@@ -209,7 +209,7 @@ async fn run(engine: Arc<Engine>, entry: Arc<RequestEntry>) {
         .by_id(&entry.instance_id)
         .map(|i| i.state);
     if let Some(d) = state.and_then(state_refusal) {
-        settle(&engine, &entry, Classified::Direct(d)).await;
+        settle(&engine, &entry, Classified::Direct(d), permit).await;
         return;
     }
     // PD-99, PD-93: the user lookups and the identity GET share the read budget, counted from the
@@ -219,7 +219,7 @@ async fn run(engine: Arc<Engine>, entry: Arc<RequestEntry>) {
         .checked_add(budget)
         .unwrap_or_else(Instant::now);
     let classified = fetch_classified(&engine, &entry, deadline).await;
-    settle(&engine, &entry, classified).await;
+    settle(&engine, &entry, classified, permit).await;
 }
 
 /// A direct failure for an instance that is `needs_token` or in an identity-header state (§7.2
@@ -1543,7 +1543,15 @@ pub(crate) fn preview_field_names(
 }
 
 /// Records the fetch and applies `Fetched(item)` (rev 1) or `FetchFailedDirect`.
-async fn settle(engine: &Arc<Engine>, entry: &Arc<RequestEntry>, classified: Classified) {
+///
+/// `permit` is the fetch slot: it is given back once `READ_FETCHED` is committed, before an
+/// automatic decision (which can wait on the PII detector) starts.
+async fn settle(
+    engine: &Arc<Engine>,
+    entry: &Arc<RequestEntry>,
+    classified: Classified,
+    permit: OwnedSemaphorePermit,
+) {
     match classified {
         // Task 24 contract: the control is cancelled only inside `cancel_now`'s gated section,
         // which records the bytes and the terminal event; by the time this transition gets the
@@ -1597,7 +1605,7 @@ async fn settle(engine: &Arc<Engine>, entry: &Arc<RequestEntry>, classified: Cla
             })
             .await;
             match built {
-                Ok(Ok(b)) => item(engine, entry, b, &rules).await,
+                Ok(Ok(b)) => item(engine, entry, b, &rules, permit).await,
                 Ok(Err(responses)) => {
                     let d = Direct::internal("the response could not be processed", responses);
                     direct(engine, entry, d).await;
@@ -1678,7 +1686,13 @@ impl Auto {
     }
 }
 
-async fn item(engine: &Arc<Engine>, entry: &Arc<RequestEntry>, b: Built, rules: &RuleSet) {
+async fn item(
+    engine: &Arc<Engine>,
+    entry: &Arc<RequestEntry>,
+    b: Built,
+    rules: &RuleSet,
+    permit: OwnedSemaphorePermit,
+) {
     let Built {
         record,
         candidate,
@@ -1718,6 +1732,9 @@ async fn item(engine: &Arc<Engine>, entry: &Arc<RequestEntry>, b: Built, rules: 
             },
         )
         .await;
+    // The fetch is complete: the slot is free for the next read while a rule's release waits
+    // for the detector.
+    drop(permit);
     if applied.is_err() {
         return;
     }
@@ -1741,6 +1758,11 @@ async fn item(engine: &Arc<Engine>, entry: &Arc<RequestEntry>, b: Built, rules: 
         if is_pending(entry.state().model.phase()) {
             engine.fail_unlogged(entry);
         }
+        return;
+    }
+    // A rule's release masks first (ADR 0006), which can take a while: a person may have
+    // decided the item meanwhile, and then there is nothing new to announce.
+    if !is_pending(entry.state().model.phase()) {
         return;
     }
     let ui = engine.ui();

@@ -106,6 +106,9 @@ pub struct Config {
     /// ADR 0004: the journal mode of `server.db` and every user store. `Delete` (the default)
     /// for a data volume on NFS, which shares no WAL index between hosts.
     pub sqlite_journal: JournalMode,
+    /// ADR 0006: the PII detector's base URL (`ATLAS_DUCK_PII_URL`, default the organisation's
+    /// duck-detective); `https://` (plain `http://` in dev mode only).
+    pub pii_url: Url,
 }
 
 /// A refused configuration: a fixed code and the key it concerns. Never carries a value.
@@ -156,6 +159,8 @@ pub const OAUTH_GRANT_MAX_DAYS: &str = "ATLAS_DUCK_OAUTH_GRANT_MAX_DAYS";
 pub const OAUTH_REGISTER_PER_IP_HOUR: &str = "ATLAS_DUCK_OAUTH_REGISTER_PER_IP_HOUR";
 pub const OAUTH_MAX_CLIENTS: &str = "ATLAS_DUCK_OAUTH_MAX_CLIENTS";
 pub const SCRIPTS: &str = "ATLAS_DUCK_SCRIPTS";
+/// ADR 0006: the PII detector (duck-detective) a rule's release of a read masks with.
+pub const PII_URL: &str = "ATLAS_DUCK_PII_URL";
 pub const SANDBOX_BIN: &str = "ATLAS_DUCK_SANDBOX_BIN";
 pub const SCRIPT_RUNS_MAX: &str = "ATLAS_DUCK_SCRIPT_RUNS_MAX";
 pub const SCRIPT_DRY_RUNS_MAX: &str = "ATLAS_DUCK_SCRIPT_DRY_RUNS_MAX";
@@ -251,6 +256,12 @@ impl Config {
         let master_key_file = PathBuf::from(required(MASTER_KEY_FILE)?);
         let master_key_next_file = get(MASTER_KEY_NEXT_FILE).map(PathBuf::from);
         let ca_bundle_file = get(CA_BUNDLE_FILE).map(PathBuf::from);
+        let pii_url = pii_url(
+            get(PII_URL)
+                .as_deref()
+                .unwrap_or(atlas_duck_core::pii::http::DEFAULT_URL),
+            mode,
+        )?;
         let web_dir = PathBuf::from(get(WEB_DIR).unwrap_or_else(|| "/app/web".into()));
         let num = |k: &'static str, default: u64| -> Result<u64, ConfigError> {
             match get(k) {
@@ -374,6 +385,7 @@ impl Config {
                 positive(BACKUP_KEEP, u64::from(DEFAULT_BACKUP_KEEP))?,
             )?,
             sqlite_journal,
+            pii_url,
             service_bind,
             admin_socket: PathBuf::from(
                 get(ADMIN_SOCKET).unwrap_or_else(|| DEFAULT_ADMIN_SOCKET.into()),
@@ -509,6 +521,23 @@ fn public_url(raw: &str, mode: Mode) -> Result<Url, ConfigError> {
     }
 }
 
+/// ADR 0006: an absolute base URL without query, fragment or credentials; `https`, or `http`
+/// in dev mode.
+fn pii_url(raw: &str, mode: Mode) -> Result<Url, ConfigError> {
+    let bad = || err("config/pii_url_invalid", PII_URL);
+    let url = Url::parse(raw.trim()).map_err(|_| bad())?;
+    let ok = url.host_str().is_some_and(|h| !h.is_empty())
+        && url.query().is_none()
+        && url.fragment().is_none()
+        && url.username().is_empty()
+        && url.password().is_none();
+    match url.scheme() {
+        "https" if ok => Ok(url),
+        "http" if ok && mode == Mode::Dev => Ok(url),
+        _ => Err(bad()),
+    }
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
@@ -585,11 +614,39 @@ mod tests {
         assert_eq!(c.retention_days, 365);
         assert_eq!(c.service_bind, None);
         assert_eq!(c.sqlite_journal, JournalMode::Delete);
+        assert_eq!(
+            c.pii_url.as_str(),
+            "https://duck-detective.dux.intern.gipmbh.de/"
+        );
         assert_eq!(c.groups.auditors, None);
         assert!(c.groups.admin_users.is_empty());
         assert_eq!(c.public_origin(), "https://duck.example.test");
         assert!(c.cookie_secure());
         assert!(matches!(c.directory, DirectoryConfig::Ldap { .. }));
+    }
+
+    #[test]
+    fn pii_url_set_and_checked() {
+        let c = Env::ok()
+            .set(PII_URL, "https://pii.example:8443/x")
+            .load()
+            .unwrap();
+        assert_eq!(c.pii_url.as_str(), "https://pii.example:8443/x");
+        for bad in [
+            "http://pii.example",
+            "ftp://pii.example",
+            "https://pii.example/?q=1",
+            "https://u:p@pii.example",
+            "not a url",
+        ] {
+            assert_eq!(
+                code(Env::ok().set(PII_URL, bad)),
+                ("config/pii_url_invalid", PII_URL),
+                "{bad}"
+            );
+        }
+        assert!(pii_url("http://duck:8080", Mode::Dev).is_ok());
+        assert!(pii_url("http://duck:8080", Mode::Review).is_err());
     }
 
     #[test]

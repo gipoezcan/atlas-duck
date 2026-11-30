@@ -72,7 +72,7 @@ Einen Schreibvorgang, den Sie selbst bearbeitet haben, genehmigt nie eine Regel.
 
 **Lesezugriffe.** Das Ergebnis eines Lesezugriffs wird Eintrag für Eintrag geprüft. Einträge aus einem abgelehnten Projekt oder Bereich werden entfernt, bevor irgendetwas den Agenten erreicht, ebenso Verweise darauf innerhalb der übrigen Einträge: Jira-Vorgangsverknüpfungen, Unteraufgaben und der übergeordnete Vorgang sowie Confluence-Vorgängerseiten und Unterseiten. Summen und Zähler werden angepasst. Diese Entfernungen können Sie beim Freigeben nicht rückgängig machen.
 
-- Sind alle übrigen Einträge erlaubt und konnte keiner nicht zugeordnet werden, wird das Ergebnis automatisch freigegeben, ohne die entfernten Einträge.
+- Sind alle übrigen Einträge erlaubt und konnte keiner nicht zugeordnet werden, wird das Ergebnis automatisch freigegeben, ohne die entfernten Einträge und mit geschwärzten personenbezogenen Daten (siehe [Personenbezogene Daten bei automatischer Freigabe](rules#pii)).
 - Wurde ein einzelner Eintrag angefordert und ist er abgelehnt, wird der Lesezugriff abgelehnt.
 - Sonst wartet der Lesezugriff auf Sie, mit den bereits angewendeten Entfernungen. Seine Details zeigen, wie viele Einträge eine Regel entfernt hat.
 
@@ -82,9 +82,35 @@ Eine Anfrage, die ein abgelehntes Projekt oder einen abgelehnten Bereich nennt (
 
 **Anfragen ohne Projekt oder Bereich** (zum Beispiel „Wer bin ich?“ oder die Liste der Felder) fallen nicht unter Regeln und warten immer auf Sie.
 
+## Personenbezogene Daten bei automatischer Freigabe {#pii}
+
+Gibt eine Regel einen Lesezugriff frei, sieht ihn niemand an. atlas-duck schickt den Text des Ergebnisses deshalb zuerst an die Erkennung für personenbezogene Daten der Organisation (duck-detective) und schwärzt, was sie findet: Namen, E-Mail-Adressen, Telefonnummern, Benutzernamen, Postanschriften, IP-Adressen, Konto- und Kartennummern, Ausweisnummern und Geheimnisse wie Passwörter oder API-Schlüssel. Jeder gefundene Text wird überall im Ergebnis durch `[REDACTED]` ersetzt, und ein Link, der ihn enthält, wird als Ganzes ersetzt. Jira-Vorgangsschlüssel werden nie geschwärzt.
+
+- Die Erkennung läuft im Netz der Organisation und behält nichts von dem, was sie erhält.
+- Die Schwärzungen werden mit der Freigabe in Ihrer Audit-Kette festgehalten, wie Schwärzungen, die Sie selbst setzen, zusammen mit Name und Version der Erkennung.
+- Einen Lesezugriff, den Sie selbst freigeben, schwärzt atlas-duck nicht automatisch: Sie sehen das Ergebnis und entscheiden.
+
+Kann atlas-duck ein Ergebnis nicht schwärzen, gibt die Regel es nicht frei. Der Lesezugriff wartet dann ungeschwärzt auf Sie, wie ohne die Regel. Das passiert, wenn die Erkennung nicht erreichbar ist oder nicht innerhalb von 90 Sekunden antwortet, wenn das Ergebnis mehr als 60 000 Zeichen Text enthält wenn sich eine Schwärzung nicht sauber anwenden lässt (zum Beispiel wenn ein gefundener Text zugleich der Name eines Felds ist) oder wenn sich die Regeln ändern, während das Ergebnis geprüft wird.
+
+Die Erkennung ist ein Modell und kann sich in beide Richtungen irren. Sie kann personenbezogene Daten übersehen, und sie kann Wörter schwärzen, die keine sind, etwa Produkt- oder Teamnamen, die wie Personennamen aussehen. Eine Regel zum Erlauben heißt also weiterhin, dass Sie Agenten dieses Projekt oder diesen Bereich anvertrauen; die Schwärzung verringert, was bei ihnen ankommt.
+
+Der Agent sieht die Schwärzung in `meta.redactions.spans_masked`, wie bei Schwärzungen, die Sie setzen.
+
+::: desktop
+
+Die Desktop-App nutzt `https://duck-detective.dux.intern.gipmbh.de`. Für eine andere Erkennung tragen Sie deren `https://`-Adresse als `service_url` in der Tabelle `[pii]` der Datei `config.toml` ein und starten atlas-duck neu. Ein Wert, der sich nicht verwenden lässt, lässt atlas-duck ohne Erkennung: Lesezugriffe unter Regeln zum Erlauben warten dann auf Sie.
+
+:::
+
+::: server
+
+Die Erkennung legen die Betreiber des Servers fest. Solange sie nicht erreichbar ist, warten Lesezugriffe unter Ihren Regeln zum Erlauben auf Sie.
+
+:::
+
 ## Was der Agent sieht {#agent-view}
 
-- Wenn eine Regel genehmigt oder freigibt, erhält der Agent dieselbe Antwort wie nach Ihrer eigenen Entscheidung.
+- Wenn eine Regel genehmigt oder freigibt, erhält der Agent dieselbe Antwort wie nach Ihrer eigenen Entscheidung, nur sind personenbezogene Daten in einem freigegebenen Lesezugriff geschwärzt (siehe [Personenbezogene Daten bei automatischer Freigabe](rules#pii)).
 - Wenn eine Regel ablehnt, erhält der Agent `denied_by_rule` (Exit 3, nicht wiederholbar). In `details.layer` steht, ob die Regel von einem Administrator (`admin`) oder von Ihnen (`user`) stammt. Die Liste der Regeln und die passende Regel sieht der Agent nie. Der Agent soll Ihnen sagen, dass eine Regel die Anfrage blockiert hat, und nicht versuchen, sie zu umgehen.
 - Ein Lesezugriff mit entfernten Einträgen sagt das in seinen `meta`-Angaben: `meta.rule_drops` enthält Zahlen, nicht die Einträge.
 

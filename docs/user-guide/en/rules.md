@@ -72,7 +72,7 @@ A write you edited yourself is never approved by a rule.
 
 **Reads.** A read result is checked item by item. Items from a denied project or space are removed before anything reaches the agent, and so are references to them inside the other items: Jira issue links, subtasks and the parent; Confluence ancestors and child pages. Totals and counts are corrected. You cannot undo these removals when you release.
 
-- If every remaining item is allowed and none could not be classified, the result is released automatically, without the removed items.
+- If every remaining item is allowed and none could not be classified, the result is released automatically, without the removed items and with personal data masked (see [Personal data in automatic releases](rules#pii)).
 - If the read asked for a single item and that item is denied, the read is denied.
 - Otherwise the read waits for you, with the removals already applied. Its detail shows how many items a rule removed.
 
@@ -82,9 +82,35 @@ A request that names a denied project or space (for example an issue key or a sp
 
 **Requests without a project or space** (for example "who am I" or the list of fields) are not covered by rules and always wait for you.
 
+## Personal data in automatic releases {#pii}
+
+When a rule releases a read, no person looks at it. atlas-duck therefore first sends the text of the result to the organisation's personal data detector (duck-detective) and masks what it finds: names, email addresses, phone numbers, usernames, postal addresses, IP addresses, bank and card numbers, identity numbers and secrets such as passwords or API keys. Each text it finds is replaced by `[REDACTED]` everywhere in the result, and a link that contains one is replaced whole. Jira issue keys are never masked.
+
+- The detector runs inside the organisation's network and keeps nothing it receives.
+- The masks are recorded with the release in your audit chain, like masks you set yourself, together with the name and version of the detector.
+- A read you release yourself is not masked automatically: you see the result and decide.
+
+If atlas-duck cannot mask a result, the rule does not release it. The read waits for you instead, unmasked, as without the rule. That happens when the detector cannot be reached or does not answer within 90 seconds, when the result holds more than 60 000 characters of text, when a mask cannot be applied cleanly (for example when a text it found is also the name of a field), or when the rules change while the result is being checked.
+
+The detector is a model and can be wrong both ways. It can miss personal data, and it can mask words that are not personal data, such as product or team names that look like names of people. An allow rule still means you trust agents with that project or space; masking narrows what reaches them.
+
+The agent sees the masking in `meta.redactions.spans_masked`, as for masks you set.
+
+::: desktop
+
+The desktop app uses `https://duck-detective.dux.intern.gipmbh.de`. To use another detector, set `service_url` in the `[pii]` table of `config.toml` to its `https://` address and restart atlas-duck. A value that cannot be used leaves atlas-duck without a detector: reads under allow rules then wait for you.
+
+:::
+
+::: server
+
+The server's operators set the detector. While it cannot be reached, reads under your allow rules wait for you.
+
+:::
+
 ## What the agent sees {#agent-view}
 
-- When a rule approves or releases, the agent gets the same answer as after your own decision.
+- When a rule approves or releases, the agent gets the same answer as after your own decision, except that personal data in a released read is masked (see [Personal data in automatic releases](rules#pii)).
 - When a rule denies, the agent gets `denied_by_rule` (exit 3, not retryable). Its `details.layer` says whether the rule is an administrator's (`admin`) or your own (`user`). The agent never sees the list of rules or which rule matched. The agent should tell you that a rule blocked the request, and not try to get around it.
 - A read with removed items says so in its `meta`: `meta.rule_drops` holds counts, not the items.
 

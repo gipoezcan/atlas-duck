@@ -287,6 +287,7 @@ async fn run(config: Config) -> u8 {
             sse_capacity: crate::runtime::SSE_CAPACITY,
             scripts: scripts.clone(),
             journal: config.sqlite_journal,
+            pii: pii_detector(&config),
         },
         config.max_open_users,
     ));
@@ -470,6 +471,38 @@ async fn run(config: Config) -> u8 {
             EXIT_OK
         }
         Err(e) => fail_why("serve_failed", format!("{e:?}")),
+    }
+}
+
+/// ADR 0006: the PII detector at `ATLAS_DUCK_PII_URL`, trusting the OS roots plus the org CA
+/// bundle (`ATLAS_DUCK_CA_BUNDLE_FILE`), plain HTTP in dev mode only. A client that cannot be
+/// built leaves the server without one (rule releases of reads then queue); the URL itself was
+/// checked with the configuration.
+fn pii_detector(config: &Config) -> Option<atlas_duck_core::pii::PiiClient> {
+    let ca = match &config.ca_bundle_file {
+        Some(p) => match std::fs::read(p) {
+            Ok(b) => Some(b),
+            Err(e) => {
+                tracing::warn!(event = "pii_detector_unavailable", reason = %io_reason(&e));
+                return None;
+            }
+        },
+        None => None,
+    };
+    let allow_http = config.mode == crate::config::Mode::Dev;
+    match atlas_duck_core::pii::http::HttpPiiDetector::new(
+        config.pii_url.as_str(),
+        ca.as_deref(),
+        allow_http,
+    ) {
+        Ok(d) => {
+            tracing::info!(event = "pii_detector_configured");
+            Some(atlas_duck_core::pii::PiiClient::new(Arc::new(d)))
+        }
+        Err(e) => {
+            tracing::warn!(event = "pii_detector_unavailable", reason = %e);
+            None
+        }
     }
 }
 
