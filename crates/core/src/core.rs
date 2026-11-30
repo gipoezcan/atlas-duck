@@ -75,7 +75,7 @@ pub struct CoreDeps {
     pub scripts: Option<Arc<dyn ScriptRunner>>,
     /// ADR 0006: the PII detector a rule's release of a read masks with. `None`: reads an allow
     /// rule covers wait in the queue, as without the rule (never released unmasked).
-    pub pii: Option<Arc<dyn crate::pii::PiiDetector>>,
+    pub pii: Option<crate::pii::PiiClient>,
 }
 
 /// Why `Core::start` refused.

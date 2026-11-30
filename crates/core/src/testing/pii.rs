@@ -174,3 +174,46 @@ impl PiiDetector for HangingPii {
         Err(PiiError::Unavailable)
     }
 }
+
+/// Answers every call after a short delay (nothing found) and records the highest number of
+/// calls that were in flight at the same time (R4-F2).
+pub struct SlowPii {
+    delay: std::time::Duration,
+    in_flight: AtomicUsize,
+    max_in_flight: AtomicUsize,
+    calls: AtomicUsize,
+}
+
+impl SlowPii {
+    pub fn new(delay: std::time::Duration) -> SlowPii {
+        SlowPii {
+            delay,
+            in_flight: AtomicUsize::new(0),
+            max_in_flight: AtomicUsize::new(0),
+            calls: AtomicUsize::new(0),
+        }
+    }
+
+    pub fn max_in_flight(&self) -> usize {
+        self.max_in_flight.load(Ordering::SeqCst)
+    }
+
+    pub fn calls(&self) -> usize {
+        self.calls.load(Ordering::SeqCst)
+    }
+}
+
+#[async_trait]
+impl PiiDetector for SlowPii {
+    async fn detect(&self, _text: &str) -> Result<Detection, PiiError> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        let now = self.in_flight.fetch_add(1, Ordering::SeqCst) + 1;
+        self.max_in_flight.fetch_max(now, Ordering::SeqCst);
+        let _guard = InFlight(&self.in_flight);
+        tokio::time::sleep(self.delay).await;
+        Ok(Detection {
+            detector: "slow@test".into(),
+            entities: Vec::new(),
+        })
+    }
+}

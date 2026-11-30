@@ -56,7 +56,7 @@ A read a user's allow rule releases is masked for personal data first (ADR 0006)
 
 - **Down or slow.** Nothing breaks and nothing leaks: reads under allow rules wait in the users' queues until the detector answers again. The log shows `pii_detect_failed` (reason `unavailable`, `timeout`, `rejected`, `malformed` or `deadline`); `pii_detector_unavailable` at start means the client could not be built (CA bundle unreadable) and no rule releases a read until the next start.
 - **Large results.** Results with more than 60 000 characters of text are not sent (`pii_over_budget`) and wait for a person.
-- **Load.** duck-detective handles one request at a time per pod (about 0.4 s for a paragraph, 5-10 s for 8 000 characters); atlas-duck sends each read in chunks of at most 8 000 characters, one after another, within 90 s. Scale duck-detective if many users rely on allow rules.
+- **Load.** duck-detective handles one request at a time per pod (about 0.4 s for a paragraph, 5-10 s for 8 000 characters); atlas-duck sends each read in chunks of at most 8 000 characters, one after another, within 90 s. Rule releases are serialized per process (one read at a time, all users together): a read waits in line for its turn, and the wait counts against its 90 s; reads that miss it queue for a person. A rule change during detection also sends the read to the queue. Scale duck-detective if many users rely on allow rules.
 - **Audit.** The masks are in `READ_RELEASED.redaction_ops` and the record's `pii` field names the detector and how many texts were masked.
 
 ## The user guide (`/docs`)

@@ -10,7 +10,7 @@ use std::time::Duration;
 use atlas_duck_audit::EventType;
 use atlas_duck_core::pii::{PiiDetector, PiiError};
 use atlas_duck_core::testing::Harness;
-use atlas_duck_core::testing::pii::{FailingPii, FixedPii, GatedPii, HangingPii, NoPii};
+use atlas_duck_core::testing::pii::{FailingPii, FixedPii, GatedPii, HangingPii, NoPii, SlowPii};
 use atlas_duck_ipc::envelope::Status;
 use common::jira::{full_issue, mount_issue};
 use common::{TestError, TestResult, de, request_id};
@@ -518,5 +518,143 @@ async fn r2_f1_probe_short_words_still_released() -> TestResult {
             assert!(!data.contains(p), "{full}: {p} leaked: {data}");
         }
     }
+    Ok(())
+}
+
+/// Rewrites the config file (the allow rule edited) and reloads the rules.
+async fn edit_rules(h: &Harness, f: impl Fn(&str) -> String) -> TestResult {
+    let cfg = h.config_path();
+    let text = std::fs::read_to_string(&cfg)?;
+    let new = f(&text);
+    assert_ne!(new, text, "the rule edit changed nothing");
+    std::fs::write(&cfg, new)?;
+    h.core().reload_rules().await?;
+    Ok(())
+}
+
+/// Starts the issue read, holds it in detection, applies `edit`, then lets detection finish.
+/// Returns the request id after it settled.
+async fn edited_during_detection(
+    edit: impl Fn(&str) -> String,
+) -> Result<(Harness, String), TestError> {
+    let pii = Arc::new(GatedPii::new(NoPii::default()));
+    let h = harness(Some(pii.clone())).await?;
+    mount(&h, &full_issue("ABC-7")).await?;
+    let env = h.submit(ISSUE, json!({"key": "ABC-7"})).await;
+    let id = request_id(&env)?;
+    tokio::time::timeout(Duration::from_secs(20), pii.entered())
+        .await
+        .map_err(|_| "detection never started")?;
+    edit_rules(&h, edit).await?;
+    pii.open();
+    for _ in 0..100 {
+        if pii.inner().calls() == 1 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    Ok((h, id))
+}
+
+/// R4-F1: the allow rule is removed while the detector runs: the read must not be released by it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn r4_f1_removed_allow_rule_does_not_release() -> TestResult {
+    let (h, id) = edited_during_detection(|t| t.replace(ALLOW_ABC, "")).await?;
+    let by_rule: Vec<Value> = records(&h, &id, EventType::READ_RELEASED)
+        .await?
+        .into_iter()
+        .filter(|p| p.get("by_rule").is_some())
+        .collect();
+    assert!(
+        by_rule.is_empty(),
+        "released by a removed rule: {by_rule:?}"
+    );
+    assert!(
+        h.queued(&id, 5_000).await.is_some(),
+        "the read should wait in the queue for a person"
+    );
+    Ok(())
+}
+
+/// R4-F1: the allow rule turns into a deny rule while the detector runs: no release by a rule.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn r4_f1_deny_rule_added_does_not_release_by_allow() -> TestResult {
+    let (h, id) =
+        edited_during_detection(|t| t.replace("effect = \"allow\"", "effect = \"deny\"")).await?;
+    let by_rule: Vec<Value> = records(&h, &id, EventType::READ_RELEASED)
+        .await?
+        .into_iter()
+        .filter(|p| p.get("by_rule").is_some())
+        .collect();
+    assert!(
+        by_rule.is_empty(),
+        "released by a removed rule: {by_rule:?}"
+    );
+    Ok(())
+}
+
+/// R4-F2: one engine sends at most one detect call at a time to the (one-at-a-time) detector,
+/// across concurrent rule releases. Both reads still get released.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn r4_f2_detector_calls_are_serialized() -> TestResult {
+    let pii = Arc::new(SlowPii::new(Duration::from_millis(300)));
+    let h = harness(Some(pii.clone())).await?;
+    mount(&h, &full_issue("ABC-7")).await?;
+    let mock = h.mock("jira-main").ok_or("no jira mock")?;
+    mount_issue(mock, "ABC-8", &full_issue("ABC-8")).await;
+    let a = h.submit(ISSUE, json!({"key": "ABC-7"})).await;
+    let b = h.submit(ISSUE, json!({"key": "ABC-8"})).await;
+    let (ida, idb) = (request_id(&a)?, request_id(&b)?);
+    let ea = h.await_(&ida, 20_000).await;
+    let eb = h.await_(&idb, 20_000).await;
+    assert_eq!(ea.status, Status::Released, "{}", ea.to_json_line());
+    assert_eq!(eb.status, Status::Released, "{}", eb.to_json_line());
+    assert_eq!(pii.calls(), 2);
+    assert_eq!(
+        pii.max_in_flight(),
+        1,
+        "concurrent reads must not call the detector at the same time"
+    );
+    Ok(())
+}
+
+/// R4-F2 probe: a read waiting for its turn at the detector can be cancelled, and never reaches
+/// the detector while the first read holds the turn.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn r4_f2_probe_cancel_while_waiting_for_turn() -> TestResult {
+    let pii = Arc::new(HangingPii::default());
+    let h = harness(Some(pii.clone())).await?;
+    mount(&h, &full_issue("ABC-7")).await?;
+    let mock = h.mock("jira-main").ok_or("no jira mock")?;
+    mount_issue(mock, "ABC-8", &full_issue("ABC-8")).await;
+    let a = h.submit(ISSUE, json!({"key": "ABC-7"})).await;
+    let ida = request_id(&a)?;
+    assert!(
+        within(20_000, || pii.in_flight() == 1).await,
+        "detection never started"
+    );
+    let b = h.submit(ISSUE, json!({"key": "ABC-8"})).await;
+    let idb = request_id(&b)?;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(pii.started(), 1, "the second read must wait for its turn");
+    let cancelled = h.handler().cancel(&idb).await;
+    assert_eq!(
+        cancelled.status,
+        Status::Cancelled,
+        "{}",
+        cancelled.to_json_line()
+    );
+    let _ = h.handler().cancel(&ida).await;
+    assert!(
+        within(5_000, || pii.in_flight() == 0).await,
+        "in flight: {}",
+        pii.in_flight()
+    );
+    assert_eq!(
+        pii.started(),
+        1,
+        "the cancelled read never called the detector"
+    );
     Ok(())
 }

@@ -12,6 +12,7 @@ pub mod http;
 pub mod plan;
 
 use std::fmt;
+use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -92,4 +93,38 @@ impl std::error::Error for PiiError {}
 #[async_trait]
 pub trait PiiDetector: Send + Sync {
     async fn detect(&self, text: &str) -> Result<Detection, PiiError>;
+}
+
+/// A detector with the limit that travels with it: duck-detective serves one request at a time
+/// and keeps working on requests whose caller has gone, so reads take turns (one holds the
+/// permit for all its chunks, see `decision::pii`). Clones share the permit; in server mode one
+/// client serves every user's core, in tests each harness has its own.
+#[derive(Clone)]
+pub struct PiiClient {
+    detector: Arc<dyn PiiDetector>,
+    permits: Arc<tokio::sync::Semaphore>,
+}
+
+impl PiiClient {
+    /// One read at a time.
+    pub fn new(detector: Arc<dyn PiiDetector>) -> Self {
+        Self {
+            detector,
+            permits: Arc::new(tokio::sync::Semaphore::new(1)),
+        }
+    }
+
+    pub(crate) fn detector(&self) -> &dyn PiiDetector {
+        &*self.detector
+    }
+
+    /// Waits for this client's turn; dropping the future leaves the line.
+    pub(crate) async fn turn(&self) -> Result<tokio::sync::OwnedSemaphorePermit, PiiError> {
+        // The semaphore is never closed; an error would be a detector that cannot be used.
+        self.permits
+            .clone()
+            .acquire_owned()
+            .await
+            .map_err(|_| PiiError::Unavailable)
+    }
 }

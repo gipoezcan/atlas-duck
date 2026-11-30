@@ -116,7 +116,7 @@ pub struct HarnessBuilder {
     seed_origins: bool,
     scripts: Option<Arc<dyn ScriptRunner>>,
     /// ADR 0006: `NoPii` unless a test sets another (or none).
-    pii: Option<Arc<dyn crate::pii::PiiDetector>>,
+    pii: Option<crate::pii::PiiClient>,
     pats_deleted: Vec<String>,
     app_start_extra: Map<String, Value>,
     live: LiveState,
@@ -305,7 +305,7 @@ impl HarnessBuilder {
 
     /// The PII detector a rule's release masks with (ADR 0006); the default finds nothing.
     pub fn pii(mut self, detector: Arc<dyn crate::pii::PiiDetector>) -> Self {
-        self.pii = Some(detector);
+        self.pii = Some(crate::pii::PiiClient::new(detector));
         self
     }
 
@@ -648,7 +648,7 @@ pub struct Harness {
     hooks: TestHooks,
     timeouts: Option<Timeouts>,
     scripts: Option<Arc<dyn ScriptRunner>>,
-    pii: Option<Arc<dyn crate::pii::PiiDetector>>,
+    pii: Option<crate::pii::PiiClient>,
     _config_dir: TempDir,
     /// Last: the core lets go of the store before the temp dir goes.
     store: TempStore,
@@ -672,7 +672,9 @@ impl Harness {
             strict_https: false,
             seed_origins: true,
             scripts: None,
-            pii: Some(Arc::new(crate::testing::pii::NoPii::default())),
+            pii: Some(crate::pii::PiiClient::new(Arc::new(
+                crate::testing::pii::NoPii::default(),
+            ))),
             pats_deleted: Vec::new(),
             app_start_extra: Map::new(),
             live: LiveState::Off,

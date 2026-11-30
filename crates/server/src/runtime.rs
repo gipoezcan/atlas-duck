@@ -119,7 +119,7 @@ pub struct RuntimeDeps {
     pub journal: atlas_duck_audit::JournalMode,
     /// ADR 0006: the one PII detector every user's core masks rule releases with; `None`: reads
     /// an allow rule covers wait in the queue.
-    pub pii: Option<Arc<dyn atlas_duck_core::pii::PiiDetector>>,
+    pub pii: Option<atlas_duck_core::pii::PiiClient>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

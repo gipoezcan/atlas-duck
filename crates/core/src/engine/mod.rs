@@ -576,7 +576,7 @@ pub struct EngineDeps {
     pub rules: RuleSet,
     /// ADR 0006: masks personal data before a rule releases a read; `None` = no rule releases a
     /// read (they wait in the queue).
-    pub pii: Option<Arc<dyn crate::pii::PiiDetector>>,
+    pub pii: Option<crate::pii::PiiClient>,
     #[cfg(feature = "testing")]
     pub hooks: crate::core::TestHooks,
 }
@@ -699,7 +699,7 @@ pub struct Engine {
     /// M18: the rule set in force. Readers clone the `Arc` and drop the guard at once; it is
     /// never held across an await.
     rules: RwLock<Arc<RuleSet>>,
-    pii: Option<Arc<dyn crate::pii::PiiDetector>>,
+    pii: Option<crate::pii::PiiClient>,
     /// §9.4: concurrent real runs (2) and concurrent dry runs plus submit-time compile checks
     /// (2, a separate pool real runs never occupy).
     script_slots: Arc<Semaphore>,
@@ -846,7 +846,7 @@ impl Engine {
     }
 
     /// ADR 0006: the detector a rule's release masks personal data with.
-    pub(crate) fn pii(&self) -> Option<Arc<dyn crate::pii::PiiDetector>> {
+    pub(crate) fn pii(&self) -> Option<crate::pii::PiiClient> {
         self.pii.clone()
     }
 

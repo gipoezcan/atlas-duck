@@ -9,7 +9,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use super::ConfigState;
-use crate::pii::PiiDetector;
+use crate::pii::PiiClient;
 use crate::pii::http::{DEFAULT_URL, HttpPiiDetector};
 
 /// The `config.toml` table holding the detector settings.
@@ -65,7 +65,7 @@ pub fn service_url(cfg: &ConfigState) -> Result<String, PiiTableError> {
 
 /// The detector the desktop core masks with; `None` (with a fixed-text warning) when the table
 /// or the URL cannot be used.
-pub fn detector(cfg: &ConfigState) -> Option<Arc<dyn PiiDetector>> {
+pub fn detector(cfg: &ConfigState) -> Option<PiiClient> {
     let url = match service_url(cfg) {
         Ok(u) => u,
         Err(e) => {
@@ -74,7 +74,7 @@ pub fn detector(cfg: &ConfigState) -> Option<Arc<dyn PiiDetector>> {
         }
     };
     match HttpPiiDetector::new(&url, None, false) {
-        Ok(d) => Some(Arc::new(d)),
+        Ok(d) => Some(PiiClient::new(Arc::new(d))),
         Err(e) => {
             tracing::warn!(event = "pii_config_invalid", error = %e);
             None

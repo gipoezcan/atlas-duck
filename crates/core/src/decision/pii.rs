@@ -32,7 +32,7 @@ pub(super) async fn auto_release(
     entry: &Arc<RequestEntry>,
     by: ByRule,
 ) -> Result<DecisionOutcome, DecisionError> {
-    let Some(detector) = engine.pii() else {
+    let Some(client) = engine.pii() else {
         tracing::info!(event = "pii_no_detector");
         return Err(DecisionError::NotDecidable);
     };
@@ -59,11 +59,16 @@ pub(super) async fn auto_release(
         }
         Err(_) => return Err(DecisionError::NotDecidable),
     };
-    // A cancel or expiry (or a person's decision) ends the wait: dropping the call frees the
-    // detector for the next read.
+    // The detector serves one read at a time: the wait for a turn and the chunks all count
+    // against the deadline, and a cancel, expiry or a person's decision ends either. (Dropping a
+    // request does not stop duck-detective working on it; only the permit keeps reads from
+    // piling up there.)
     let chunks = Arc::new(chunks);
     let detected = tokio::select! {
-        r = tokio::time::timeout(DEADLINE, detect_all(&*detector, &chunks)) => r,
+        r = tokio::time::timeout(DEADLINE, async {
+            let _turn = client.turn().await?;
+            detect_all(client.detector(), &chunks).await
+        }) => r,
         () = left_pending(entry) => {
             tracing::info!(event = "pii_detect_abandoned");
             return Err(DecisionError::NotDecidable);
@@ -92,12 +97,25 @@ pub(super) async fn auto_release(
         tracing::warn!(event = "pii_merge_incomplete");
         return Err(DecisionError::NotDecidable);
     };
+    // The rules may have changed during the detection (a removed allow rule, a new deny rule):
+    // the decision was made under the old set, so a person decides now (fail closed).
+    rules_unchanged(engine, &by)?;
     let rev = if ops.is_empty() {
         rev
     } else {
         apply_masks(engine, entry, rev, ops).await?
     };
+    // Again at the last moment: the apply step above awaited too.
+    rules_unchanged(engine, &by)?;
     release_as(engine, entry, rev, Some((&by, &note))).await
+}
+
+fn rules_unchanged(engine: &Engine, by: &ByRule) -> Result<(), DecisionError> {
+    if hex::encode(engine.rules().sha256()) == by.rule_set_sha256 {
+        return Ok(());
+    }
+    tracing::info!(event = "pii_rules_changed");
+    Err(DecisionError::NotDecidable)
 }
 
 /// Resolves once the request is no longer pending (cancelled, expired, decided).

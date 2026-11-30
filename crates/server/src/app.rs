@@ -480,7 +480,7 @@ async fn run(config: Config) -> u8 {
 /// bundle (`ATLAS_DUCK_CA_BUNDLE_FILE`), plain HTTP in dev mode only. A client that cannot be
 /// built leaves the server without one (rule releases of reads then queue); the URL itself was
 /// checked with the configuration.
-fn pii_detector(config: &Config) -> Option<Arc<dyn atlas_duck_core::pii::PiiDetector>> {
+fn pii_detector(config: &Config) -> Option<atlas_duck_core::pii::PiiClient> {
     let ca = match &config.ca_bundle_file {
         Some(p) => match std::fs::read(p) {
             Ok(b) => Some(b),
@@ -499,7 +499,7 @@ fn pii_detector(config: &Config) -> Option<Arc<dyn atlas_duck_core::pii::PiiDete
     ) {
         Ok(d) => {
             tracing::info!(event = "pii_detector_configured");
-            Some(Arc::new(d))
+            Some(atlas_duck_core::pii::PiiClient::new(Arc::new(d)))
         }
         Err(e) => {
             tracing::warn!(event = "pii_detector_unavailable", reason = %e);
