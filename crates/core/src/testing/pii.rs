@@ -1,0 +1,139 @@
+//! PII detector doubles (ADR 0006). Each counts its calls.
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use async_trait::async_trait;
+use tokio::sync::{Notify, watch};
+
+use crate::pii::{Detection, Entity, PiiDetector, PiiError};
+
+/// Finds nothing: the harness default, so a rule's release behaves as before masking existed.
+#[derive(Default)]
+pub struct NoPii {
+    calls: AtomicUsize,
+}
+
+impl NoPii {
+    pub fn calls(&self) -> usize {
+        self.calls.load(Ordering::SeqCst)
+    }
+}
+
+#[async_trait]
+impl PiiDetector for NoPii {
+    async fn detect(&self, _text: &str) -> Result<Detection, PiiError> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        Ok(Detection {
+            detector: "none@test".into(),
+            entities: Vec::new(),
+        })
+    }
+}
+
+/// Reports every occurrence of each of its texts.
+pub struct FixedPii {
+    texts: Vec<String>,
+    calls: AtomicUsize,
+}
+
+impl FixedPii {
+    pub fn new(texts: &[&str]) -> FixedPii {
+        FixedPii {
+            texts: texts.iter().map(|t| (*t).to_owned()).collect(),
+            calls: AtomicUsize::new(0),
+        }
+    }
+
+    pub fn calls(&self) -> usize {
+        self.calls.load(Ordering::SeqCst)
+    }
+}
+
+#[async_trait]
+impl PiiDetector for FixedPii {
+    async fn detect(&self, text: &str) -> Result<Detection, PiiError> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        let mut entities = Vec::new();
+        for t in self.texts.iter().filter(|t| !t.is_empty()) {
+            for (byte, _) in text.match_indices(t.as_str()) {
+                let start = text[..byte].chars().count();
+                entities.push(Entity {
+                    start,
+                    end: start + t.chars().count(),
+                });
+            }
+        }
+        Ok(Detection {
+            detector: "fixed@test".into(),
+            entities,
+        })
+    }
+}
+
+/// Always fails with its error.
+pub struct FailingPii {
+    error: PiiError,
+    calls: AtomicUsize,
+}
+
+impl FailingPii {
+    pub fn new(error: PiiError) -> FailingPii {
+        FailingPii {
+            error,
+            calls: AtomicUsize::new(0),
+        }
+    }
+
+    pub fn calls(&self) -> usize {
+        self.calls.load(Ordering::SeqCst)
+    }
+}
+
+#[async_trait]
+impl PiiDetector for FailingPii {
+    async fn detect(&self, _text: &str) -> Result<Detection, PiiError> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        Err(self.error)
+    }
+}
+
+/// Holds every call until [`GatedPii::open`], then answers as its inner detector.
+pub struct GatedPii<D> {
+    inner: D,
+    entered: Notify,
+    gate: watch::Sender<bool>,
+}
+
+impl<D: PiiDetector> GatedPii<D> {
+    pub fn new(inner: D) -> GatedPii<D> {
+        GatedPii {
+            inner,
+            entered: Notify::new(),
+            gate: watch::channel(false).0,
+        }
+    }
+
+    /// Waits until a call is held at the gate.
+    pub async fn entered(&self) {
+        self.entered.notified().await;
+    }
+
+    pub fn inner(&self) -> &D {
+        &self.inner
+    }
+
+    pub fn open(&self) {
+        self.gate.send_replace(true);
+    }
+}
+
+#[async_trait]
+impl<D: PiiDetector> PiiDetector for GatedPii<D> {
+    async fn detect(&self, text: &str) -> Result<Detection, PiiError> {
+        self.entered.notify_one();
+        let mut rx = self.gate.subscribe();
+        // The sender lives as long as `self`: `wait_for` cannot fail while this call runs.
+        let _ = rx.wait_for(|open| *open).await;
+        self.inner.detect(text).await
+    }
+}

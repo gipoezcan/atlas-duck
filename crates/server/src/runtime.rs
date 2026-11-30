@@ -388,6 +388,7 @@ impl UserRuntime {
             app_start_extra: extra,
             pats_deleted: Vec::new(),
             scripts,
+            pii: None,
         };
         let core = start_core(core_deps, &store, deps.allow_http)
             .await

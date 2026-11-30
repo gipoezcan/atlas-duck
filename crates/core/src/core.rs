@@ -73,6 +73,9 @@ pub struct CoreDeps {
     /// The script worker glue (`app::script_glue`, M8). Additive Δ C.7: `None` (no sandbox in
     /// this build) answers every script `failed`, `sandbox_unavailable` (§9.4), exit 8.
     pub scripts: Option<Arc<dyn ScriptRunner>>,
+    /// ADR 0006: the PII detector a rule's release of a read masks with. `None`: reads an allow
+    /// rule covers wait in the queue, as without the rule (never released unmasked).
+    pub pii: Option<Arc<dyn crate::pii::PiiDetector>>,
 }
 
 /// Why `Core::start` refused.
@@ -504,6 +507,7 @@ impl Core {
             expiry: crate::config::requests::expiry(&config),
             scripts: deps.scripts,
             rules,
+            pii: deps.pii,
             #[cfg(feature = "testing")]
             hooks: opts.hooks,
         }));

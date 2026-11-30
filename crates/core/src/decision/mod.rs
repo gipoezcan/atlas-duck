@@ -27,6 +27,7 @@
 pub mod audit_wire;
 mod batch;
 mod offers;
+mod pii;
 pub(crate) mod recent;
 mod redaction_preview;
 /// The approvals commands' wire types and the UI event table, shared by desktop and server
@@ -989,17 +990,17 @@ async fn release(
     release_as(engine, entry, rev, None).await
 }
 
-/// The current revision of a read the rules decided to release: the manual release's machinery
-/// (the same candidate, hash check, `READ_RELEASED` and delivery), as [`Event::AutoRelease`] (no
-/// opened check) with `by_rule` in the record. A step that is refused records nothing: no
-/// person submitted anything, and the item stays for one.
+/// A read the rules decided to release: its personal data masked first ([`pii::auto_release`],
+/// ADR 0006), then the manual release's machinery (the same candidate, hash check,
+/// `READ_RELEASED` and delivery), as [`Event::AutoRelease`] (no opened check) with `by_rule` and
+/// `pii` in the record. A step that is refused records nothing: no person submitted anything,
+/// and the item stays for one.
 pub(crate) async fn auto_release(
     engine: &Arc<Engine>,
     entry: &Arc<RequestEntry>,
     by: ByRule,
 ) -> Result<DecisionOutcome, DecisionError> {
-    let rev = current_candidate_rev(entry);
-    release_as(engine, entry, rev, Some(&by)).await
+    pii::auto_release(engine, entry, by).await
 }
 
 /// The revision a decision made without a person binds to: the one current now.
@@ -1027,11 +1028,12 @@ async fn refuse(
     }
 }
 
+/// `by` = `Some((rule, pii note))` for a rule's release, `None` for a person's.
 async fn release_as(
     engine: &Arc<Engine>,
     entry: &Arc<RequestEntry>,
     rev: CandidateRev,
-    by: Option<&ByRule>,
+    by: Option<(&ByRule, &Value)>,
 ) -> Result<DecisionOutcome, DecisionError> {
     let dec = SubmittedDecision::Release;
     let auto = by.is_some();
@@ -1097,7 +1099,7 @@ fn release_record_by(
     entry: &RequestEntry,
     rev: &CandidateRev,
     c: &Candidate,
-    by: Option<&ByRule>,
+    by: Option<(&ByRule, &Value)>,
 ) -> Result<NewEvent, DecisionError> {
     if entry.kind() == Kind::Script {
         return script_release_record(entry, rev, c);
@@ -1134,8 +1136,9 @@ fn release_record_by(
             let meta = release_meta(entry.spec, &read, c.value());
             let drops = rule_drops_json(&read);
             let note = payloads::RuleNote {
-                by_rule: by,
+                by_rule: by.map(|(b, _)| b),
                 rule_drops: drops.as_ref(),
+                pii: by.map(|(_, p)| p),
             };
             payloads::read_released_item(ctx, rev, c.bytes(), &ops, (marker, &meta), &note)
                 .map_err(|_| DecisionError::Audit(AuditError::Invalid("release record")))

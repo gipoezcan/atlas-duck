@@ -1743,6 +1743,11 @@ async fn item(engine: &Arc<Engine>, entry: &Arc<RequestEntry>, b: Built, rules: 
         }
         return;
     }
+    // A rule's release masks first (ADR 0006), which can take a while: a person may have
+    // decided the item meanwhile, and then there is nothing new to announce.
+    if !is_pending(entry.state().model.phase()) {
+        return;
+    }
     let ui = engine.ui();
     ui.emit(UiEvent::QueueChanged {
         request_ids: vec![entry.head.request_id.clone()],

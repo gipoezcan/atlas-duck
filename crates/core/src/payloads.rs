@@ -809,6 +809,8 @@ pub fn read_fetched(
 pub struct RuleNote<'a> {
     pub by_rule: Option<&'a ByRule>,
     pub rule_drops: Option<&'a Value>,
+    /// ADR 0006: the PII masking a rule's release went through (`{"detector", "masked_texts"}`).
+    pub pii: Option<&'a Value>,
 }
 
 /// `READ_RELEASED` of data: the released bytes, the redaction ops that produced them and their
@@ -839,6 +841,9 @@ pub fn read_released(
         }
         if let Some(d) = note.rule_drops {
             o.insert("rule_drops".into(), d.clone());
+        }
+        if let Some(p) = note.pii {
+            o.insert("pii".into(), p.clone());
         }
     }
     Ok(if redaction_ops.is_empty() {
