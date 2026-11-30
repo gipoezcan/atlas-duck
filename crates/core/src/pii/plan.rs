@@ -84,8 +84,8 @@ impl Chunk {
     }
 
     /// The parts of the values each entity overlaps, trimmed; empty parts and Jira issue keys
-    /// (identifiers the model tends to take for usernames) are left out. Offsets past the text
-    /// are clamped.
+    /// (identifiers the model tends to take for usernames) are left out, and so are slivers (see
+    /// below) of a neighbouring value. Offsets past the text are clamped.
     pub fn entity_texts(&self, entities: &[Entity]) -> Vec<String> {
         let mut out = Vec::new();
         for e in entities {
@@ -93,15 +93,27 @@ impl Chunk {
             if start >= end {
                 continue;
             }
-            for s in &self.segments {
-                let (a, b) = (start.max(s.start), end.min(s.start + s.len));
-                if a >= b {
+            let hits: Vec<(&Segment, usize, usize)> = self
+                .segments
+                .iter()
+                .filter_map(|s| {
+                    let (a, b) = (start.max(s.start), end.min(s.start + s.len));
+                    (a < b).then(|| (s, a - s.start, b - s.start))
+                })
+                .collect();
+            let several = hits.len() > 1;
+            for (s, a, b) in hits {
+                let part = slice_chars(&s.value, a, b).trim();
+                if part.is_empty() || is_issue_key(part) {
                     continue;
                 }
-                let part = slice_chars(&s.value, a - s.start, b - s.start).trim();
-                if !part.is_empty() && !is_issue_key(part) {
-                    out.push(part.to_owned());
+                // An entity across several values may graze a neighbour (an imprecise span):
+                // a part that starts or ends inside a word of its value is a fragment of that
+                // word, not a text of its own, and would be masked everywhere as plain text.
+                if several && cuts_word(&s.value, a, b) {
+                    continue;
                 }
+                out.push(part.to_owned());
             }
         }
         out
@@ -218,6 +230,13 @@ fn pieces(value: &str) -> Vec<(&str, usize)> {
     out
 }
 
+/// Whether code points `[from, to)` of `s` start or end inside a word (an alphanumeric
+/// character on both sides of the cut).
+fn cuts_word(s: &str, from: usize, to: usize) -> bool {
+    let at = |i: usize| s.chars().nth(i).is_some_and(char::is_alphanumeric);
+    (from > 0 && at(from - 1) && at(from)) || (at(to) && to > 0 && at(to - 1))
+}
+
 /// Code points `[from, to)` of `s` (clamped).
 fn slice_chars(s: &str, from: usize, to: usize) -> &str {
     let byte = |cp: usize| s.char_indices().nth(cp).map_or(s.len(), |(i, _)| i);
@@ -283,6 +302,58 @@ mod tests {
             end: at(&c, "Jensen").end,
         };
         assert_eq!(c.entity_texts(&[e]), vec!["Maria", "Jensen"]);
+    }
+
+    /// R1-F2: an entity that overreaches by one code point into the next value must not turn
+    /// that one-character fragment into an every-occurrence mask.
+    #[test]
+    fn r1_f2_entity_bleeding_into_next_value_gives_no_fragment() {
+        let c = only(&json!({"name": "Maria Jensen", "type": "Bug"}));
+        assert_eq!(c.text, "Maria Jensen | Bug | ");
+        let e = Entity { start: 0, end: 16 };
+        assert_eq!(c.entity_texts(&[e]), vec!["Maria Jensen"]);
+    }
+
+    /// R1-F2 probe-style variant: a 2-code-point graze of a version string.
+    #[test]
+    fn r1_f2_two_character_graze_gives_no_fragment() {
+        let c = only(&json!({"name": "Maria Jensen", "type": "Bugfix"}));
+        let e = Entity { start: 0, end: 17 };
+        assert_eq!(c.entity_texts(&[e]), vec!["Maria Jensen"]);
+    }
+
+    /// R1-F2 probe: personal data must not be dropped. A first name at the end of a longer value
+    /// followed by the surname as its own value: both parts are the name.
+    #[test]
+    fn r1_f2_probe_name_split_over_values_keeps_both_parts() {
+        let c = only(&json!({"a": "Please ask Maria", "b": "Jensen"}));
+        let e = Entity {
+            start: at(&c, "Maria").start,
+            end: at(&c, "Jensen").end,
+        };
+        assert_eq!(c.entity_texts(&[e]), vec!["Maria", "Jensen"]);
+    }
+
+    /// R1-F2 probe: a surname shorter than the first name's part, in a longer value.
+    #[test]
+    fn r1_f2_probe_short_surname_in_longer_value_kept() {
+        let c = only(&json!({"a": "Mariana", "b": "Li, Project Lead"}));
+        let e = Entity {
+            start: at(&c, "Mariana").start,
+            end: at(&c, "Li").end,
+        };
+        assert_eq!(c.entity_texts(&[e]), vec!["Mariana", "Li"]);
+    }
+
+    /// R1-F2 probe: the graze can also be at the start (the end of the previous value's word).
+    #[test]
+    fn r1_f2_probe_graze_of_previous_value_dropped() {
+        let c = only(&json!({"a": "Project Alpha", "b": "Maria Jensen"}));
+        let e = Entity {
+            start: at(&c, "ha | b: Maria").start,
+            end: at(&c, "Maria Jensen").end,
+        };
+        assert_eq!(c.entity_texts(&[e]), vec!["Maria Jensen"]);
     }
 
     #[test]

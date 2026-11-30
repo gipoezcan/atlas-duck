@@ -137,3 +137,40 @@ impl<D: PiiDetector> PiiDetector for GatedPii<D> {
         self.inner.detect(text).await
     }
 }
+
+/// Never answers; counts the calls that are in flight (started and not yet dropped), so a test
+/// can see that a cancelled read stops waiting for it.
+#[derive(Default)]
+pub struct HangingPii {
+    started: AtomicUsize,
+    in_flight: AtomicUsize,
+}
+
+impl HangingPii {
+    pub fn started(&self) -> usize {
+        self.started.load(Ordering::SeqCst)
+    }
+
+    pub fn in_flight(&self) -> usize {
+        self.in_flight.load(Ordering::SeqCst)
+    }
+}
+
+struct InFlight<'a>(&'a AtomicUsize);
+
+impl Drop for InFlight<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+#[async_trait]
+impl PiiDetector for HangingPii {
+    async fn detect(&self, _text: &str) -> Result<Detection, PiiError> {
+        self.started.fetch_add(1, Ordering::SeqCst);
+        self.in_flight.fetch_add(1, Ordering::SeqCst);
+        let _guard = InFlight(&self.in_flight);
+        std::future::pending::<()>().await;
+        Err(PiiError::Unavailable)
+    }
+}

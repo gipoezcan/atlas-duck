@@ -10,7 +10,7 @@ use std::time::Duration;
 use atlas_duck_audit::EventType;
 use atlas_duck_core::pii::{PiiDetector, PiiError};
 use atlas_duck_core::testing::Harness;
-use atlas_duck_core::testing::pii::{FailingPii, FixedPii, GatedPii, NoPii};
+use atlas_duck_core::testing::pii::{FailingPii, FixedPii, GatedPii, HangingPii, NoPii};
 use atlas_duck_ipc::envelope::Status;
 use common::jira::{full_issue, mount_issue};
 use common::{TestError, TestResult, de, request_id};
@@ -234,6 +234,73 @@ async fn manual_release_during_detection_wins() -> TestResult {
         !all.iter()
             .any(|(t, _)| *t == EventType::DECISION_INVALID || *t == EventType::DECISION_STALE),
         "the rule's late step records nothing"
+    );
+    Ok(())
+}
+
+/// Waits (bounded) until `cond` holds; `false` after `ms`.
+async fn within(ms: u64, cond: impl Fn() -> bool) -> bool {
+    let deadline = tokio::time::Instant::now() + Duration::from_millis(ms);
+    while !cond() {
+        if tokio::time::Instant::now() > deadline {
+            return false;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    true
+}
+
+/// R1-F1: the fetch is complete before the detector runs, so a read waiting for the detector
+/// must not hold its fetch slot (ADR 0006: post-fetch work).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn r1_f1_detection_does_not_hold_fetch_slot() -> TestResult {
+    let pii = Arc::new(GatedPii::new(NoPii::default()));
+    let h = harness(Some(pii.clone())).await?;
+    mount(&h, &full_issue("ABC-7")).await?;
+    let slots = h.engine().fetch_slots().clone();
+    let total = slots.available_permits();
+    let env = h.submit(ISSUE, json!({"key": "ABC-7"})).await;
+    let id = request_id(&env)?;
+    tokio::time::timeout(Duration::from_secs(20), pii.entered())
+        .await
+        .map_err(|_| "detection never started")?;
+    let free = slots.available_permits();
+    // Release the held call either way so the harness shuts down cleanly.
+    pii.open();
+    let _ = h.await_(&id, 5_000).await;
+    assert_eq!(
+        free,
+        total,
+        "a read waiting for the detector holds {} fetch slot(s)",
+        total - free
+    );
+    Ok(())
+}
+
+/// R1-F1: a read cancelled during detection stops waiting for the detector (its in-flight call
+/// is dropped) instead of running on to the 90 s deadline.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn r1_f1_cancel_drops_detection() -> TestResult {
+    let pii = Arc::new(HangingPii::default());
+    let h = harness(Some(pii.clone())).await?;
+    mount(&h, &full_issue("ABC-7")).await?;
+    let env = h.submit(ISSUE, json!({"key": "ABC-7"})).await;
+    let id = request_id(&env)?;
+    assert!(
+        within(20_000, || pii.in_flight() == 1).await,
+        "detection never started"
+    );
+    let cancelled = h.handler().cancel(&id).await;
+    assert_eq!(
+        cancelled.status,
+        Status::Cancelled,
+        "{}",
+        cancelled.to_json_line()
+    );
+    assert!(
+        within(5_000, || pii.in_flight() == 0).await,
+        "the cancelled read still waits for the detector ({} in flight)",
+        pii.in_flight()
     );
     Ok(())
 }

@@ -21,7 +21,7 @@ use super::{
 };
 use crate::engine::cache::RebuildError;
 use crate::engine::{Engine, RequestEntry};
-use crate::lifecycle::model::{Event, ReleaseItem};
+use crate::lifecycle::model::{Event, ReleaseItem, is_pending};
 use crate::pii::plan::{self, Chunk};
 use crate::pii::{DEADLINE, PiiDetector, PiiError};
 use crate::redact::RedactionOp;
@@ -58,18 +58,26 @@ pub(super) async fn auto_release(
         }
         Err(_) => return Err(DecisionError::NotDecidable),
     };
-    let (detector_name, texts) =
-        match tokio::time::timeout(DEADLINE, detect_all(&*detector, &chunks)).await {
-            Ok(Ok(found)) => found,
-            Ok(Err(e)) => {
-                tracing::warn!(event = "pii_detect_failed", reason = e.name());
-                return Err(DecisionError::NotDecidable);
-            }
-            Err(_) => {
-                tracing::warn!(event = "pii_detect_failed", reason = "deadline");
-                return Err(DecisionError::NotDecidable);
-            }
-        };
+    // A cancel or expiry (or a person's decision) ends the wait: dropping the call frees the
+    // detector for the next read.
+    let detected = tokio::select! {
+        r = tokio::time::timeout(DEADLINE, detect_all(&*detector, &chunks)) => r,
+        () = left_pending(entry) => {
+            tracing::info!(event = "pii_detect_abandoned");
+            return Err(DecisionError::NotDecidable);
+        }
+    };
+    let (detector_name, texts) = match detected {
+        Ok(Ok(found)) => found,
+        Ok(Err(e)) => {
+            tracing::warn!(event = "pii_detect_failed", reason = e.name());
+            return Err(DecisionError::NotDecidable);
+        }
+        Err(_) => {
+            tracing::warn!(event = "pii_detect_failed", reason = "deadline");
+            return Err(DecisionError::NotDecidable);
+        }
+    };
     let note = json!({"detector": detector_name, "masked_texts": texts.len()});
     let ops = plan::mask_ops(texts);
     let rev = if ops.is_empty() {
@@ -78,6 +86,19 @@ pub(super) async fn auto_release(
         apply_masks(engine, entry, rev, ops).await?
     };
     release_as(engine, entry, rev, Some((&by, &note))).await
+}
+
+/// Resolves once the request is no longer pending (cancelled, expired, decided).
+async fn left_pending(entry: &RequestEntry) {
+    let mut rx = entry.subscribe();
+    loop {
+        if !is_pending(entry.state().model.phase()) {
+            return;
+        }
+        if rx.changed().await.is_err() {
+            return;
+        }
+    }
 }
 
 /// Every chunk through the detector, in order; the distinct texts found and the detector's
