@@ -228,6 +228,7 @@ impl H {
                 sse_capacity: crate::runtime::SSE_CAPACITY,
                 scripts,
                 journal: atlas_duck_audit::JournalMode::Delete,
+                pii: None,
             },
             10,
         ));

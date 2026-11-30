@@ -1,0 +1,3 @@
+# expect: pii.url
+pii:
+  url: "https://duck.example/?q=1"

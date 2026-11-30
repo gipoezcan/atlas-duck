@@ -70,6 +70,9 @@ pub fn core_deps(i: CoreInputs) -> io::Result<CoreDeps> {
         }
     });
     let credentials = Arc::new(KeychainCredentials::new(i.keys));
+    // ADR 0006: `[pii] service_url`, the organisation's duck-detective unless set; a value that
+    // cannot be used leaves no detector (allow rules then queue reads, never release unmasked).
+    let pii = atlas_duck_core::config::pii::detector(&config);
     let http = HttpFactory::new(
         Arc::new(SystemProxySource::new()),
         credentials.clone(),
@@ -88,6 +91,7 @@ pub fn core_deps(i: CoreInputs) -> io::Result<CoreDeps> {
         pats_deleted: i.pats_deleted,
         // C.0: the real `ScriptRunner` (M8 Task 20). It creates no spawner until a script runs.
         scripts: Some(Arc::new(ScriptGlue::new(i.scripts))),
+        pii,
     })
 }
 

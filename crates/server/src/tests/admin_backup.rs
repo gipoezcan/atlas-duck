@@ -75,6 +75,7 @@ fn sqlite_harness_with(key_id: &str, key: [u8; 32], backup_dir: Option<PathBuf>,
             sse_capacity: crate::runtime::SSE_CAPACITY,
             scripts: None,
             journal: atlas_duck_audit::JournalMode::Delete,
+            pii: None,
         },
         10,
     ));

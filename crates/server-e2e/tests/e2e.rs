@@ -511,6 +511,20 @@ async fn admin_and_user_rules(t: &T) -> R<Outcome> {
         read["data"].to_string().contains("DEF-1"),
         "allowed read data: {read}"
     );
+    // ADR 0006: the rule's release went through the PII detector stub, which flags the assignee.
+    let data = read["data"].to_string();
+    ensure!(
+        !data.contains(jira::PII_STUB_NAME) && data.contains("[REDACTED]"),
+        "the allowed read was not masked: {read}"
+    );
+    ensure!(
+        !j.pii
+            .received_requests()
+            .await
+            .unwrap_or_default()
+            .is_empty(),
+        "the PII detector stub was never asked"
+    );
     ensure!(
         queue_ids(s, &alice).await? == queue_before,
         "an allowed read was queued"
