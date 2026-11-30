@@ -152,13 +152,100 @@ pub fn chunks(candidate: &Value) -> Option<Vec<Chunk>> {
     Some(out)
 }
 
-/// One every-occurrence mask per text (sorted, so the ops are the same for the same findings),
-/// then `UrlField { ReplaceWhole }`: a URL holding a masked text is replaced whole instead of
-/// blocking the release. No text, no op.
-pub fn mask_ops(texts: BTreeSet<String>) -> Vec<RedactionOp> {
-    if texts.is_empty() {
-        return Vec::new();
+/// Bound on the texts after adding overlap merges, and on the merge rounds.
+const MERGE_MAX_TEXTS: usize = 512;
+const MERGE_MAX_ROUNDS: usize = 8;
+
+/// `texts` plus, for every pair where a suffix of one is a prefix of the other, the two joined
+/// on that overlap (to a fixpoint). Masking the joined text first keeps a value like
+/// "Jane Doe Smith" from releasing "Smith" when the detector found "Jane Doe" and "Doe Smith"
+/// apart. A join is kept only when some of `values` (the candidate's string values) holds it: a
+/// join that occurs nowhere masks nothing, and one that occurs has all its parts occurring too, so
+/// growth is bounded by the content. Extra needles only mask where they occur: this may
+/// over-mask, never under-mask.
+/// `None` when the fixpoint is not reached within [`MERGE_MAX_ROUNDS`] / [`MERGE_MAX_TEXTS`]: the
+/// merges would be incomplete, so the caller must not release.
+fn with_overlap_merges(mut texts: BTreeSet<String>, values: &[&str]) -> Option<BTreeSet<String>> {
+    for _ in 0..MERGE_MAX_ROUNDS {
+        let mut added = BTreeSet::new();
+        for a in &texts {
+            for b in &texts {
+                if a == b {
+                    continue;
+                }
+                // Every suffix of `a` starting at a char boundary.
+                let ends: Vec<usize> = a.char_indices().map(|(i, _)| i).collect();
+                for i in ends {
+                    let suffix = &a[i..];
+                    if suffix.len() < b.len() && b.starts_with(suffix) && i > 0 {
+                        let merged = format!("{}{}", a, &b[suffix.len()..]);
+                        if !texts.contains(&merged)
+                            && values.iter().any(|v| v.contains(merged.as_str()))
+                        {
+                            added.insert(merged);
+                        }
+                    }
+                }
+            }
+        }
+        if added.is_empty() {
+            return Some(texts);
+        }
+        for t in added {
+            if texts.len() >= MERGE_MAX_TEXTS {
+                return None;
+            }
+            texts.insert(t);
+        }
     }
+    None
+}
+
+/// One every-occurrence mask per text, longest first (code points; ties sorted, so the ops are
+/// the same for the same findings): a text is masked before any text it contains or overlaps,
+/// whose mask would otherwise destroy it and release the rest. Then `UrlField { ReplaceWhole }`:
+/// a URL holding a masked text is replaced whole instead of blocking the release. No text, no
+/// op. `None` when the overlap merges cannot be completed (the read must then wait for a person).
+pub fn try_mask_ops(texts: BTreeSet<String>, values: &[&str]) -> Option<Vec<RedactionOp>> {
+    build_ops(texts, values, true)
+}
+
+/// The words of every detected text that holds whitespace (Unicode, so a no-break space too),
+/// trimmed of surrounding punctuation: at least two code points, one of them a letter, and no
+/// issue key. Masked on their own they catch what is left of a name when another mask hit part of
+/// it or when the name is written in another form (encoded, other whitespace). They over-mask: a
+/// first name goes wherever it appears.
+fn word_texts(texts: &BTreeSet<String>) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    for t in texts.iter().filter(|t| t.chars().any(char::is_whitespace)) {
+        for w in t.split(char::is_whitespace) {
+            let w = w.trim_matches(|c: char| !c.is_alphanumeric());
+            if w.chars().count() >= 2 && w.chars().any(char::is_alphabetic) && !is_issue_key(w) {
+                out.insert(w.to_owned());
+            }
+        }
+    }
+    out
+}
+
+fn build_ops(texts: BTreeSet<String>, values: &[&str], words: bool) -> Option<Vec<RedactionOp>> {
+    if texts.is_empty() {
+        return Some(Vec::new());
+    }
+    let extra = if words {
+        word_texts(&texts)
+    } else {
+        BTreeSet::new()
+    };
+    let mut texts = with_overlap_merges(texts, values)?;
+    texts.extend(extra);
+    let mut texts: Vec<String> = texts.into_iter().collect();
+    texts.sort_by(|a, b| {
+        b.chars()
+            .count()
+            .cmp(&a.chars().count())
+            .then_with(|| a.cmp(b))
+    });
     let mut ops: Vec<RedactionOp> = texts
         .into_iter()
         .map(|text| RedactionOp::MaskText {
@@ -170,7 +257,28 @@ pub fn mask_ops(texts: BTreeSet<String>) -> Vec<RedactionOp> {
     ops.push(RedactionOp::UrlField {
         mode: UrlMode::ReplaceWhole,
     });
-    ops
+    Some(ops)
+}
+
+/// The detected texts and their joins only (no word masks, no values), for tests of the order.
+#[cfg(test)]
+fn mask_ops(texts: BTreeSet<String>) -> Vec<RedactionOp> {
+    build_ops(texts, &[], false).unwrap_or_default()
+}
+
+/// Every string value of `v` (the texts a mask can hit), with duplicates.
+pub fn string_values(v: &Value) -> Vec<&str> {
+    fn walk<'a>(v: &'a Value, out: &mut Vec<&'a str>) {
+        match v {
+            Value::String(s) => out.push(s.as_str()),
+            Value::Array(items) => items.iter().for_each(|i| walk(i, out)),
+            Value::Object(map) => map.values().for_each(|i| walk(i, out)),
+            Value::Null | Value::Bool(_) | Value::Number(_) => {}
+        }
+    }
+    let mut out = Vec::new();
+    walk(v, &mut out);
+    out
 }
 
 /// Depth first, each distinct string once, with the nearest object key as its label. Strings
@@ -461,6 +569,109 @@ mod tests {
                 }
             ]
         );
+    }
+
+    /// R2-F1: a text is masked before any text it contains, whatever the sort order.
+    #[test]
+    fn r2_f1_mask_ops_longest_first() {
+        let ops = mask_ops(
+            ["Jane", "Jane Doe", "Doe", "Jane Doe Kline"]
+                .into_iter()
+                .map(str::to_owned)
+                .collect(),
+        );
+        let texts: Vec<&str> = ops
+            .iter()
+            .filter_map(|o| match o {
+                RedactionOp::MaskText { text, .. } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(texts, ["Jane Doe Kline", "Jane Doe", "Jane", "Doe"]);
+    }
+
+    fn mask_texts(texts: &[&str], values: &[&str]) -> Vec<String> {
+        masks(texts, values, false)
+    }
+
+    fn masks(texts: &[&str], values: &[&str], words: bool) -> Vec<String> {
+        build_ops(
+            texts.iter().map(|t| (*t).to_owned()).collect(),
+            values,
+            words,
+        )
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|o| match o {
+            RedactionOp::MaskText { text, .. } => Some(text),
+            _ => None,
+        })
+        .collect()
+    }
+
+    /// "Jane Doe" and "Doe Smith" overlap without containing each other: the joined text
+    /// is masked first, so a value "Jane Doe Smith" does not release "Smith".
+    #[test]
+    fn r2_f1_overlapping_texts_get_a_merged_needle_first() {
+        let texts = mask_texts(&["Jane Doe", "Doe Smith"], &["Jane Doe Smith"]);
+        assert_eq!(texts, ["Jane Doe Smith", "Doe Smith", "Jane Doe"]);
+    }
+
+    #[test]
+    fn r2_f1_overlap_chain_reaches_a_fixpoint() {
+        let texts = mask_texts(&["ab cd", "cd ef", "ef gh"], &["ab cd ef gh"]);
+        assert_eq!(texts[0], "ab cd ef gh");
+        assert!(texts.contains(&"ab cd ef".to_owned()));
+        assert!(texts.contains(&"cd ef gh".to_owned()));
+    }
+
+    #[test]
+    fn r2_f1_join_absent_from_every_value_is_not_added() {
+        let texts = mask_texts(&["Jane Doe", "Doe Smith"], &["Jane Doe", "Doe Smith"]);
+        assert_eq!(texts, ["Doe Smith", "Jane Doe"]);
+    }
+
+    #[test]
+    fn r2_f1_disjoint_and_contained_texts_add_nothing() {
+        let v = ["Jane Doe"];
+        assert_eq!(mask_texts(&["Jane", "Doe"], &v), ["Jane", "Doe"]);
+        assert_eq!(mask_texts(&["Jane", "Jane Doe"], &v), ["Jane Doe", "Jane"]);
+    }
+
+    #[test]
+    fn r2_f1_words_of_multi_word_texts_are_masked_on_their_own() {
+        let t = masks(&["Jane\u{a0}Doe", "ab-12 Kline,", "PROJ-12 Xy"], &[], true);
+        for w in ["Jane", "Doe", "Kline", "ab-12"] {
+            assert!(t.contains(&w.to_owned()), "{w} in {t:?}");
+        }
+        assert!(!t.contains(&"PROJ-12".to_owned()), "{t:?}");
+        assert!(t.contains(&"Xy".to_owned()), "{t:?}");
+        assert!(
+            mask_texts(&["Jane"], &[]) == ["Jane"],
+            "single word adds nothing"
+        );
+    }
+
+    #[test]
+    fn r2_f1_string_values_collects_nested_strings() {
+        let v = json!({"a": "x", "b": ["y", {"c": "z"}], "d": 1});
+        let mut s = string_values(&v);
+        s.sort();
+        assert_eq!(s, ["x", "y", "z"]);
+    }
+
+    /// Safety net: joins that really occur but outgrow the bound make the plan fail closed.
+    #[test]
+    fn r2_f1_merge_growth_beyond_the_bound_fails_closed() {
+        let letters = ['a', 'b', 'c', 'd'];
+        let grams = |n: usize| -> Vec<String> {
+            (0..4usize.pow(n as u32))
+                .map(|i| (0..n).map(|k| letters[(i >> (2 * k)) & 3]).collect())
+                .collect()
+        };
+        let texts: BTreeSet<String> = grams(3).into_iter().collect();
+        let value = grams(5).concat();
+        assert!(try_mask_ops(texts, &[value.as_str()]).is_none());
     }
 
     #[test]

@@ -304,3 +304,219 @@ async fn r1_f1_cancel_drops_detection() -> TestResult {
     );
     Ok(())
 }
+
+/// Released data of the issue read with the given detected texts, the display name of the
+/// assignee replaced by `assignee`.
+async fn released_data(texts: &[&str], assignee: &str) -> Result<String, TestError> {
+    let h = harness(Some(Arc::new(FixedPii::new(texts)))).await?;
+    let mut issue = full_issue("ABC-7");
+    *issue
+        .pointer_mut("/fields/assignee/displayName")
+        .ok_or("no assignee displayName")? = json!(assignee);
+    mount(&h, &issue).await?;
+    let (_, env) = decided(&h).await?;
+    assert_eq!(env.status, Status::Released, "{}", env.to_json_line());
+    Ok(env.data.ok_or("no data")?.to_string())
+}
+
+/// R2-F1: a detected full name and its first name: the surname must not survive.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn r2_f1_first_name_sorts_before_full_name() -> TestResult {
+    let data = released_data(&["Jane Doe", "Jane"], "Jane Doe").await?;
+    assert!(!data.contains("Doe") && !data.contains("Jane"), "{data}");
+    Ok(())
+}
+
+/// R2-F1: a detected full name and its surname: the first name must not survive.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn r2_f1_surname_sorts_before_full_name() -> TestResult {
+    let data = released_data(&["Jane Doe", "Doe"], "Jane Doe").await?;
+    assert!(!data.contains("Doe") && !data.contains("Jane"), "{data}");
+    Ok(())
+}
+
+/// R2-F1 probe: three nesting levels.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn r2_f1_three_levels_of_nesting() -> TestResult {
+    let data = released_data(&["Jane", "Jane Doe", "Jane Doe Kline"], "Jane Doe Kline").await?;
+    assert!(
+        !data.contains("Jane") && !data.contains("Doe") && !data.contains("Kline"),
+        "{data}"
+    );
+    Ok(())
+}
+
+/// R2-F1 probe: a text inside another only across a word boundary.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn r2_f1_contained_across_word_boundary() -> TestResult {
+    let data = released_data(&["Anna Bob", "Anna B"], "Anna Bob").await?;
+    assert!(!data.contains("Bob") && !data.contains("ob"), "{data}");
+    Ok(())
+}
+
+/// Released assignee display name of the issue read, the detector finding `texts`; the issue
+/// carries `labels` as extra values.
+async fn released_assignee(
+    texts: &[&str],
+    assignee: &str,
+    labels: &[String],
+) -> Result<String, TestError> {
+    let h = harness(Some(Arc::new(FixedPii::new(texts)))).await?;
+    let mut issue = full_issue("ABC-7");
+    *issue
+        .pointer_mut("/fields/assignee/displayName")
+        .ok_or("no assignee displayName")? = json!(assignee);
+    *issue.pointer_mut("/fields/labels").ok_or("no labels")? = json!(labels);
+    mount(&h, &issue).await?;
+    let (id, env) = decided(&h).await?;
+    if env.status != Status::Released {
+        // Left in the queue for a person: nothing leaked to the agent.
+        assert_eq!(env.status, Status::Pending, "{}", env.to_json_line());
+        return Ok(String::new());
+    }
+    let _ = id;
+    let data = env.data.ok_or("no data")?;
+    Ok(data["result"]["fields"]["assignee"]["displayName"].to_string())
+}
+
+/// R2-F1 probe: two detected texts overlapping without containing each other.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn r2_f1_probe_overlapping_texts() -> TestResult {
+    let name = released_assignee(&["Jane Doe", "Doe Smith"], "Jane Doe Smith", &[]).await?;
+    assert!(
+        !name.contains("Jane") && !name.contains("Doe") && !name.contains("Smith"),
+        "{name}"
+    );
+    Ok(())
+}
+
+/// R2-F1 probe: many other overlapping texts must not make the merge bound skip the merges of
+/// the name; the read is masked whole or left to a person.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn r2_f1_probe_merge_bound_does_not_leak() -> TestResult {
+    let labels: Vec<String> = (0..30).map(|i| format!("A{i}A")).collect();
+    let mut texts: Vec<&str> = labels.iter().map(String::as_str).collect();
+    texts.extend(["Jane Doe", "Doe Smith"]);
+    let name = released_assignee(&texts, "Jane Doe Smith", &labels).await?;
+    assert!(
+        !name.contains("Jane") && !name.contains("Doe") && !name.contains("Smith"),
+        "{name}"
+    );
+    Ok(())
+}
+
+/// R2-F1 probe (usability of the fail-closed bound): an ordinary issue with many detected
+/// user names and display names is still auto-released and fully masked, not queued.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn r2_f1_probe_realistic_many_names_still_released() -> TestResult {
+    let users = [
+        "hans", "sabine", "eric", "carl", "lena", "anna", "nils", "sven", "jonas", "marie", "paul",
+        "sarah", "lukas", "nina", "felix", "tina", "ralf", "silke", "dirk", "katrin",
+    ];
+    let full = [
+        "Hans Meier",
+        "Sabine Schulz",
+        "Eric Nolte",
+        "Carl Lange",
+        "Lena Hoffmann",
+        "Anna Becker",
+        "Nils Roth",
+        "Sven Krause",
+        "Jonas Weber",
+        "Marie Lehmann",
+        "Paul Neumann",
+        "Sarah Koch",
+        "Lukas Brandt",
+        "Nina Seidel",
+        "Felix Arnold",
+        "Tina Vogel",
+        "Ralf Engel",
+        "Silke Haas",
+        "Dirk Lorenz",
+        "Katrin Busch",
+    ];
+    let mut texts: Vec<&str> = users.to_vec();
+    texts.extend(full);
+    let h = harness(Some(Arc::new(FixedPii::new(&texts)))).await?;
+    let mut issue = full_issue("ABC-7");
+    issue["fields"]["labels"] = json!(users);
+    issue["fields"]["customfield_10200"] = json!({"value": full.join(", ")});
+    mount(&h, &issue).await?;
+    let (_, env) = decided(&h).await?;
+    assert_eq!(
+        env.status,
+        Status::Released,
+        "a realistic read must be auto-released: {}",
+        env.to_json_line()
+    );
+    let data = env.data.ok_or("no data")?.to_string();
+    for t in &texts {
+        assert!(!data.contains(t), "{t} leaked: {data}");
+    }
+    Ok(())
+}
+
+/// R2-F1 probe: the joined name occurs in a value only in another whitespace or encoded form
+/// (so a plain substring check of the join misses it). The read is masked whole or queued.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn r2_f1_probe_join_only_in_other_form() -> TestResult {
+    let mut bad: Vec<String> = Vec::new();
+    for variant in [
+        "Jane\u{a0}Doe Smith",
+        "Jane%20Doe%20Smith",
+        "jane doe smith",
+        "Jane&nbsp;Doe Smith",
+    ] {
+        let h = harness(Some(Arc::new(FixedPii::new(&["Jane Doe", "Doe Smith"])))).await?;
+        let mut issue = full_issue("ABC-7");
+        issue["fields"]["assignee"]["displayName"] = json!("Jane Doe");
+        issue["fields"]["reporter"]["displayName"] = json!("Doe Smith");
+        issue["fields"]["description"] = json!(format!("Contact {variant} soon"));
+        mount(&h, &issue).await?;
+        let (_, env) = decided(&h).await?;
+        if env.status == Status::Released {
+            let data = env.data.clone().ok_or("no data")?.to_string();
+            if data.contains("Smith") || data.contains("Doe") || data.contains("Jane") {
+                let desc = env
+                    .data
+                    .as_ref()
+                    .map(|d| d["result"]["fields"]["description"].to_string())
+                    .unwrap_or_default();
+                bad.push(format!("{variant:?} -> {desc}"));
+            }
+        } else if env.status != Status::Pending {
+            bad.push(format!("{variant:?}: {}", env.to_json_line()));
+        }
+    }
+    assert!(bad.is_empty(), "leaks: {bad:#?}");
+    Ok(())
+}
+
+/// R2-F1 probe (word masks must not push ordinary reads into the queue): a title and a short
+/// two-letter name part are detected; the read is auto-released and the names are gone.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn r2_f1_probe_short_words_still_released() -> TestResult {
+    for (full, parts) in [
+        ("Dr. Sabine Klein", &["Sabine", "Klein"][..]),
+        ("Li Wei", &["Wei"][..]),
+        ("Jo Ann Lee", &["Ann", "Lee"][..]),
+    ] {
+        let h = harness(Some(Arc::new(FixedPii::new(&[full])))).await?;
+        let mut issue = full_issue("ABC-7");
+        issue["fields"]["assignee"]["displayName"] = json!(full);
+        issue["fields"]["description"] = json!(format!("Please ask {full} about the login link."));
+        mount(&h, &issue).await?;
+        let (_, env) = decided(&h).await?;
+        assert_eq!(
+            env.status,
+            Status::Released,
+            "{full}: must auto-release: {}",
+            env.to_json_line()
+        );
+        let data = env.data.ok_or("no data")?.to_string();
+        for p in parts {
+            assert!(!data.contains(p), "{full}: {p} leaked: {data}");
+        }
+    }
+    Ok(())
+}

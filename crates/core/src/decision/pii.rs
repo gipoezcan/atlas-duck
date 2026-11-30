@@ -50,6 +50,7 @@ pub(super) async fn auto_release(
         return Err(DecisionError::NotDecidable);
     }
     let value = c.value().clone();
+    let merge_value = value.clone();
     let chunks = match tokio::task::spawn_blocking(move || plan::chunks(&value)).await {
         Ok(Some(chunks)) => chunks,
         Ok(None) => {
@@ -79,7 +80,11 @@ pub(super) async fn auto_release(
         }
     };
     let note = json!({"detector": detector_name, "masked_texts": texts.len()});
-    let ops = plan::mask_ops(texts);
+    let values = plan::string_values(&merge_value);
+    let Some(ops) = plan::try_mask_ops(texts, &values) else {
+        tracing::warn!(event = "pii_merge_incomplete");
+        return Err(DecisionError::NotDecidable);
+    };
     let rev = if ops.is_empty() {
         rev
     } else {
