@@ -15,12 +15,22 @@ use super::BuildError;
 static PROVIDER: OnceLock<()> = OnceLock::new();
 
 /// Installs `ring` as the process-wide rustls provider once; reqwest's `rustls-no-provider`
-/// build panics in `ClientBuilder::build` without one.
+/// build panics in `ClientBuilder::build` without one. Public for core's other HTTPS client (the
+/// PII detector), which must build on the same provider.
+pub fn ensure_tls_provider() {
+    ensure_provider();
+}
+
 pub(crate) fn ensure_provider() {
     PROVIDER.get_or_init(|| {
         // Err means another crate installed one first; ring is what we ship, so log nothing.
         let _ = rustls::crypto::ring::default_provider().install_default();
     });
+}
+
+/// [`ca_certs`] for core's other HTTPS client (the PII detector).
+pub fn ca_certificates(pem: &[u8]) -> Result<Vec<reqwest::Certificate>, BuildError> {
+    ca_certs(pem)
 }
 
 /// Every certificate of a PEM bundle; a bundle without one is an error, not "no custom CA".

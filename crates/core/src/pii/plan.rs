@@ -1,0 +1,371 @@
+//! What one read sends to the detector and what it masks afterwards (pure, no I/O).
+//!
+//! Every string value of the candidate (object keys are not sent: they are field names) goes
+//! once, deduplicated, as `"{label}: {value}\n\n"`, where the label is the nearest object key
+//! on its path: the field name gives the model the context a bare value lacks. The texts are
+//! packed into chunks of at most [`CHUNK_CHARS`] code points; a value too long for one chunk is
+//! cut into windows that overlap by [`OVERLAP_CHARS`]. Each value's place in its chunk is kept,
+//! so an entity is cut back to the values it overlaps (never a label or a separator).
+
+use std::collections::{BTreeSet, HashSet};
+use std::fmt;
+
+use serde_json::Value;
+
+use super::{BUDGET_CHARS, CHUNK_CHARS, Entity, OVERLAP_CHARS};
+use crate::redact::{RedactionOp, UrlMode};
+
+/// Code points of a label kept (an object key can be any length).
+const LABEL_CHARS: usize = 40;
+/// Code points of one value piece: a chunk holds at least one piece with its label and
+/// separators.
+const PIECE_CHARS: usize = CHUNK_CHARS - LABEL_CHARS - 4;
+
+/// One value (or window of one) inside a chunk's text.
+struct Segment {
+    /// Code point offset of the value in the chunk text.
+    start: usize,
+    /// Its length in code points.
+    len: usize,
+    value: String,
+}
+
+/// One detector request: its text and where each value sits in it.
+pub struct Chunk {
+    pub text: String,
+    chars: usize,
+    segments: Vec<Segment>,
+}
+
+/// Lengths only: the text is the read's content.
+impl fmt::Debug for Chunk {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "Chunk {{ chars: {}, segments: {} }}",
+            self.chars,
+            self.segments.len()
+        )
+    }
+}
+
+impl Chunk {
+    fn new() -> Chunk {
+        Chunk {
+            text: String::new(),
+            chars: 0,
+            segments: Vec::new(),
+        }
+    }
+
+    fn push(&mut self, label: &str, piece: &str, piece_chars: usize) {
+        self.text.push_str(label);
+        self.text.push_str(": ");
+        let start = self.chars + label.chars().count() + 2;
+        self.text.push_str(piece);
+        self.text.push_str("\n\n");
+        self.segments.push(Segment {
+            start,
+            len: piece_chars,
+            value: piece.to_owned(),
+        });
+        self.chars = start + piece_chars + 2;
+    }
+
+    /// The parts of the values each entity overlaps, trimmed; empty parts and Jira issue keys
+    /// (identifiers the model tends to take for usernames) are left out. Offsets past the text
+    /// are clamped.
+    pub fn entity_texts(&self, entities: &[Entity]) -> Vec<String> {
+        let mut out = Vec::new();
+        for e in entities {
+            let (start, end) = (e.start.min(self.chars), e.end.min(self.chars));
+            if start >= end {
+                continue;
+            }
+            for s in &self.segments {
+                let (a, b) = (start.max(s.start), end.min(s.start + s.len));
+                if a >= b {
+                    continue;
+                }
+                let part = slice_chars(&s.value, a - s.start, b - s.start).trim();
+                if !part.is_empty() && !is_issue_key(part) {
+                    out.push(part.to_owned());
+                }
+            }
+        }
+        out
+    }
+}
+
+/// The chunks to send for `candidate`; `None` when its string values exceed [`BUDGET_CHARS`].
+/// A candidate without text gives no chunk.
+pub fn chunks(candidate: &Value) -> Option<Vec<Chunk>> {
+    let mut values: Vec<(&str, &str)> = Vec::new();
+    let mut seen: HashSet<&str> = HashSet::new();
+    collect(candidate, "", &mut values, &mut seen);
+    let mut total = 0usize;
+    for (_, v) in &values {
+        total = total.saturating_add(v.chars().count());
+        if total > BUDGET_CHARS {
+            return None;
+        }
+    }
+    let mut out = Vec::new();
+    let mut cur = Chunk::new();
+    for (label, value) in values {
+        let label = slice_chars(label, 0, LABEL_CHARS);
+        for (piece, n) in pieces(value) {
+            let need = label.chars().count() + 2 + n + 2;
+            if cur.chars > 0 && cur.chars + need > CHUNK_CHARS {
+                out.push(std::mem::replace(&mut cur, Chunk::new()));
+            }
+            cur.push(label, piece, n);
+        }
+    }
+    if cur.chars > 0 {
+        out.push(cur);
+    }
+    Some(out)
+}
+
+/// One every-occurrence mask per text (sorted, so the ops are the same for the same findings),
+/// then `UrlField { ReplaceWhole }`: a URL holding a masked text is replaced whole instead of
+/// blocking the release. No text, no op.
+pub fn mask_ops(texts: BTreeSet<String>) -> Vec<RedactionOp> {
+    if texts.is_empty() {
+        return Vec::new();
+    }
+    let mut ops: Vec<RedactionOp> = texts
+        .into_iter()
+        .map(|text| RedactionOp::MaskText {
+            text,
+            every_occurrence: true,
+            at: None,
+        })
+        .collect();
+    ops.push(RedactionOp::UrlField {
+        mode: UrlMode::ReplaceWhole,
+    });
+    ops
+}
+
+/// Depth first, each distinct string once, with the nearest object key as its label. Strings
+/// without a letter or digit carry nothing to find.
+fn collect<'a>(
+    v: &'a Value,
+    label: &'a str,
+    out: &mut Vec<(&'a str, &'a str)>,
+    seen: &mut HashSet<&'a str>,
+) {
+    match v {
+        Value::String(s) => {
+            if s.chars().any(char::is_alphanumeric) && seen.insert(s.as_str()) {
+                out.push((label, s.as_str()));
+            }
+        }
+        Value::Array(items) => {
+            for i in items {
+                collect(i, label, out, seen);
+            }
+        }
+        Value::Object(map) => {
+            for (k, i) in map {
+                collect(i, k.as_str(), out, seen);
+            }
+        }
+        Value::Null | Value::Bool(_) | Value::Number(_) => {}
+    }
+}
+
+/// `value` whole, or in overlapping windows of [`PIECE_CHARS`] code points, with each piece's
+/// length in code points.
+fn pieces(value: &str) -> Vec<(&str, usize)> {
+    let n = value.chars().count();
+    if n <= PIECE_CHARS {
+        return vec![(value, n)];
+    }
+    let step = PIECE_CHARS - OVERLAP_CHARS;
+    let mut out = Vec::new();
+    let mut start = 0;
+    loop {
+        let end = (start + PIECE_CHARS).min(n);
+        out.push((slice_chars(value, start, end), end - start));
+        if end == n {
+            break;
+        }
+        start += step;
+    }
+    out
+}
+
+/// Code points `[from, to)` of `s` (clamped).
+fn slice_chars(s: &str, from: usize, to: usize) -> &str {
+    let byte = |cp: usize| s.char_indices().nth(cp).map_or(s.len(), |(i, _)| i);
+    let (a, b) = (byte(from), byte(to.max(from)));
+    &s[a..b]
+}
+
+/// `^[A-Z][A-Z0-9_]+-[0-9]+$`: a Jira issue key.
+fn is_issue_key(s: &str) -> bool {
+    let Some((project, number)) = s.split_once('-') else {
+        return false;
+    };
+    let mut p = project.chars();
+    p.next().is_some_and(|c| c.is_ascii_uppercase())
+        && project.len() >= 2
+        && p.all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+        && !number.is_empty()
+        && number.chars().all(|c| c.is_ascii_digit())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// The entity spanning `needle` (first occurrence) in the chunk text.
+    fn at(c: &Chunk, needle: &str) -> Entity {
+        let byte = c.text.find(needle).unwrap_or(usize::MAX);
+        assert_ne!(byte, usize::MAX, "{needle} not in the chunk");
+        let start = c.text[..byte].chars().count();
+        Entity {
+            start,
+            end: start + needle.chars().count(),
+        }
+    }
+
+    fn only(v: &Value) -> Chunk {
+        let mut cs = chunks(v).unwrap_or_default();
+        assert_eq!(cs.len(), 1, "{cs:?}");
+        cs.remove(0)
+    }
+
+    #[test]
+    fn strings_deduplicated_and_labelled() {
+        let c = only(&json!({"a": {"name": "X Y"}, "b": ["X Y", "--", 3, null], "n": 4}));
+        assert_eq!(c.text, "name: X Y\n\n");
+    }
+
+    #[test]
+    fn entity_across_segments_splits() {
+        let c = only(&json!({"first": "Maria", "last": "Jensen"}));
+        assert_eq!(c.text, "first: Maria\n\nlast: Jensen\n\n");
+        let e = Entity {
+            start: at(&c, "Maria").start,
+            end: at(&c, "Jensen").end,
+        };
+        assert_eq!(c.entity_texts(&[e]), vec!["Maria", "Jensen"]);
+    }
+
+    #[test]
+    fn label_only_entity_gives_nothing() {
+        let c = only(&json!({"assignee": "Jane"}));
+        assert!(c.entity_texts(&[at(&c, "assignee")]).is_empty());
+    }
+
+    #[test]
+    fn long_string_windows_overlap() {
+        // The name sits in the overlap of the first two windows.
+        let pos = PIECE_CHARS - OVERLAP_CHARS / 2;
+        let mut s = "a ".repeat(10_000);
+        s.replace_range(pos..pos + 12, "Maria Jensen");
+        let cs = chunks(&json!({"d": s})).unwrap_or_default();
+        assert!(cs.len() >= 3, "{cs:?}");
+        let found: Vec<String> = cs
+            .iter()
+            .flat_map(|c| match c.text.find("Maria Jensen") {
+                Some(_) => c.entity_texts(&[at(c, "Maria Jensen")]),
+                None => Vec::new(),
+            })
+            .collect();
+        assert_eq!(found, vec!["Maria Jensen", "Maria Jensen"]);
+        let ops = mask_ops(found.into_iter().collect());
+        assert_eq!(ops.len(), 2);
+        assert!(cs.iter().all(|c| c.chars <= CHUNK_CHARS));
+    }
+
+    #[test]
+    fn code_point_offsets_with_emoji() {
+        let c = only(&json!({"d": "😀 Maria Jensen"}));
+        assert_eq!(
+            c.entity_texts(&[at(&c, "Maria Jensen")]),
+            vec!["Maria Jensen"]
+        );
+    }
+
+    #[test]
+    fn out_of_range_offsets_clamped() {
+        let c = only(&json!({"d": "Jane"}));
+        let e = Entity {
+            start: 3,
+            end: 10_000,
+        };
+        assert_eq!(c.entity_texts(&[e]), vec!["Jane"]);
+        let bad = Entity { start: 9, end: 2 };
+        assert!(c.entity_texts(&[bad]).is_empty());
+    }
+
+    #[test]
+    fn issue_keys_ignored() {
+        let c = only(&json!({"key": "KIDI-123", "x": "kidi-123x"}));
+        assert!(c.entity_texts(&[at(&c, "KIDI-123")]).is_empty());
+        assert_eq!(c.entity_texts(&[at(&c, "kidi-123x")]), vec!["kidi-123x"]);
+        assert!(is_issue_key("AB_1-9"));
+        assert!(!is_issue_key("A-1"));
+        assert!(!is_issue_key("AB-"));
+        assert!(!is_issue_key("AB-1-2"));
+    }
+
+    #[test]
+    fn over_budget_is_none() {
+        assert!(chunks(&json!({"d": "x".repeat(BUDGET_CHARS + 1)})).is_none());
+        assert!(chunks(&json!({"d": "x".repeat(BUDGET_CHARS)})).is_some());
+    }
+
+    #[test]
+    fn many_values_pack_into_bounded_chunks() {
+        let items: Vec<Value> = (0..2_000)
+            .map(|i| json!({"name": format!("user {i}")}))
+            .collect();
+        let cs = chunks(&json!({"items": items})).unwrap_or_default();
+        assert!(cs.len() >= 2);
+        assert!(
+            cs.iter()
+                .all(|c| c.chars <= CHUNK_CHARS && c.text.chars().count() == c.chars)
+        );
+    }
+
+    #[test]
+    fn no_text_no_chunk() {
+        assert!(
+            chunks(&json!({"a": 1, "b": [true, null, "-"]}))
+                .unwrap_or_default()
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn mask_ops_sorted_with_url_field() {
+        let ops = mask_ops(["b".to_owned(), "a".to_owned()].into_iter().collect());
+        let mask = |t: &str| RedactionOp::MaskText {
+            text: t.to_owned(),
+            every_occurrence: true,
+            at: None,
+        };
+        assert_eq!(
+            ops,
+            vec![
+                mask("a"),
+                mask("b"),
+                RedactionOp::UrlField {
+                    mode: UrlMode::ReplaceWhole
+                }
+            ]
+        );
+    }
+
+    #[test]
+    fn mask_ops_empty() {
+        assert!(mask_ops(BTreeSet::new()).is_empty());
+    }
+}

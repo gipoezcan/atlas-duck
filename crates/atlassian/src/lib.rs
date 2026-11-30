@@ -21,7 +21,7 @@ pub mod testing;
 
 pub use client::{
     BuildError, Captured, ClientConfig, FetchControl, InstanceClient, Product, ProxyChoice,
-    Timeouts,
+    Timeouts, ca_certificates, ensure_tls_provider,
 };
 pub use cover::{AuditCover, CommitProbe, CoverIssuer, DateObserver, NotCommitted, WriteCover};
 pub use credentials::{

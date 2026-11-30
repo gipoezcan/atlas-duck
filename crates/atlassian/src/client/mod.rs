@@ -7,6 +7,8 @@ mod limiter;
 mod paginate;
 mod send;
 mod tls;
+
+pub use tls::{ca_certificates, ensure_tls_provider};
 mod write;
 
 #[cfg(feature = "testing")]

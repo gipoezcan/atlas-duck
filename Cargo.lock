@@ -528,6 +528,7 @@ dependencies = [
  "lru",
  "percent-encoding",
  "proptest",
+ "reqwest",
  "secrecy",
  "serde",
  "serde_json",
