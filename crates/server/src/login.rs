@@ -4,7 +4,8 @@
 //! 2. empty password → `auth/empty_password` 400, not counted, no bind;
 //! 3. the rate limiter → `auth/rate_limited` 429, no bind;
 //! 4. the directory bind (the password is dropped right after);
-//! 5. roles from the groups (`GROUP_USERS` required, others additive; disabled → not permitted);
+//! 5. roles from the groups (`GROUP_USERS` required, `*` for every account; others additive;
+//!    `ATLAS_DUCK_ADMIN_USERS` names admins; disabled → not permitted);
 //! 6. the user row (data key on first login), the session, the `LOGIN` record.
 //!
 //! Failures `invalid_credentials`, `not_permitted` and `directory_unavailable` append
@@ -62,18 +63,21 @@ pub struct LoginOk {
     pub created: Created,
 }
 
-/// SM-2.3: `user` needs `GROUP_USERS`; `auditor` and `admin` are added by their groups. DN match
-/// is exact and case-insensitive; nested groups are not expanded (L221).
-pub fn roles_for(groups: &Groups, member_of: &[String]) -> Vec<String> {
+/// SM-2.3: `user` needs `GROUP_USERS` (or `*`: every account the directory answered for);
+/// `auditor` and `admin` are added by their groups, `admin` also by name (`ATLAS_DUCK_ADMIN_USERS`,
+/// canonical). DN match is exact and case-insensitive; nested groups are not expanded (L221).
+/// Disabled accounts are refused by the caller, whatever the roles.
+pub fn roles_for(groups: &Groups, username: &str, member_of: &[String]) -> Vec<String> {
     let has = |dn: &str| member_of.iter().any(|g| g.eq_ignore_ascii_case(dn));
     let mut roles = Vec::new();
-    if has(&groups.users) {
+    if groups.users == crate::config::ANY_USER || has(&groups.users) {
         roles.push(ROLE_USER.to_owned());
     }
     if groups.auditors.as_deref().is_some_and(has) {
         roles.push(ROLE_AUDITOR.to_owned());
     }
-    if groups.admins.as_deref().is_some_and(has) {
+    let named_admin = groups.admin_users.iter().any(|u| *u == canonical(username));
+    if named_admin || groups.admins.as_deref().is_some_and(has) {
         roles.push(ROLE_ADMIN.to_owned());
     }
     roles
@@ -184,7 +188,7 @@ impl LoginService {
                 return Err(ApiError::DIRECTORY_UNAVAILABLE);
             }
         };
-        let roles = roles_for(&self.groups, &user.groups);
+        let roles = roles_for(&self.groups, &name, &user.groups);
         if user.disabled || !roles.iter().any(|r| r == ROLE_USER) {
             return Err(self.refuse(&name, ip, "not_permitted", ApiError::NOT_PERMITTED));
         }
@@ -235,5 +239,64 @@ impl LoginService {
             user: record,
             created: session,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn groups(users: &str, admins: Option<&str>, admin_users: &[&str]) -> Groups {
+        Groups {
+            users: users.into(),
+            auditors: Some("cn=auditors,dc=t".into()),
+            admins: admins.map(Into::into),
+            admin_users: admin_users.iter().map(|u| (*u).to_owned()).collect(),
+        }
+    }
+
+    fn member_of(dns: &[&str]) -> Vec<String> {
+        dns.iter().map(|d| (*d).to_owned()).collect()
+    }
+
+    #[test]
+    fn a_group_dn_needs_membership() {
+        let g = groups("cn=users,dc=t", None, &[]);
+        assert!(roles_for(&g, "bob", &member_of(&["cn=other,dc=t"])).is_empty());
+        assert_eq!(
+            roles_for(&g, "bob", &member_of(&["CN=Users,DC=t"])),
+            ["user"]
+        );
+    }
+
+    #[test]
+    fn any_user_needs_no_group() {
+        let g = groups(crate::config::ANY_USER, None, &[]);
+        assert_eq!(roles_for(&g, "bob", &[]), ["user"]);
+        // `*` is not a wildcard for the other roles.
+        assert_eq!(
+            roles_for(&g, "bob", &member_of(&["cn=auditors,dc=t"])),
+            ["user", "auditor"]
+        );
+    }
+
+    #[test]
+    fn named_admins_get_admin_without_the_group() {
+        let g = groups(crate::config::ANY_USER, None, &["oezcan"]);
+        assert_eq!(roles_for(&g, "Oezcan", &[]), ["user", "admin"]);
+        assert_eq!(roles_for(&g, "alice", &[]), ["user"]);
+    }
+
+    #[test]
+    fn named_admins_and_the_admin_group_add_up() {
+        let g = groups("cn=users,dc=t", Some("cn=admins,dc=t"), &["oezcan"]);
+        let both = member_of(&["cn=users,dc=t", "cn=admins,dc=t"]);
+        assert_eq!(roles_for(&g, "alice", &both), ["user", "admin"]);
+        assert_eq!(
+            roles_for(&g, "oezcan", &member_of(&["cn=users,dc=t"])),
+            ["user", "admin"]
+        );
+        // A named admin outside GROUP_USERS still has no `user` role: the login refuses them.
+        assert_eq!(roles_for(&g, "oezcan", &[]), ["admin"]);
     }
 }

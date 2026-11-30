@@ -45,12 +45,19 @@ pub struct ServiceBind {
     pub password_file: PathBuf,
 }
 
-/// The group DNs that grant the roles (SM-2.3).
+/// `GROUP_USERS=*`: every enabled account the directory finds under the base DN is a user. AD
+/// leaves the primary group ("Domain Users") out of `memberOf`, so no group DN can say this.
+pub const ANY_USER: &str = "*";
+
+/// What grants the roles (SM-2.3): group DNs, plus named admins.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Groups {
+    /// A group DN, or [`ANY_USER`].
     pub users: String,
     pub auditors: Option<String>,
     pub admins: Option<String>,
+    /// Canonical usernames that hold `admin` whatever their groups (`ATLAS_DUCK_ADMIN_USERS`).
+    pub admin_users: Vec<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -134,6 +141,7 @@ pub const LDAP_BASE_DN: &str = "LDAP_BASE_DN";
 pub const GROUP_USERS: &str = "GROUP_USERS";
 pub const GROUP_AUDITORS: &str = "GROUP_AUDITORS";
 pub const GROUP_ADMINS: &str = "GROUP_ADMINS";
+pub const ADMIN_USERS: &str = "ATLAS_DUCK_ADMIN_USERS";
 pub const LOGIN_LIMIT_USER: &str = "ATLAS_DUCK_LOGIN_LIMIT_USER";
 pub const LOGIN_LIMIT_IP: &str = "ATLAS_DUCK_LOGIN_LIMIT_IP";
 pub const LOGIN_WINDOW_SECS: &str = "ATLAS_DUCK_LOGIN_WINDOW_SECS";
@@ -294,6 +302,7 @@ impl Config {
             users: required(GROUP_USERS)?,
             auditors: get(GROUP_AUDITORS),
             admins: get(GROUP_ADMINS),
+            admin_users: admin_users(get(ADMIN_USERS).as_deref())?,
         };
         let offboarding_at = match get(OFFBOARDING_AT) {
             None => (2, 0),
@@ -451,6 +460,25 @@ fn scripts_config(
     })
 }
 
+/// `ATLAS_DUCK_ADMIN_USERS`: comma-separated usernames (PD-199 shape), canonical, blanks around
+/// the commas ignored. One bad name refuses the whole key: a typo must not pass silently.
+fn admin_users(raw: Option<&str>) -> Result<Vec<String>, ConfigError> {
+    let Some(raw) = raw else {
+        return Ok(Vec::new());
+    };
+    let mut names = Vec::new();
+    for name in raw.split(',').map(str::trim) {
+        if !crate::users::valid_username(name) {
+            return Err(err("config/invalid_value", ADMIN_USERS));
+        }
+        let name = crate::users::canonical(name);
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    Ok(names)
+}
+
 /// `HH:MM` (24 h) as `(hour, minute)`.
 fn hh_mm(v: &str) -> Option<(u32, u32)> {
     let (h, m) = v.split_once(':')?;
@@ -558,9 +586,36 @@ mod tests {
         assert_eq!(c.service_bind, None);
         assert_eq!(c.sqlite_journal, JournalMode::Delete);
         assert_eq!(c.groups.auditors, None);
+        assert!(c.groups.admin_users.is_empty());
         assert_eq!(c.public_origin(), "https://duck.example.test");
         assert!(c.cookie_secure());
         assert!(matches!(c.directory, DirectoryConfig::Ldap { .. }));
+    }
+
+    #[test]
+    fn admin_users_are_canonical_and_deduplicated() {
+        let c = Env::ok()
+            .set(ADMIN_USERS, " Oezcan, alice ,oezcan")
+            .load()
+            .unwrap();
+        assert_eq!(c.groups.admin_users, ["oezcan", "alice"]);
+    }
+
+    #[test]
+    fn admin_users_refuse_a_bad_name() {
+        for bad in ["alice,", "alice,,bob", "a b", "cn=x,dc=t", "alice;bob"] {
+            assert_eq!(
+                code(Env::ok().set(ADMIN_USERS, bad)),
+                ("config/invalid_value", ADMIN_USERS),
+                "{bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn any_user_is_accepted_as_the_users_group() {
+        let c = Env::ok().set(GROUP_USERS, ANY_USER).load().unwrap();
+        assert_eq!(c.groups.users, ANY_USER);
     }
 
     #[test]

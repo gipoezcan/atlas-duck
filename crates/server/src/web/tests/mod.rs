@@ -117,6 +117,7 @@ fn groups() -> Groups {
         users: "cn=users,dc=t".into(),
         auditors: Some("cn=auditors,dc=t".into()),
         admins: Some("cn=admins,dc=t".into()),
+        admin_users: Vec::new(),
     }
 }
 

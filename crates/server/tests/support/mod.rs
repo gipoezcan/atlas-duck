@@ -149,6 +149,7 @@ impl TestServer {
                 users: "cn=users,dc=t".into(),
                 auditors: Some("cn=auditors,dc=t".into()),
                 admins: Some("cn=admins,dc=t".into()),
+                admin_users: Vec::new(),
             },
             clock: clock.clone(),
             sink: Arc::new(RegistrySink(registry.clone())),

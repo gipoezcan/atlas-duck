@@ -134,6 +134,10 @@ spec:
             - name: GROUP_ADMINS
               value: {{ . | quote }}
             {{- end }}
+            {{- with .Values.groups.adminUsers }}
+            - name: ATLAS_DUCK_ADMIN_USERS
+              value: {{ join "," . | quote }}
+            {{- end }}
             # M14 PD-246..PD-249: scripts in the pod; the worker is the image's.
             - name: ATLAS_DUCK_SCRIPTS
               value: {{ ternary "enabled" "disabled" .Values.scripts.enabled | quote }}

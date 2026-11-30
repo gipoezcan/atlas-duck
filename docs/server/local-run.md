@@ -59,7 +59,7 @@ The admin CLI talks to the running server over its socket in `/run/atlas-duck` (
 ```
 
 `groups` are matched against `GROUP_USERS`, `GROUP_ADMINS` and `GROUP_AUDITORS` without regard to
-case. A user in none of them cannot sign in (`auth/not_permitted`).
+case. A user outside `GROUP_USERS` cannot sign in (`auth/not_permitted`), unless it is `*`.
 
 ## Configuration
 
@@ -79,8 +79,9 @@ case. A user in none of them cannot sign in (`auth/not_permitted`).
 | `LDAP_URL` | without the test directory | | `ldaps://host[:port]` only |
 | `LDAP_UPN_SUFFIX` | without the test directory | | e.g. `@corp.example`; bind name is `<username><suffix>` |
 | `LDAP_BASE_DN` | without the test directory | | search base for the user entry |
-| `GROUP_USERS` | yes | | group DN of users |
+| `GROUP_USERS` | yes | | group DN of users, or `*`: every enabled account found under `LDAP_BASE_DN` (AD leaves the primary group "Domain Users" out of `memberOf`) |
 | `GROUP_ADMINS` | no | | group DN of admins |
+| `ATLAS_DUCK_ADMIN_USERS` | no | | comma-separated usernames that are admins whatever their groups (adds to `GROUP_ADMINS`); one invalid name refuses the start |
 | `GROUP_AUDITORS` | no | | group DN of auditors |
 | `ATLAS_DUCK_LOGIN_LIMIT_USER` | no | `5` | failed logins per username per window |
 | `ATLAS_DUCK_LOGIN_LIMIT_IP` | no | `20` | failed logins per client address per window |

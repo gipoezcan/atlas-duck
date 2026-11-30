@@ -883,7 +883,7 @@ Each milestone entry lists: scope (§14, with the placements this plan makes whe
 **Open after M13/M14** (operational, no code task):
 
 - `GROUP_AUDITORS` is not set in production: there are no auditors yet.
-- The admin group is all of G-DUX; narrow it to the people who operate the server.
+- Done 2026-11-30: admins narrowed to `oezcan` by name (`ATLAS_DUCK_ADMIN_USERS`); every enabled domain account may sign in (`GROUP_USERS=*`). With login open to the whole domain, manual offboarding (next item) matters more: a leaver's API keys and OAuth grants live until `users deactivate`.
 - Offboarding is `manual` until a read-only directory bind account exists (`directory.serviceBind`); until then `users deactivate` is an operator step.
 - The data volume is on NFS (ADR 0004, rollback journal); ask the cluster admins for local-path or block storage and move to it.
 - The master key's escrow copy has to move offline.

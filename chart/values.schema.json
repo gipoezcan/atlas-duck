@@ -143,7 +143,11 @@
       "properties": {
         "users": { "type": "string" },
         "auditors": { "type": "string" },
-        "admins": { "type": "string" }
+        "admins": { "type": "string" },
+        "adminUsers": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$" }
+        }
       }
     },
     "testDirectory": {

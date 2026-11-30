@@ -7,7 +7,7 @@ order: 90
 
 ## Users and roles {#users-and-roles}
 
-The server has three roles: user, admin and auditor. atlas-duck does not keep passwords or a list of roles of its own. A person signs in with their directory account, and the groups of that account decide the role. Your operator has linked one directory group to each role (`GROUP_USERS`, `GROUP_ADMINS`, `GROUP_AUDITORS`). To give or take a role, change the group membership in the directory. A person who is in none of the groups cannot sign in.
+The server has three roles: user, admin and auditor. atlas-duck does not keep passwords of its own. A person signs in with their directory account, and the groups of that account decide the role. Your operator has linked one directory group to each role (`GROUP_USERS`, `GROUP_ADMINS`, `GROUP_AUDITORS`). The operator can also let every account of the directory sign in (`GROUP_USERS=*`) and name admins by username (`ATLAS_DUCK_ADMIN_USERS`). To give or take a role, change the group membership in the directory, or ask the operator to change the list of admin names. A person who is not a user cannot sign in. A role change takes effect at the person's next sign-in.
 
 | Role | Can |
 | --- | --- |

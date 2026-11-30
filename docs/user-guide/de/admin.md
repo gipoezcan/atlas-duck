@@ -7,7 +7,7 @@ order: 90
 
 ## Benutzer und Rollen {#users-and-roles}
 
-Der Server kennt drei Rollen: Benutzer, Administrator und Auditor. atlas-duck führt weder Passwörter noch eine eigene Liste der Rollen. Eine Person meldet sich mit ihrem Verzeichniskonto an, und die Gruppen dieses Kontos bestimmen die Rolle. Ihr Betreiber hat jeder Rolle eine Verzeichnisgruppe zugeordnet (`GROUP_USERS`, `GROUP_ADMINS`, `GROUP_AUDITORS`). Um eine Rolle zu geben oder zu nehmen, ändern Sie die Gruppenmitgliedschaft im Verzeichnis. Wer in keiner der Gruppen ist, kann sich nicht anmelden.
+Der Server kennt drei Rollen: Benutzer, Administrator und Auditor. atlas-duck führt keine eigenen Passwörter. Eine Person meldet sich mit ihrem Verzeichniskonto an, und die Gruppen dieses Kontos bestimmen die Rolle. Ihr Betreiber hat jeder Rolle eine Verzeichnisgruppe zugeordnet (`GROUP_USERS`, `GROUP_ADMINS`, `GROUP_AUDITORS`). Der Betreiber kann außerdem jedes Konto des Verzeichnisses zulassen (`GROUP_USERS=*`) und Administratoren über ihren Benutzernamen festlegen (`ATLAS_DUCK_ADMIN_USERS`). Um eine Rolle zu geben oder zu nehmen, ändern Sie die Gruppenmitgliedschaft im Verzeichnis oder bitten den Betreiber, die Liste der Administratornamen zu ändern. Wer kein Benutzer ist, kann sich nicht anmelden. Eine geänderte Rolle gilt ab der nächsten Anmeldung.
 
 | Rolle | Darf |
 | --- | --- |

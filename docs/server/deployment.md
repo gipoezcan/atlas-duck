@@ -40,7 +40,7 @@ stored in `server.db`.
 | Q1 | Storage | Live data and daily backups on `team-dux-storage` (NFS; `local-path` is not provisioned and no RWO block class exists), SQLite in rollback-journal mode (ADR 0004) |
 | Q2 | Hosts | `atlas-duck.dux.intern.gipmbh.de`; reviews `<slug>.atlas-duck.dux.intern.gipmbh.de` (`REVIEW_DOMAIN`) |
 | Q3 | TLS | cert-manager per host: `atlas-duck-tls`, reviews `atlas-duck-<slug>-tls` |
-| Q4 | Directory | `ldaps://sro-ad-4.intern.gipmbh.de:636`, `@gipmbh.de`, `DC=intern,DC=gipmbh,DC=de`; users and admins `CN=G-DUX,OU=Teams,OU=Gruppen,DC=intern,DC=gipmbh,DC=de`; no auditors group |
+| Q4 | Directory | `ldaps://sro-ad-4.intern.gipmbh.de:636`, `@gipmbh.de`, `DC=intern,DC=gipmbh,DC=de`; users `*` (every enabled domain account; until 2026-11-30 the group `CN=G-DUX,OU=Teams,OU=Gruppen,DC=intern,DC=gipmbh,DC=de`); admin `oezcan` by name (`groups.adminUsers`), no admin group; no auditors group |
 | Q5 | Master key | created out of band before the first production deploy ("Production master key") |
 | Q6 | Service bind | not approved yet: offboarding is manual ([offboarding.md](offboarding.md)) |
 

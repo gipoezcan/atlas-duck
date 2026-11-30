@@ -140,9 +140,12 @@ directory:
     existingSecret: ""
 
 groups:
+  # A group DN, or "*": every enabled account found under directory.ldap.baseDn.
   users: ""
   auditors: ""
   admins: ""
+  # Usernames that are admins whatever their groups (adds to `admins`).
+  adminUsers: []
 
 # Review environments only (PD-M13-8): the stub directory file in M12 PD-198 format, mounted
 # from a ConfigMap. Refused with mode production.
