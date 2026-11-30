@@ -772,7 +772,10 @@ mod tests {
         let ops = try_mask_ops(texts, &refs);
         assert!(ops.is_some(), "realistic read must not fail closed");
         let masks = masks_of(ops.unwrap_or_default());
-        assert!(masks.contains(&"Maria Jensen Klaus".to_owned()), "{masks:?}");
+        assert!(
+            masks.contains(&"Maria Jensen Klaus".to_owned()),
+            "{masks:?}"
+        );
     }
 
     /// R3-F1 probe: exceeding a cap never drops joins silently, it fails closed.
