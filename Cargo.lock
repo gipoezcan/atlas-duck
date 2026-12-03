@@ -380,7 +380,7 @@ dependencies = [
 
 [[package]]
 name = "atlas-duck-app"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "async-trait",
  "atlas-duck-atlassian",
@@ -419,7 +419,7 @@ dependencies = [
 
 [[package]]
 name = "atlas-duck-atlassian"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "chrono",
  "httpdate",
@@ -444,7 +444,7 @@ dependencies = [
 
 [[package]]
 name = "atlas-duck-audit"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "aes-gcm 0.11.1",
  "apple-native-keyring-store",
@@ -476,7 +476,7 @@ dependencies = [
 
 [[package]]
 name = "atlas-duck-cli"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "async-trait",
  "atlas-duck-ipc",
@@ -494,7 +494,7 @@ dependencies = [
 
 [[package]]
 name = "atlas-duck-convert"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "atlas-duck-preview",
  "htmd",
@@ -505,7 +505,7 @@ dependencies = [
 
 [[package]]
 name = "atlas-duck-core"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "async-trait",
  "atlas-duck-atlassian",
@@ -547,14 +547,14 @@ dependencies = [
 
 [[package]]
 name = "atlas-duck-docgen"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "pulldown-cmark",
 ]
 
 [[package]]
 name = "atlas-duck-ipc"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "async-trait",
  "core-foundation",
@@ -575,7 +575,7 @@ dependencies = [
 
 [[package]]
 name = "atlas-duck-mcp-tools"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "atlas-duck-ipc",
  "atlas-duck-registry",
@@ -586,7 +586,7 @@ dependencies = [
 
 [[package]]
 name = "atlas-duck-preview"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "ammonia",
  "emojis",
@@ -599,7 +599,7 @@ dependencies = [
 
 [[package]]
 name = "atlas-duck-registry"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "jsonschema",
  "serde",
@@ -608,7 +608,7 @@ dependencies = [
 
 [[package]]
 name = "atlas-duck-sandbox-host"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "async-trait",
  "atlas-duck-ipc",
@@ -622,7 +622,7 @@ dependencies = [
 
 [[package]]
 name = "atlas-duck-sandbox-worker"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "atlas-duck-ipc",
  "landlock",
@@ -636,7 +636,7 @@ dependencies = [
 
 [[package]]
 name = "atlas-duck-script-glue"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "async-trait",
  "atlas-duck-core",
@@ -651,7 +651,7 @@ dependencies = [
 
 [[package]]
 name = "atlas-duck-server"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "aes-gcm 0.11.1",
  "argon2",
@@ -698,7 +698,7 @@ dependencies = [
 
 [[package]]
 name = "atlas-duck-server-e2e"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "atlas-duck-atlassian",
  "atlas-duck-audit",

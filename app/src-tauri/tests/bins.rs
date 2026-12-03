@@ -250,7 +250,7 @@ fn contains(haystack: &[u8], needle: &[u8]) -> bool {
 
 #[test]
 fn build_id_is_embedded_in_every_binary() {
-    assert!(BUILD_ID.starts_with("0.1.0+"), "{BUILD_ID}");
+    assert!(BUILD_ID.starts_with("1.0.0+"), "{BUILD_ID}");
     for exe in [APP, CLI, SANDBOX] {
         let bytes = std::fs::read(exe).expect("read executable");
         assert!(
