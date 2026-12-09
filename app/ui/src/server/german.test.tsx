@@ -8,9 +8,15 @@ import { ConnectedApps } from './connected_apps/ConnectedApps';
 import { Credentials, patError } from './credentials/Credentials';
 import { Login, loginError } from './login/Login';
 import { Consent, ConsentError, errorText } from './oauth/Consent';
+import { NotFound } from './notfound/NotFound';
 import { ServerHeader } from './shell/ServerHeader';
 
-vi.mock('../shared/ipc/transport-http', () => ({ loadSession: vi.fn(), csrf: () => 'csrf-1' }));
+vi.mock('../shared/ipc/transport-http', () => ({
+  loadSession: vi.fn(),
+  csrf: () => 'csrf-1',
+  // The header's pending count (server/shell/pending.ts): none in this test.
+  httpTransport: { kind: 'http', invoke: () => Promise.reject(new Error('none')), listen: () => Promise.resolve(() => undefined) },
+}));
 
 function json(status: number, body: unknown, headers: Record<string, string> = {}): Response {
   return new Response(status === 204 ? null : JSON.stringify(body), {
@@ -177,6 +183,17 @@ describe('the server user pages in German (M15 T8)', () => {
     expect(screen.getByRole('link', { name: 'API-Schlüssel' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Verbundene Apps' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Mein Audit-Protokoll' })).toBeTruthy();
+    // Language and Sign out are in the user menu.
+    fireEvent.click(screen.getByRole('button', { name: /Konto und Sprache/ }));
     expect(screen.getByRole('button', { name: 'Abmelden' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: /^Hilfe/ }).getAttribute('href')).toMatch(/^\/docs\/de\//);
+  });
+
+  it('not_found_in_german', () => {
+    german(<NotFound />);
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Seite nicht gefunden');
+    expect(screen.getByRole('link', { name: 'Freigaben' }).getAttribute('href')).toBe('/approvals');
+    expect(screen.getByRole('link', { name: 'Benutzerhandbuch' }).getAttribute('href')).toBe('/docs/de/');
+    expect(document.title).toBe('atlas-duck: Seite nicht gefunden');
   });
 });

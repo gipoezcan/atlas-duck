@@ -11,6 +11,8 @@ import { ServerLangRoot } from './ServerLangRoot';
 vi.mock('../../shared/ipc/transport-http', () => ({
   loadSession: vi.fn(),
   csrf: () => 'csrf-1',
+  // The header's pending count (pending.ts): none in these tests.
+  httpTransport: { kind: 'http', invoke: () => Promise.reject(new Error('none')), listen: () => Promise.resolve(() => undefined) },
 }));
 
 const session = (over: Partial<SessionInfo> = {}): SessionInfo => ({
@@ -31,6 +33,12 @@ async function flush(): Promise<void> {
 function browserLanguage(tag: string, list: string[] = [tag]): void {
   vi.spyOn(navigator, 'language', 'get').mockReturnValue(tag);
   vi.spyOn(navigator, 'languages', 'get').mockReturnValue(list);
+}
+
+/** Opens the header's user menu, which holds the language select. */
+function openMenu(): void {
+  const button = screen.getByRole('button', { expanded: false, name: /account and language|Konto und Sprache/ });
+  fireEvent.click(button);
 }
 
 function shell() {
@@ -61,6 +69,7 @@ describe('server language (M15 T4)', () => {
     vi.stubGlobal('fetch', fetchMock);
     shell();
     await flush();
+    openMenu();
     expect(document.documentElement.lang).toBe('en');
     const select = screen.getByRole('combobox', { name: en.common.language }) as HTMLSelectElement;
     expect(select.value).toBe('auto');
@@ -85,6 +94,7 @@ describe('server language (M15 T4)', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 403 })));
     shell();
     await flush();
+    openMenu();
     fireEvent.change(screen.getByRole('combobox', { name: en.common.language }), {
       target: { value: 'de' },
     });
@@ -93,11 +103,29 @@ describe('server language (M15 T4)', () => {
     expect(screen.getByRole('alert').textContent).toBe(en.common.lang_save_failed);
   });
 
+  it('an_expired_session_goes_to_the_login_page_instead_of_failing', async () => {
+    // UX review A6: a 401 is the session, not the save: the login page, then back here.
+    browserLanguage('en-US');
+    window.history.replaceState(null, '', '/credentials?x=1');
+    vi.mocked(loadSession).mockResolvedValue(session());
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 401 })));
+    shell();
+    await flush();
+    openMenu();
+    fireEvent.change(screen.getByRole('combobox', { name: en.common.language }), {
+      target: { value: 'de' },
+    });
+    await flush();
+    expect(nav.assign).toHaveBeenCalledWith('/login?next=' + encodeURIComponent('/credentials?x=1'));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('the_stored_preference_wins_over_the_browser', async () => {
     browserLanguage('de-DE');
     vi.mocked(loadSession).mockResolvedValue(session({ lang_pref: 'en' }));
     shell();
     await flush();
+    openMenu();
     expect(document.documentElement.lang).toBe('en');
     const select = screen.getByRole('combobox', { name: en.common.language }) as HTMLSelectElement;
     expect(select.value).toBe('en');
@@ -108,6 +136,7 @@ describe('server language (M15 T4)', () => {
     vi.mocked(loadSession).mockResolvedValue(session({ lang_pref: 'auto' }));
     shell();
     await flush();
+    openMenu();
     expect(document.documentElement.lang).toBe('de');
   });
 
@@ -141,6 +170,7 @@ describe('server language (M15 T4)', () => {
     vi.stubGlobal('fetch', fetchMock);
     shell();
     await flush();
+    openMenu();
     const label = () => screen.getByRole('combobox', { name: /Language|Sprache/ }) as HTMLSelectElement;
     fireEvent.change(label(), { target: { value: 'de' } });
     await flush();
@@ -183,6 +213,7 @@ describe('server language (M15 T4)', () => {
     const { answers, fetchMock } = pending();
     shell();
     await flush();
+    openMenu();
     fireEvent.change(select(), { target: { value: 'de' } });
     await flush();
     fireEvent.change(select(), { target: { value: 'en' } });
@@ -205,6 +236,7 @@ describe('server language (M15 T4)', () => {
     const { answers, fetchMock } = pending();
     shell();
     await flush();
+    openMenu();
     fireEvent.change(select(), { target: { value: 'de' } });
     await flush();
     fireEvent.change(select(), { target: { value: 'en' } });
@@ -229,6 +261,7 @@ describe('server language (M15 T4)', () => {
     const { answers, fetchMock } = pending();
     shell();
     await flush();
+    openMenu();
     fireEvent.change(select(), { target: { value: 'de' } });
     await flush();
     fireEvent.change(select(), { target: { value: 'en' } });
@@ -248,6 +281,7 @@ describe('server language (M15 T4)', () => {
     vi.mocked(loadSession).mockResolvedValue(session());
     shell();
     await flush();
+    openMenu();
     expect(document.documentElement.lang).toBe('en');
   });
 });

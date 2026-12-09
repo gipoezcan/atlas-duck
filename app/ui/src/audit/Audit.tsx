@@ -153,7 +153,8 @@ export function Audit({ mode = 'desktop', exportPanel = null }: { mode?: AuditMo
 
   return (
     <main id="main" tabIndex={-1} className="audit window window-audit">
-      <h1>{t.approvals.window_titles.audit}</h1>
+      {/* Server mode: the page is named as in the navigation ("My audit"). */}
+      <h1>{desktop ? t.approvals.window_titles.audit : t.server.header.my_audit}</h1>
       <HelpButton window="audit" />
       {desktop ? (
         <Incidents status={status} failed={statusFailed} onRetry={readStatus} onChanged={readStatus} />

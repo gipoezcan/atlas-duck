@@ -9,10 +9,8 @@
    .windowed-row, .queue-line, .queue-flags, .audit-line; the selected row is
    marked with an inset shadow, not a border. */
 @media (min-width: 64rem) {
-  .window-approvals,
-  .app-bar,
   .banner {
-    max-width: 80rem;
+    max-width: var(--content-max);
   }
 }
 

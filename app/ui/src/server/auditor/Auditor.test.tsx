@@ -72,7 +72,10 @@ describe('Auditor page', () => {
       vi.mocked(loadSession).mockResolvedValue(session(roles));
       const { unmount } = page();
       await flush();
-      expect(screen.getByRole('alert').textContent).toBe(AUDITOR_TEXT.only);
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(en.server.header.auditor);
+      expect(screen.getByText(en.server.forbidden.auditor)).toBeTruthy();
+      expect(screen.getByRole('link', { name: en.server.forbidden.back }).getAttribute('href')).toBe('/approvals');
       expect(fetchMock).not.toHaveBeenCalled();
       unmount();
     }

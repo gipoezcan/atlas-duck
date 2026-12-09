@@ -143,13 +143,19 @@ fn page_html(set: Set, lang: &str, all: &[Built], current: &Built) -> String {
         h,
         "<!doctype html>\n<html lang=\"{lang}\">\n<head>\n<meta charset=\"utf-8\">\n\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
-         <title>{title} - {brand}</title>\n\
+         <title>{title} - {brand}</title>\n{icon}\
          <link rel=\"stylesheet\" href=\"assets/help.css\">\n\
          <script src=\"assets/search-index.js\" defer></script>\n\
          <script src=\"assets/help.js\" defer></script>\n</head>\n<body>\n\
          <a class=\"skip-link\" href=\"#content\">{skip}</a>\n",
         brand = t.brand,
         skip = t.skip,
+        // The server serves the tab icon at `/favicon.svg`; the desktop help has none.
+        icon = if set == Set::Server {
+            "<link rel=\"icon\" type=\"image/svg+xml\" href=\"/favicon.svg\">\n"
+        } else {
+            ""
+        },
     );
     let _ = write!(
         h,

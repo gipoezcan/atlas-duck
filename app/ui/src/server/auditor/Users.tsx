@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { useText } from '../../shared/i18n/context';
 import { api, arrayOf } from '../http';
 import { useSession } from '../shell/RequireSession';
+import { RoleRequired } from '../shell/RoleRequired';
 import { UserAudit } from './UserAudit';
 
 /**
@@ -114,8 +115,8 @@ export function AuditorPage() {
   if (!auditor) {
     return (
       <main id="main" tabIndex={-1} className="window window-auditor">
-        <h1>{t.admin.auditor.title}</h1>
-        <p role="alert">{t.admin.auditor.only}</p>
+        <h1>{t.server.header.auditor}</h1>
+        <RoleRequired role="auditor" />
       </main>
     );
   }

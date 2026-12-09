@@ -48,7 +48,7 @@ describe('OwnAudit (server mode)', () => {
   it('shows the records and hides every desktop-only control', async () => {
     render(<OwnAudit exportPanel={<p>export panel slot</p>} />);
     await flush();
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Audit');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('My audit');
     expect(screen.getByRole('region', { name: 'Records' })).toBeTruthy();
     expect(vi.mocked(auditQuery)).toHaveBeenCalled();
     // No verification, no incidents, no desktop export or backup.

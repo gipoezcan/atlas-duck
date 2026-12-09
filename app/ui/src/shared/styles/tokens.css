@@ -33,12 +33,14 @@
   --radius-lg: 14px;
   --radius-pill: 999px;
   --border-width: 1px;
-  --content-max: 76rem;
+  /* One column width for the header and every page (UX review A4). */
+  --content-max: 80rem;
   --form-max: 36rem;
   --control-height: 2.75rem;
   --focus-width: 3px;
   --focus-offset: 2px;
   --shadow-card: 0 1px 2px rgb(0 0 0 / 0.04);
+  --shadow-pop: 0 8px 24px rgb(0 0 0 / 0.16);
   --duration: 120ms;
   /* light palette */
   --bg: #f7f7f5;
@@ -71,6 +73,7 @@
 @media (prefers-color-scheme: dark) {
   :root {
     --shadow-card: 0 1px 2px rgb(0 0 0 / 0.04);
+    --shadow-pop: 0 8px 24px rgb(0 0 0 / 0.5);
     --bg: #141517;
     --surface: #1c1d20;
     --surface-raised: #232428;

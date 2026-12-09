@@ -29,6 +29,26 @@ export const server = {
     sign_out: 'Sign out',
     sign_out_failed: 'Signing out failed. Try again.',
     help: 'Help',
+    /** The user menu's button: the user name, then this (read by screen readers only). */
+    account: 'account and language',
+    signed_in_as: 'Signed in as',
+    /** The count beside Approvals in the navigation (screen readers). */
+    pending: (n: number) => `${n} ${n === 1 ? 'request waits' : 'requests wait'} for your decision`,
+  },
+  /** A page for a role the signed-in user does not have (/admin, /auditor). */
+  forbidden: {
+    title: 'You do not have access to this page',
+    admin: 'This page is for administrators. Your account does not have the administrator role.',
+    auditor: 'This page is for auditors. Your account does not have the auditor role.',
+    ask: 'If you need access, ask whoever runs atlas-duck in your organisation to add your account to the matching group in the directory.',
+    back: 'Go to Approvals',
+  },
+  /** The 404 page of the server (any address no page has). */
+  not_found: {
+    title: 'Page not found',
+    body: 'There is no page at this address. Check the address, or open one of these pages:',
+    approvals: 'Approvals',
+    guide: 'User guide',
   },
   /** The API-key page (SM-3.2). */
   api_keys: {

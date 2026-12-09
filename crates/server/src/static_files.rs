@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use atlas_duck_core::Lang;
 use axum::body::Body;
-use axum::http::{HeaderValue, StatusCode, header};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 
 /// PD-220. `style-src` also admits `preview.css` by its hash: the sandboxed `srcdoc` preview frame
@@ -121,7 +121,138 @@ fn content_type(name: &str) -> &'static str {
     }
 }
 
-/// The plain 404 of the static files (also for `/docs` paths no route names).
+/// The app's own 404 page in the build (`web/not-found.html`): never routed by its name, only
+/// served with status 404 to a browser that asked for a page no route names.
+pub const NOT_FOUND_PAGE: &str = "not-found.html";
+
+/// The tab icon (the brand mark) at `/favicon.svg`, from the build's public dir.
+pub const FAVICON: &str = "favicon.svg";
+
+/// A browser navigating: `GET`/`HEAD` whose `Accept` names `text/html`. API clients, `fetch`
+/// without that header and every other method keep the JSON (or plain) 404.
+pub fn wants_html(method: &Method, headers: &HeaderMap) -> bool {
+    (method == Method::GET || method == Method::HEAD)
+        && headers
+            .get_all(header::ACCEPT)
+            .iter()
+            .filter_map(|v| v.to_str().ok())
+            .any(|v| v.to_ascii_lowercase().contains("text/html"))
+}
+
+/// `GET /x/`, `/x//` or `/x.html` for an app page `/x` of [`PAGES`]: the page's own URL (with the
+/// query), else `None`. `/` and the `/api/` paths never redirect.
+pub fn page_redirect(path: &str, query: Option<&str>) -> Option<Response> {
+    let trimmed = path.trim_end_matches('/');
+    let bare = trimmed.strip_suffix(".html").unwrap_or(trimmed);
+    if bare.is_empty() || bare == path || !PAGES.iter().any(|(p, _)| *p == bare && *p != "/") {
+        return None;
+    }
+    let target = match query {
+        Some(q) if !q.is_empty() => format!("{bare}?{q}"),
+        _ => bare.to_owned(),
+    };
+    let mut r = Response::new(Body::empty());
+    *r.status_mut() = StatusCode::MOVED_PERMANENTLY;
+    r.headers_mut()
+        .insert(header::LOCATION, HeaderValue::from_str(&target).ok()?);
+    r.headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    common_headers(&mut r);
+    Some(r)
+}
+
+/// The app's 404 page with status 404 (`None` when the build lacks it).
+pub async fn not_found_page(dir: &WebDir) -> Option<Response> {
+    let bytes = tokio::fs::read(dir.0.join(NOT_FOUND_PAGE)).await.ok()?;
+    let mut r = Response::new(Body::from(bytes));
+    *r.status_mut() = StatusCode::NOT_FOUND;
+    common_headers(&mut r);
+    let h = r.headers_mut();
+    h.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("text/html; charset=utf-8"),
+    );
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    Some(r)
+}
+
+/// `GET /favicon.svg`.
+pub async fn favicon(dir: &WebDir) -> Response {
+    file(&dir.0.join(FAVICON), FAVICON, "public, max-age=86400").await
+}
+
+/// A miss under `/docs`: for a browser a page in the guide's own look (its stylesheet, header and
+/// language: the URL's when it names a guide language, else `Accept-Language`), otherwise the
+/// plain 404 of the static files.
+pub fn docs_not_found(
+    dir: &WebDir,
+    url_lang: Option<&str>,
+    method: &Method,
+    headers: &HeaderMap,
+) -> Response {
+    if !wants_html(method, headers) {
+        return not_found();
+    }
+    let lang = match url_lang.filter(|l| dir.1.has_lang(l)) {
+        Some("de") => "de",
+        Some(_) => "en",
+        None => match crate::web::pref_routes::accept_language(headers) {
+            Lang::De => "de",
+            Lang::En => "en",
+        },
+    };
+    let (title, guide, skip, contents, overview, start, body, approvals) = if lang == "de" {
+        (
+            "Seite nicht gefunden",
+            "Benutzerhandbuch",
+            "Zum Inhalt springen",
+            "Inhalt",
+            "Übersicht",
+            "Zur Übersicht des Handbuchs",
+            "Diese Seite gibt es im Handbuch nicht. Vielleicht hat sie einen neuen Namen, oder die Adresse ist unvollständig.",
+            "Zu den Freigaben",
+        )
+    } else {
+        (
+            "Page not found",
+            "User guide",
+            "Skip to the content",
+            "Contents",
+            "Overview",
+            "Go to the guide's overview",
+            "The user guide has no page at this address. It may have been renamed, or the address is incomplete.",
+            "Go to Approvals",
+        )
+    };
+    let html = format!(
+        "<!doctype html>\n<html lang=\"{lang}\">\n<head>\n<meta charset=\"utf-8\">\n\
+         <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
+         <title>{title} - atlas-duck {guide}</title>\n\
+         <link rel=\"icon\" type=\"image/svg+xml\" href=\"/favicon.svg\">\n\
+         <link rel=\"stylesheet\" href=\"/docs/{lang}/assets/help.css\">\n</head>\n<body>\n\
+         <a class=\"skip-link\" href=\"#content\">{skip}</a>\n\
+         <header class=\"bar\">\n<a class=\"brand\" href=\"/docs/{lang}/\">atlas-duck <span class=\"brand-sub\">{guide}</span></a>\n</header>\n\
+         <div class=\"layout\">\n<nav class=\"toc\" aria-label=\"{contents}\">\n<ul>\n<li><a href=\"/docs/{lang}/\">{overview}</a></li>\n</ul>\n</nav>\n\
+         <main id=\"content\" tabindex=\"-1\">\n<h1>{title}</h1>\n<p>{body}</p>\n\
+         <ul>\n<li><a href=\"/docs/{lang}/\">{start}</a></li>\n<li><a href=\"/approvals\">{approvals}</a></li>\n</ul>\n\
+         </main>\n</div>\n</body>\n</html>\n"
+    );
+    let mut r = (StatusCode::NOT_FOUND, html).into_response();
+    common_headers(&mut r);
+    let h = r.headers_mut();
+    h.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("text/html; charset=utf-8"),
+    );
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    h.insert(
+        header::VARY,
+        HeaderValue::from_static("Accept, Accept-Language"),
+    );
+    r
+}
+
+/// The plain 404 of the static files (also for `/docs` paths no route names, to a non-browser).
 pub fn not_found() -> Response {
     let mut r = (StatusCode::NOT_FOUND, "not found").into_response();
     common_headers(&mut r);
@@ -206,9 +337,9 @@ pub fn docs_redirect(lang: Lang) -> Response {
 
 /// `GET /docs/{lang}` (no slash): the guide's relative links need the slash, so a known language
 /// is sent there.
-pub fn docs_add_slash(dir: &WebDir, lang: &str) -> Response {
+pub fn docs_add_slash(dir: &WebDir, lang: &str, method: &Method, headers: &HeaderMap) -> Response {
     if !dir.1.has_lang(lang) {
-        return not_found();
+        return docs_not_found(dir, None, method, headers);
     }
     let mut r = Response::new(Body::empty());
     *r.status_mut() = StatusCode::MOVED_PERMANENTLY;
@@ -222,16 +353,21 @@ pub fn docs_add_slash(dir: &WebDir, lang: &str) -> Response {
 }
 
 /// `GET /docs/{lang}/` (`page` = `None`: the index) and `/docs/{lang}/{page}`.
-pub async fn docs_page(dir: &WebDir, lang: &str, page: Option<&str>) -> Response {
+pub async fn docs_page(
+    dir: &WebDir,
+    lang: &str,
+    page: Option<&str>,
+    method: &Method,
+    headers: &HeaderMap,
+) -> Response {
     let Some(file_name) = dir.1.file(lang, page.unwrap_or("index")) else {
-        return not_found();
+        return docs_not_found(dir, Some(lang), method, headers);
     };
-    file(
-        &dir.0.join("docs").join(lang).join(file_name),
-        file_name,
-        DOCS_CACHE,
-    )
-    .await
+    let path = dir.0.join("docs").join(lang).join(file_name);
+    if !tokio::fs::try_exists(&path).await.unwrap_or(false) {
+        return docs_not_found(dir, Some(lang), method, headers);
+    }
+    file(&path, file_name, DOCS_CACHE).await
 }
 
 /// `GET /docs/{lang}/assets/{name}`.

@@ -1,17 +1,99 @@
 /* Server-mode pages (T20-T22): layout only, on the M11/M17 tokens; colours, type and controls come
    from the shared app.css (tokens.css, controls.css, layout.css, components.css: .app-bar, .nav-list). */
 
-/* The language select (M15 T4 review): label and control in one row, on the shared control look. */
-.server-header .server-lang {
+/* The header's tools (UX review A11): one help link, then the user menu with the language and
+   Sign out. The user's name is the menu's button, at body size. */
+.server-header .app-bar-tools {
+  flex-wrap: nowrap;
+  gap: var(--space-2);
+}
+
+.server-help {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
+  min-height: var(--control-height);
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-md);
+  color: var(--text);
+  text-decoration: none;
+}
+.server-help:hover {
+  background: var(--row-hover);
+  color: var(--text);
+}
+.server-help-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border: var(--border-width) solid var(--accent);
+  border-radius: var(--radius-pill);
+  color: var(--accent);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-bold);
+  line-height: 1;
+}
+
+.user-menu {
+  position: relative;
+}
+.server-header .user-menu-button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-3);
+  background: transparent;
+}
+.server-header .user-menu-button:hover {
+  background: var(--row-hover);
+}
+.server-header .server-user {
+  max-width: 14rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: var(--weight-semibold);
+}
+.user-menu-chevron {
+  flex: none;
+  color: var(--text-muted);
+}
+.user-menu-button[aria-expanded="true"] .user-menu-chevron {
+  transform: rotate(180deg);
+}
+.user-menu-panel {
+  position: absolute;
+  inset-inline-end: 0;
+  top: calc(100% + var(--space-1));
+  z-index: 30;
+  display: grid;
+  gap: var(--space-3);
+  width: max-content;
+  min-width: 16rem;
+  max-width: calc(100vw - 2 * var(--space-4));
+  padding: var(--space-4);
+  background: var(--surface-raised);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-pop);
+}
+.user-menu-who {
+  margin: 0;
+  overflow-wrap: anywhere;
   color: var(--text-muted);
   font-size: var(--text-sm);
 }
+.user-menu-who strong {
+  color: var(--text);
+}
 
-.server-header .server-lang select {
-  width: auto;
+/* The language select (M15 T4 review): the label above the control, in the user menu. */
+.server-header .server-lang {
+  display: grid;
+  gap: var(--space-1);
+  color: var(--text-muted);
   font-size: var(--text-sm);
 }
 
@@ -21,9 +103,76 @@
   border-color: var(--accent);
 }
 
-.server-header .server-user {
-  color: var(--text-muted);
-  font-size: var(--text-sm);
+.server-header .user-menu-signout {
+  width: 100%;
+}
+
+/* The header's notices sit in the page column. */
+.server-header > .notice {
+  max-width: calc(var(--content-max) - 2 * var(--space-5));
+  margin: 0 auto var(--space-3);
+}
+
+/* UX review A12: below 40rem the header is two rows: the product name with help and the user
+   menu, then the pages as one row that scrolls sideways. The side padding is the page's. The
+   header stays in the flow (components.css: a sticky banner would cover focus targets). */
+@media (max-width: 40rem) {
+  .server-header .app-bar {
+    padding-inline: var(--space-4);
+    column-gap: var(--space-2);
+  }
+  .server-header .app-bar > .brand {
+    font-size: var(--text-md);
+  }
+  .server-header .app-bar > nav {
+    min-width: 0;
+    margin-inline: calc(-1 * var(--space-4));
+  }
+  .server-header .nav-list {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding: 0 var(--space-4) var(--space-1);
+    scroll-padding-inline: var(--space-4);
+    scrollbar-width: thin;
+  }
+  .server-header .nav-list > li {
+    flex: none;
+  }
+  /* The row's end padding (a scroll container's own padding is not scrolled to). */
+  .server-header .nav-list::after {
+    content: "";
+    flex: 0 0 var(--space-2);
+  }
+  .server-header .nav-list a {
+    padding: 0 var(--space-3);
+    white-space: nowrap;
+  }
+  .server-header .server-help {
+    padding: 0 var(--space-2);
+  }
+  .server-header .server-user {
+    max-width: 6.5rem;
+  }
+  .server-header > .notice {
+    margin-inline: var(--space-4);
+  }
+  .server-notify {
+    padding: var(--space-4) var(--space-4) 0;
+  }
+}
+
+/* A page for a role the user lacks (UX review A5): a plain card, not an error. */
+.role-required > p:last-child {
+  margin-bottom: 0;
+}
+
+/* The 404 page (UX review A1): the sign-in card's look. */
+.not-found-links {
+  margin: 0;
+  padding-inline-start: var(--space-5);
+}
+.not-found-links > li + li {
+  margin-top: var(--space-2);
 }
 
 .server-form {
