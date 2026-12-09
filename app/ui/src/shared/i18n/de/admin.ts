@@ -35,6 +35,7 @@ export const admin: Dict['admin'] = {
     add: 'Instanz hinzufügen',
     added: (alias) => `Instanz ${alias} hinzugefügt.`,
     remove: 'Entfernen',
+    remove_label: (alias) => `Entfernen: ${alias}`,
     remove_confirm: (alias) =>
       `Die Instanz ${alias} entfernen? Die Tokens aller Benutzer für diese Instanz werden gelöscht.`,
     removed: (alias) => `Instanz ${alias} entfernt.`,
@@ -62,6 +63,7 @@ export const admin: Dict['admin'] = {
       url_required: 'Geben Sie die Basis-URL ein.',
       url_invalid: 'Geben Sie eine vollständige Adresse ein, zum Beispiel https://jira.example.com.',
       url_https: 'Die Basis-URL muss mit https:// beginnen.',
+      url_dots: 'Die Basis-URL darf keine Pfadabschnitte „.“ oder „..“ enthalten.',
       url_extra: 'Die Basis-URL enthält keinen Benutzernamen, kein Passwort, keine ?Abfrage und kein #Fragment.',
       proxy_invalid: 'Geben Sie direct oder host:port ein, zum Beispiel proxy.example.com:8080: ohne http://, Benutzername oder Pfad.',
       default_taken: (alias, product) =>

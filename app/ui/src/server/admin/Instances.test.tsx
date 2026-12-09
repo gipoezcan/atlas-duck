@@ -117,7 +117,7 @@ describe('Instances', () => {
     const confirm = vi.spyOn(dialogs, 'confirm').mockReturnValue(true);
     signedIn(['admin']);
     await flush();
-    fireEvent.click(screen.getByRole('button', { name: ADMIN_TEXT.remove }));
+    fireEvent.click(screen.getByRole('button', { name: ADMIN_TEXT.remove_label('work') }));
     await flush();
     expect(confirm).toHaveBeenCalledWith(
       "Remove the instance work? Every user's token for this instance will be deleted.",
@@ -158,8 +158,9 @@ describe('Instances', () => {
     expect(baseUrlError('https://user:pw@jira.example.test')).toBe('url_extra');
     expect(baseUrlError('https://jira.example.test/?a=1')).toBe('url_extra');
     expect(baseUrlError('https://jira.example.test/#x')).toBe('url_extra');
-    expect(baseUrlError('https://jira.example.test/a/../b')).toBe('url_invalid');
-    expect(baseUrlError('https://jira.example.test/./b')).toBe('url_invalid');
+    expect(baseUrlError('https://jira.example.test/a/../b')).toBe('url_dots');
+    expect(baseUrlError('https://jira.example.test/./b')).toBe('url_dots');
+    expect(baseUrlError('https://jira.example.test/a/%2E%2e/b')).toBe('url_dots');
     expect(baseUrlError('https://jira.example.test/a..b/c.d')).toBeNull();
     for (const bad of ['system', 'http://proxy:8080', 'user@proxy:1', 'proxy', 'proxy:0', 'proxy:99999', 'proxy:80/x']) {
       expect(proxyOk(bad)).toBe(false);

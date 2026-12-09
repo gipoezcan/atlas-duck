@@ -10,6 +10,8 @@ import {
 } from 'react';
 
 import type { Dict } from '../../shared/i18n';
+import { flushSync } from 'react-dom';
+
 import { useText } from '../../shared/i18n/context';
 import { en } from '../../shared/i18n/dict';
 import { api, arrayOf, type InstanceView, isInstanceView, isNull } from '../http';
@@ -58,7 +60,7 @@ export function proxyOk(raw: string): boolean {
   return m !== null && Number(m[3]) >= 1 && Number(m[3]) <= 65535;
 }
 
-type UrlError = 'url_required' | 'url_invalid' | 'url_https' | 'url_extra';
+type UrlError = 'url_required' | 'url_invalid' | 'url_https' | 'url_extra' | 'url_dots';
 
 /** Checks the client can make before the server's: present, a URL, https:// (D10). */
 export function baseUrlError(raw: string): UrlError | null {
@@ -71,7 +73,8 @@ export function baseUrlError(raw: string): UrlError | null {
     // As the server's `normalize_base_url`: no user info, query or fragment.
     if (u.username !== '' || u.password !== '' || s.includes('?') || s.includes('#')) return 'url_extra';
     // `normalize_base_url` refuses dot segments, which `URL` would quietly resolve.
-    if (/\/\.\.?(?:\/|$)/.test(s.replace(/^https:\/\//i, '/'))) return 'url_invalid';
+    const path = s.replace(/^https:\/\//i, '/').replace(/%2e/gi, '.');
+    if (/\/\.\.?(?:\/|$)/.test(path)) return 'url_dots';
     return null;
   } catch {
     return 'url_invalid';
@@ -192,7 +195,8 @@ function AdminInstances({ onChanged }: { onChanged: () => void }) {
     if (u !== null) found.base_url = u;
     if (!proxyOk(proxy)) found.proxy = 'proxy_invalid';
     if (isDefault && currentDefault !== undefined) found.is_default = currentDefault.alias;
-    setErrors(found);
+    // Committed before the focus moves, so the focused field is read with its new description.
+    flushSync(() => setErrors(found));
     const first = found.alias
       ? aliasRef
       : found.base_url
@@ -319,6 +323,7 @@ function AdminInstances({ onChanged }: { onChanged: () => void }) {
                       <button
                         type="button"
                         aria-disabled={busy || undefined}
+                        aria-label={it.remove_label(i.alias)}
                         onClick={() => void remove(i.alias)}
                       >
                         {it.remove}

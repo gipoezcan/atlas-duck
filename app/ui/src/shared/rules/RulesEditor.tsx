@@ -208,15 +208,21 @@ export function RulesEditor({
     if (pending || readOnly) return;
     setKeyError(null);
     setConfirmWrite(null);
-    if (await save(user.filter((r) => r.id !== row.id).map((r) => r.rule), 'remove')) setFocusNext('table');
+    if (await save(user.filter((r) => r.id !== row.id).map((r) => r.rule), 'remove')) afterListSave();
   };
 
-  const confirmAll = () => {
+  const confirmAll = async () => {
     if (pending || readOnly) return;
-    void save(
-      user.map((r) => r.rule),
-      'confirm',
-    );
+    // The banner (and its focused button) goes away on success.
+    if (await save(user.map((r) => r.rule), 'confirm')) afterListSave();
+  };
+
+  /**
+   * After a remove or confirm the focus goes to the list, unless the page reported an error for a
+   * save it counts as done (`rules/not_recorded`): that error has just taken the focus.
+   */
+  const afterListSave = () => {
+    if (errorRef.current === null) setFocusNext('table');
   };
 
   // Changing the rule being confirmed drops the confirm step: it was about the old values.
@@ -277,7 +283,7 @@ export function RulesEditor({
       {unconfirmedAllows && !unreadable ? (
         <div className="notice notice-warning">
           <p>{t.unconfirmed}</p>
-          <button type="button" disabled={readOnly} aria-disabled={busy} onClick={confirmAll}>
+          <button type="button" disabled={readOnly} aria-disabled={busy} onClick={() => void confirmAll()}>
             {t.confirm}
           </button>
         </div>
@@ -327,7 +333,11 @@ export function RulesEditor({
               id={`${formId}-instance`}
               value={chosen.alias}
               disabled={readOnly}
-              onChange={(e) => edited(setInstance)(e.target.value)}
+              onChange={(e) => {
+                edited(setInstance)(e.target.value);
+                // A refusal was about the other instance's key rules.
+                setKeyError(null);
+              }}
             >
               {instances.map((i) => (
                 <option key={i.alias} value={i.alias}>

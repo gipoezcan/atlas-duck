@@ -74,7 +74,7 @@ describe('the server admin, auditor and export pages in German (M15 T9)', () => 
     expect(screen.getByRole('columnheader', { name: 'Aktionen' })).toBeTruthy();
     expect(screen.getAllByText('ja')).toHaveLength(2);
     expect(screen.getByRole('button', { name: 'Instanz hinzufügen' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Entfernen' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Entfernen: work' })).toBeTruthy();
     expect(adminError('instance/exists', de)).toBe('Eine Instanz mit diesem Alias gibt es bereits.');
     expect(adminError(null, de)).toBe('Die Änderung ist fehlgeschlagen. Versuchen Sie es erneut.');
     expect(adminError('instance/exists')).toBe(en.admin.instances.errors.exists);
@@ -172,7 +172,7 @@ describe('the server admin, auditor and export pages in German (M15 T9)', () => 
       </RequireSession>,
     );
     await flush();
-    fireEvent.click(screen.getByRole('button', { name: 'Entfernen' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Entfernen: work' }));
     expect(confirm).toHaveBeenCalledWith(
       'Die Instanz work entfernen? Die Tokens aller Benutzer für diese Instanz werden gelöscht.',
     );

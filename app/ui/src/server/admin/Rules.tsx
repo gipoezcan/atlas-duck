@@ -1,6 +1,8 @@
 import { type FormEvent, useCallback, useContext, useEffect, useId, useRef, useState } from 'react';
 
 import type { Dict } from '../../shared/i18n';
+import { flushSync } from 'react-dom';
+
 import { useText } from '../../shared/i18n/context';
 import { en } from '../../shared/i18n/dict';
 import type { Rule, RuleRow } from '../../shared/ipc/types';
@@ -114,7 +116,8 @@ function AdminRules() {
     setFormSaid(null);
     const text = asciiUpper(key.trim());
     const bad = text === '' ? 'required' : !KEY_OK[chosen.product].test(text) ? 'invalid' : null;
-    setKeyError(bad);
+    // Committed before the focus moves, so the focused field is read with its new description.
+    flushSync(() => setKeyError(bad));
     if (bad !== null) {
       if (document.activeElement === keyRef.current) keyRef.current?.blur();
       keyRef.current?.focus();
@@ -216,7 +219,11 @@ function AdminRules() {
         <form className="admin-form" aria-label={t.admin.rules.add_title} noValidate onSubmit={(e) => void add(e)}>
           <div className="field">
             <label htmlFor={`${formId}-instance`}>{r.field_instance}</label>
-            <select id={`${formId}-instance`} value={chosen.alias} onChange={(e) => setInstance(e.target.value)}>
+            <select id={`${formId}-instance`} value={chosen.alias} onChange={(e) => {
+                setInstance(e.target.value);
+                setKeyError(null);
+              }}
+            >
               {instances.map((i) => (
                 <option key={i.alias} value={i.alias}>
                   {i.alias} ({r.kind[i.product]})

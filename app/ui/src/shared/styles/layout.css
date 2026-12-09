@@ -229,7 +229,7 @@
   margin: 0 0 var(--space-4);
 }
 /* Long aliases and URLs wrap inside their cell instead of widening the table. */
-.wrap-anywhere {
+:is(.admin-instances-table, table.rules) .wrap-anywhere {
   overflow-wrap: anywhere;
   min-width: 8rem;
 }

@@ -325,6 +325,45 @@ describe('RulesEditor', () => {
     expect(screen.queryByText(/For example, allow reads/)).toBeNull();
   });
 
+  it('leaves the focus on an error the page reports for a remove it counts as done', async () => {
+    let props: RulesEditorProps;
+    const onSave = vi.fn(async () => {
+      // The page sets its error and re-reads before it resolves (RulesPage, Settings).
+      props = { ...props, user: [row('b', DOC)], error: 'Done, but not recorded.' };
+      rerender(<RulesEditor {...props} />);
+      await Promise.resolve();
+    });
+    props = { admin: [], user: [row('a', ABC), row('b', DOC)], instances: INSTANCES, readOnly: false, onSave };
+    const { rerender } = render(<RulesEditor {...props} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Remove the rule for jira_project:ABC on work' }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(document.activeElement?.textContent).toBe('Done, but not recorded.'));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(document.activeElement?.textContent).toBe('Done, but not recorded.');
+  });
+
+  it('moves the focus to the list after Confirm the rules (its banner goes away)', async () => {
+    let props: RulesEditorProps;
+    const onSave = vi.fn(async () => {
+      props = { ...props, unconfirmedAllows: false };
+      rerender(<RulesEditor {...props} />);
+      await Promise.resolve();
+    });
+    props = { admin: [], user: [row('a', ABC)], instances: INSTANCES, readOnly: false, onSave, unconfirmedAllows: true };
+    const { rerender } = render(<RulesEditor {...props} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm the rules' }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('table', { name: 'Your rules' })));
+  });
+
+  it('drops a key refusal when the instance changes', () => {
+    setup();
+    fireEvent.change(screen.getByLabelText('Project key'), { target: { value: '1x' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add rule' }));
+    expect(document.querySelector('.field-error')).not.toBeNull();
+    fireEvent.change(screen.getByLabelText('Instance'), { target: { value: 'wiki' } });
+    expect(document.querySelector('.field-error')).toBeNull();
+  });
+
   it('speaks German', () => {
     render(
       <LangProvider lang="de">

@@ -34,6 +34,8 @@ export const admin = {
     add: 'Add instance',
     added: (alias: string) => `Instance ${alias} added.`,
     remove: 'Remove',
+    /** Starts with the visible text (WCAG 2.5.3). */
+    remove_label: (alias: string) => `Remove: ${alias}`,
     remove_confirm: (alias: string) =>
       `Remove the instance ${alias}? Every user's token for this instance will be deleted.`,
     removed: (alias: string) => `Instance ${alias} removed.`,
@@ -61,6 +63,7 @@ export const admin = {
       url_required: 'Enter the base URL.',
       url_invalid: 'Enter a full address, for example https://jira.example.com.',
       url_https: 'The base URL must start with https://.',
+      url_dots: 'The base URL takes no “.” or “..” path segments.',
       url_extra: 'The base URL takes no user name, password, ?query or #fragment.',
       proxy_invalid: 'Enter direct or host:port, for example proxy.example.com:8080: no http://, user name or path.',
       default_taken: (alias: string, product: string) =>
