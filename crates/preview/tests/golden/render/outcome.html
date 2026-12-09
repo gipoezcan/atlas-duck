@@ -1,4 +1,4 @@
-<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-QjDb0ujXyJk4o6e18x54ga50tEBTqHBD+DgAUfAsG7I='; img-src data:"><style>/* The sandboxed preview iframe's only stylesheet (spec 6.4, PD-67, PD-92).
+<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-nLcossPGSOdj5xED/fUvjNNXeJkBMRRs2jQngbVE9RI='; img-src data:"><style>/* The sandboxed preview iframe's only stylesheet (spec 6.4, PD-67, PD-92).
    The document comes from preview::render (Rust): semantic elements only, never
    a class or style attribute, so every rule here selects by element and position.
    Layout of the body: <header> (the Caution strip <section>, the facts <table>,
@@ -6,13 +6,34 @@
    Colour is never the only signal: the Caution strip has a text label, diff lines
    carry a text marker column (+, -, space), escapes like <U+202E> are text.
    Whitespace never depends on this file: diff lines, and values whose spaces, tabs
-   or newlines would collapse, come in a <pre> (T10 review I-1). */
+   or newlines would collapse, come in a <pre> (T10 review I-1).
+   Order on screen (UX review B3): the Caution strip, the Info line, the parts of
+   the preview (what would be sent or released), then the facts table last. Only
+   the visual order changes (CSS `order`); the document order, and so what a
+   screen reader reads first, stays Rust's. */
+
+:root {
+  color-scheme: light dark;
+}
 
 body {
-  font-family: system-ui, sans-serif;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
   font-size: 14px;
-  line-height: 1.4;
-  margin: 8px;
+  line-height: 1.45;
+  margin: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+body > * {
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+/* Text blocks take the full width; tables (the facts, field tables) keep their own. */
+body > :not(table, header) {
+  align-self: stretch;
 }
 
 h2 {
@@ -26,17 +47,19 @@ h4 {
   margin: 8px 0 4px;
 }
 
-/* Header block: the Caution strip first, framed and bold; the Info line muted. */
+/* Header block: its parts are placed among the body's (display: contents): the
+   Caution strip first, framed and bold; the Info line muted, next; the facts
+   table last, under a rule. */
 body > header {
-  border-bottom: 1px solid currentColor;
-  padding-bottom: 6px;
-  margin-bottom: 8px;
+  display: contents;
 }
 
 body > header > section {
+  order: -2;
+  align-self: stretch;
   border: 2px solid currentColor;
   padding: 4px 8px;
-  margin-bottom: 6px;
+  margin-bottom: 8px;
   font-weight: 600;
 }
 
@@ -52,8 +75,16 @@ body > header > section > ul {
 }
 
 body > header > div {
-  opacity: 0.75;
-  margin: 4px 0 0;
+  order: -1;
+  opacity: 0.8;
+  margin: 0 0 8px;
+}
+
+body > header > table {
+  order: 1;
+  margin-top: 16px;
+  font-size: 0.92em;
+  opacity: 0.9;
 }
 
 /* Tables: header facts, field tables, results, diffs. */
@@ -65,13 +96,15 @@ table {
 th,
 td {
   border: 1px solid currentColor;
-  padding: 2px 6px;
+  border-color: color-mix(in srgb, currentColor 30%, transparent);
+  padding: 3px 8px;
   text-align: left;
   vertical-align: top;
 }
 
 th {
-  font-weight: 700;
+  font-weight: 600;
+  background: color-mix(in srgb, currentColor 6%, transparent);
 }
 
 caption {

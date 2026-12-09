@@ -33,6 +33,7 @@ import {
 import { RequestTab } from './RequestTab';
 import { useText } from '../shared/i18n/context';
 import { en } from '../shared/i18n/dict';
+import type { Dict } from '../shared/i18n';
 
 type TabId = 'preview' | 'structured' | 'raw' | 'request';
 
@@ -74,6 +75,19 @@ interface DetailProps {
   ref?: Ref<DetailHandle>;
   /** Reports whether this request's card holds unsent edits or redactions (false again when they go or the card unmounts). */
   onUnsentChange?: (requestId: string, unsent: boolean) => void;
+}
+
+/**
+ * What a decision did, as a sentence (B6): the bare status read like a fault of the user's action
+ * ("Decision recorded: failed" for a released upstream error).
+ */
+function outcomeSentence(status: string, decision: DecisionArgs['decision'], t: Dict): string {
+  const d = t.approvals.detail;
+  if (status === 'pending') return d.outcome_approved;
+  if (status === 'released') return d.outcome_released;
+  if (status === 'denied') return d.outcome_denied;
+  if (status === 'failed' && (decision === 'release' || decision === 'release_redacted')) return d.outcome_released_error;
+  return `${d.decided}: ${own(t.approvals.status_labels, status) ?? status}`;
 }
 
 /** The text of a `release_blocked` rejection, which Rust generates; every other error is one fixed text. */
@@ -126,7 +140,7 @@ function editRejection(e: unknown): string | null {
  * controls show (spec 5.6): a positive decision needs the displayed revision opened, approvable
  * per Rust, not inert, and nothing in flight. Rust checks all of it again (spec 2.4).
  *
- * Writes (task 16): the Structured tab is the edit form. "Edit & approve" is a `decide
+ * Writes (task 16): the Structured tab is the edit form. "Create revised request" is a `decide
  * {approve_edited, edits}` through `send()` like every decision; it makes a new revision (PD-20), and
  * the pane then shows that revision unopened: opening it is the user's next click, then the inert
  * period, then approve. While the form holds unsent changes the revision's own Approve is off:
@@ -160,6 +174,7 @@ export function Detail({ item, openToken = 0, gone = false, renderStructured, re
   const panelRef = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const tabBase = useId();
+  const headingId = useId();
   // Arrow keys, Home and End move between the tabs (WAI-ARIA tabs pattern, automatic activation).
   const onTabKey = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
@@ -207,6 +222,16 @@ export function Detail({ item, openToken = 0, gone = false, renderStructured, re
   useEffect(() => {
     if (openToken > 0) open();
   }, [openToken, open]);
+
+  // An explicit open (Review, next/prev, a deep link) brings the detail into view and puts focus on
+  // its heading, which names the request (B2): the detail sits below the queue, often off-screen.
+  useEffect(() => {
+    if (openToken <= 0) return;
+    const h = heading.current;
+    if (h === null) return;
+    h.focus({ preventScroll: true });
+    if (typeof h.scrollIntoView === 'function') h.scrollIntoView({ block: 'start' });
+  }, [openToken]);
 
   // A new revision of the request clears "opened": its preview must be opened again.
   const shown =
@@ -373,12 +398,10 @@ export function Detail({ item, openToken = 0, gone = false, renderStructured, re
           // not started yet (core's stale check runs first), recorded like every other decision.
           latest.current++;
           setState({ kind: 'idle' });
-          setDecided(
-            outcome.status === 'pending'
-              ? t.approvals.detail.decided_approved
-              : (own(t.approvals.status_labels, outcome.status) ?? outcome.status),
-          );
+          setDecided(outcomeSentence(outcome.status, args.decision, t));
         }
+        // The pressed button is gone or disabled now: focus goes to the heading, not to the page (B7).
+        heading.current?.focus();
       },
       (e: unknown) => {
         inFlight.current = false;
@@ -540,73 +563,92 @@ export function Detail({ item, openToken = 0, gone = false, renderStructured, re
     return <p>{t.approvals.redaction.nothing}</p>;
   };
 
+  const over = decided !== null || gone;
+  const unsentNote = over ? null : unsentEdits ? (
+    <p role="status">{t.approvals.edit.unsent}</p>
+  ) : unsentRedactions ? (
+    <p role="status">{t.approvals.redaction.unsent}</p>
+  ) : null;
+  const classLabel = own(t.approvals.class_labels, item.class) ?? item.class;
+
   return (
-    <article className="detail" aria-label={t.approvals.detail.heading}>
-      <h2 ref={heading} tabIndex={-1} className="detail-heading">
-        {t.approvals.detail.heading}
-      </h2>
-      <p className="detail-summary">
+    <article className="detail" aria-labelledby={headingId}>
+      <p className="detail-eyebrow">{t.approvals.detail.heading}</p>
+      {/* The heading names the request (B18): focus lands here on open and after a decision. */}
+      <h2 ref={heading} id={headingId} tabIndex={-1} className="detail-summary">
+        <span className={`class class-${item.class}`}>{classLabel}</span>{' '}
         <span className="op-id">{item.op_id}</span>{' '}
-        <span className="class">{own(t.approvals.class_labels, item.class) ?? item.class}</span>{' '}
         <span className="alias">{item.instance_alias}</span>{' '}
         <span className="target">{item.target_display}</span>
-      </p>
-      {releaseBlocked === null ? null : (
+      </h2>
+      {releaseBlocked === null || over ? null : (
         <div className="caution-strip" role="alert">
           <strong>{t.approvals.detail.caution_prefix}</strong> {releaseBlocked}
         </div>
       )}
-      {!gone && (stale || needsOpen) ? (
+      {/* In the DOM from the start, so the sentence put in after a decision is announced. */}
+      <div role="status" className="decision-status">
+        {decided === null ? null : (
+          <>
+            <p className="decision-outcome">{decided}</p>
+            <p>{t.approvals.detail.decided_note}</p>
+          </>
+        )}
+      </div>
+      {decided === null && gone ? <p className="decision-outcome">{t.approvals.detail.gone_note}</p> : null}
+      {!over && (stale || needsOpen) ? (
         <button type="button" onClick={open}>
           {t.approvals.detail.open}
         </button>
       ) : null}
-      {decided === null ? null : <p role="status">{`${t.approvals.detail.decided}: ${decided}`}</p>}
-      {edited ? <p role="status">{t.approvals.edit.applied}</p> : null}
-      {unsentEdits ? <p role="status">{t.approvals.edit.unsent}</p> : null}
-      {redactionApplied ? <p role="status">{t.approvals.redaction.applied}</p> : null}
-      {unsentRedactions ? <p role="status">{t.approvals.redaction.unsent}</p> : null}
+      {edited && !over ? <p role="status">{t.approvals.edit.applied}</p> : null}
+      {redactionApplied && !over ? <p role="status">{t.approvals.redaction.applied}</p> : null}
       {actionFailed ? <p role="alert">{t.approvals.detail.action_failed}</p> : null}
-      <DecisionBar
-        card={card}
-        canDeny={canDeny}
-        positiveEnabled={positiveEnabled}
-        busy={busy}
-        onPositive={send}
-        onDeny={openDeny}
-        denyDialog={
-          denyOpen && canDeny ? (
-            <DenyDialog
-              key={displayed ?? 'blocked'}
-              offers={shown?.preview.deny_offers ?? []}
-              prefill={shown?.preview.deny_prefill ?? null}
-              busy={busy}
-              focusToken={denyFocus}
-              onSubmit={sendDeny}
-              onCancel={cancelDeny}
-            />
-          ) : null
-        }
-      />
-      <div role="tablist" aria-label={t.approvals.detail.tabs_label} onKeyDown={onTabKey}>
-        {TAB_IDS.map((id) => (
-          <button
-            key={id}
-            id={`${tabBase}-${id}`}
-            type="button"
-            role="tab"
-            aria-selected={tab === id}
-            aria-controls={`${tabBase}-panel`}
-            tabIndex={tab === id ? 0 : -1}
-            onClick={() => setTab(id)}
-          >
-            {t.approvals.detail[`tab_${id}`]}
-          </button>
-        ))}
-      </div>
-      <div role="tabpanel" tabIndex={0} id={`${tabBase}-panel`} aria-labelledby={`${tabBase}-${tab}`} className="detail-panel">
-        {panel()}
-      </div>
+      {over ? null : (
+        <>
+          <DecisionBar
+            card={card}
+            canDeny={canDeny}
+            positiveEnabled={positiveEnabled}
+            busy={busy}
+            onPositive={send}
+            onDeny={openDeny}
+            note={unsentNote}
+            denyDialog={
+              denyOpen && canDeny ? (
+                <DenyDialog
+                  key={displayed ?? 'blocked'}
+                  offers={shown?.preview.deny_offers ?? []}
+                  prefill={shown?.preview.deny_prefill ?? null}
+                  busy={busy}
+                  focusToken={denyFocus}
+                  onSubmit={sendDeny}
+                  onCancel={cancelDeny}
+                />
+              ) : null
+            }
+          />
+          <div role="tablist" aria-label={t.approvals.detail.tabs_label} onKeyDown={onTabKey}>
+            {TAB_IDS.map((id) => (
+              <button
+                key={id}
+                id={`${tabBase}-${id}`}
+                type="button"
+                role="tab"
+                aria-selected={tab === id}
+                aria-controls={`${tabBase}-panel`}
+                tabIndex={tab === id ? 0 : -1}
+                onClick={() => setTab(id)}
+              >
+                {t.approvals.detail[`tab_${id}`]}
+              </button>
+            ))}
+          </div>
+          <div role="tabpanel" tabIndex={0} id={`${tabBase}-panel`} aria-labelledby={`${tabBase}-${tab}`} className="detail-panel">
+            {panel()}
+          </div>
+        </>
+      )}
     </article>
   );
 }

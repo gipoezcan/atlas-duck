@@ -1,13 +1,8 @@
 /* The Approvals window (M11 T6): queue, detail, decision bar, deny dialog,
    edit form, redaction panel, batch, recent. One column: App.tsx renders the
-   queue, the batch panel, the detail and the recent list as siblings in a row
-   with optional notices between them, so a two-column grid would need
-   restructuring the JSX (out of scope for M11).
-
-   Row contract (check-css.mjs): a queue row is QUEUE_ROW_REM (7.5rem) high =
-   2rem + 2rem + .queue-flags 3.5rem. No vertical padding, margin or border on
-   .windowed-row, .queue-line, .queue-flags, .audit-line; the selected row is
-   marked with an inset shadow, not a border. */
+   queue, the detail and the recent list as siblings; the batch panel comes
+   last and sticks to the bottom of the viewport, so it never pushes the detail
+   down. The row contract is with the queue rules below. */
 @media (min-width: 64rem) {
   .window-approvals,
   .app-bar,
@@ -17,9 +12,16 @@
 }
 
 /* Queue. */
+.queue-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2); margin: 0 0 var(--space-3); font-size: var(--text-lg); }
+.queue-count { color: var(--text-muted); font-weight: var(--weight-medium); font-size: var(--text-md); }
+.queue-scroll-hint { margin: calc(-1 * var(--space-3)) 0 var(--space-4); font-size: var(--text-sm); color: var(--text-muted); }
+.queue .empty-state { margin-bottom: var(--space-4); }
+.queue .empty-state .empty-title { margin: 0 0 var(--space-2); font-weight: var(--weight-semibold); color: var(--text); }
+.queue .empty-state .empty-hint p { margin: var(--space-1) 0; }
+.queue .empty-state .empty-hint ul { list-style: none; display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-2) var(--space-5); margin: var(--space-3) 0 0; padding: 0; }
 .windowed-row { box-sizing: border-box; overflow: hidden; border-bottom: 1px solid var(--border); }
 /* An outer shadow, not a border: Windowed's height is its scroll viewport, a border would cut the last row. */
-.window-approvals > .windowed {
+.queue > .windowed {
   box-sizing: content-box; /* the border sits outside the rows-high viewport */
   margin-bottom: var(--space-4);
   border: 1px solid var(--border);
@@ -27,15 +29,26 @@
   background: var(--surface);
   overflow: hidden;
 }
-/* Lines 1 and 2 are one line each: shrinkable text is ellipsized, labels and badges are flex: none.
-   The flags line wraps. A row is QUEUE_ROW_REM (7.5rem) high, so the rem lines and the row scale together. */
+/* A list that scrolls says so at its lower edge (B12): an inner shadow under the last visible row,
+   and the hint line under the list. */
+.queue > .windowed-scrolls { box-shadow: inset 0 -12px 10px -10px var(--border-strong); }
+/* Row contract (check-css.mjs, Queue.tsx): a request row is two 2rem lines plus, when it has
+   flags, a 3.5rem flags line (QUEUE_ROW_REM 7.5rem; a row without flags is 5rem, its lines centred).
+   No vertical padding, margin or border on .windowed-row, .queue-line, .queue-flags; the open row is
+   marked with an inset shadow, not a border. Shrinkable text is ellipsized, labels and badges are
+   flex: none. */
 .queue-line { display: flex; flex-wrap: nowrap; align-items: center; gap: 0.5rem; height: 2rem; overflow: hidden; white-space: nowrap; }
 .queue-line > * { flex: none; }
-.queue-line > .agent-text, .queue-line > .target, .queue-line > .alias { flex: 0 1 auto; min-width: 0; }
-.queue-line > .target, .queue-line > .alias { overflow: hidden; text-overflow: ellipsis; }
+.queue-line > .agent-text-group { flex: 0 1 auto; min-width: 0; overflow: hidden; }
+.queue-line > .op-id { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.queue-line > .queue-where { display: flex; gap: 0.5rem; align-items: baseline; flex: 0 1 auto; min-width: 0; overflow: hidden; }
+.queue-where > .alias { flex: none; }
+.queue-where > .target { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .queue-flags { flex-wrap: wrap; height: 3.5rem; row-gap: 0; align-content: center; }
-/* An item row: checkbox | the three lines | the Review button, both side controls centred on the
-   whole row so they keep full control height while the lines keep the row contract. */
+.agent-text-group { display: inline-flex; align-items: center; gap: 0.5rem; min-width: 0; }
+.agent-text-group > .agent-text { min-width: 0; }
+.agent-text-group-note { margin: 0 0 var(--space-2); font-size: var(--text-sm); color: var(--text-muted); }
+/* An item row: checkbox | the lines | the Review button, both side controls centred on the whole row. */
 .queue-item {
   display: flex;
   align-items: center;
@@ -47,17 +60,25 @@
 .queue-lines { flex: 1 1 auto; min-width: 0; }
 .queue-open { flex: none; gap: var(--space-1); color: var(--accent); border-color: var(--accent); }
 .queue-line > .age { margin-left: auto; padding-left: var(--space-2); color: var(--text-muted); font-size: var(--text-sm); }
-.queue-item .op-id, .detail-summary .op-id { font-family: var(--font-mono); font-weight: var(--weight-semibold); }
-.queue-item .class, .detail-summary .class {
+.queue-item .op-id, .detail-summary .op-id, .recent-item .op-id { font-family: var(--font-mono); font-weight: var(--weight-semibold); }
+.queue-item .class, .detail-summary .class, .recent-item .class {
   padding: 0 var(--space-2);
   border-radius: var(--radius-sm);
   background: var(--surface-sunken);
   color: var(--text);
   font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  box-shadow: inset 0 0 0 1px var(--border);
 }
-.queue-item .alias, .detail-summary .alias { color: var(--text-muted); font-size: var(--text-sm); }
+/* A write is the class that changes something: a framed pill (its text, "Write", stays the signal). */
+.queue-item .class-write, .detail-summary .class-write, .recent-item .class-write { box-shadow: inset 0 0 0 1px var(--text); }
+.queue-item .alias, .detail-summary .alias, .recent-item .alias { color: var(--text-muted); font-size: var(--text-sm); }
 .queue-item:hover { background: var(--row-hover); }
-.queue-item[aria-current="true"] { background: var(--row-selected); box-shadow: inset 3px 0 0 var(--accent); }
+/* Ticked for a batch: a neutral tint. The row shown in the detail: the accent bar, the accent tint
+   and its own button text ("Shown below"), so the two states never share a colour alone (B12). */
+.queue-item.queue-item-checked { background: var(--surface-sunken); }
+.queue-item[aria-current="true"] { background: var(--row-selected); box-shadow: inset 4px 0 0 var(--accent); }
+.queue-item[aria-current="true"] .queue-open { background: var(--accent); color: var(--text-on-accent); }
 .queue-group {
   display: flex;
   align-items: center;
@@ -68,15 +89,69 @@
   font-weight: var(--weight-semibold);
   font-size: var(--text-sm);
   color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
 }
+.queue-group-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .target { font-family: var(--font-mono); font-size: var(--text-sm); }
+/* Phone (B1): the first line wraps into two (class, op and age / instance and target) and the
+   Review button gets a line of its own; Queue.tsx adds QUEUE_NARROW_EXTRA_REM to every request row. */
+@media (max-width: 40rem) {
+  .queue-item {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: var(--space-3);
+    row-gap: var(--space-1);
+    align-content: center;
+    padding: 0 var(--space-3);
+  }
+  .queue-item > input[type="checkbox"] { grid-row: 1; align-self: start; margin-top: 0.375rem; }
+  .queue-lines { grid-column: 2; grid-row: 1; }
+  .queue-open { grid-column: 2; grid-row: 2; justify-self: start; min-height: 2.25rem; }
+  .queue-line.queue-head { flex-wrap: wrap; height: 4rem; align-content: center; row-gap: 0; }
+  .queue-head > .op-id { line-height: 2rem; }
+  .queue-head > .age { order: 2; line-height: 2rem; }
+  .queue-head > .queue-where { order: 3; flex: 1 1 100%; height: 2rem; align-items: center; }
+  .queue-group { padding: 0 var(--space-3); }
+}
 
-/* Recent. */
-.recent ul { list-style: none; padding: 0; }
-.recent-item { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; padding: var(--space-2) 0; border-bottom: 1px solid var(--border); }
+/* Page heading row: the h1 and the page's own controls (server: the notification switch), centred
+   on one line (B14); the switch's status text sits there too. */
+.window-approvals > .page-header { align-items: center; }
+.page-header-actions { display: flex; align-items: center; gap: var(--space-2); }
+.page-header-actions > [role="status"] { margin: 0; font-size: var(--text-sm); color: var(--text-muted); }
+/* The queue is a plain region: its list is the card. */
+.window-approvals > section.queue { background: none; border: 0; padding: 0; margin: 0; }
+.window-approvals > .live-status:not(:empty) { border-color: var(--warning-border); background: var(--warning-subtle); }
+.window-approvals > .select-prompt { color: var(--text-muted); }
+
+/* Recent (B16): one grid row per request: what | status | when | acknowledge; error text and the
+   rule line under it, full width. */
+.recent ul { list-style: none; padding: 0; margin: 0; }
+.recent-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 7rem auto;
+  column-gap: var(--space-3);
+  row-gap: var(--space-1);
+  align-items: center;
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--border);
+}
+.recent-what { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-2); min-width: 0; }
+.recent-what > .target { overflow-wrap: anywhere; }
+.recent-status { display: flex; flex-wrap: wrap; gap: var(--space-1); justify-self: start; }
+.recent-item > time { color: var(--text-muted); font-size: var(--text-sm); }
+.recent-item > button { grid-column: 4; }
+.recent-item > .error-text, .recent-item > .by-rule { grid-column: 1 / -1; }
+.recent-item > .error-text { font-size: var(--text-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
 /* M18: which rule decided it, on its own line under the status; words, never colour alone. */
-.recent-item .by-rule { flex-basis: 100%; margin: 0; font-size: var(--text-sm); color: var(--text-muted); }
+.recent-item .by-rule { margin: 0; font-size: var(--text-sm); color: var(--text-muted); }
 .recent-item .by-rule .by-rule-label { font-weight: 600; }
+@media (max-width: 40rem) {
+  .recent-item { grid-template-columns: minmax(0, 1fr) auto; }
+  .recent-item > time { grid-column: 1; }
+  .recent-item > button { grid-column: 2; grid-row: 2; }
+}
 
 /* Detail. */
 .detail {
@@ -85,26 +160,44 @@
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
+  scroll-margin-top: var(--space-4);
 }
-.detail-heading {
+.detail-eyebrow {
   margin: 0;
   font-size: var(--text-sm);
   letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--text-muted);
 }
-.detail-summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2); margin: var(--space-1) 0 var(--space-3); }
-.detail-summary > .queue-item .op-id, .detail-summary .op-id { font-size: var(--text-xl); }
+/* The h2 is the request itself (B18): class, op, instance, target. */
+.detail-summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2); margin: var(--space-1) 0 var(--space-3); font-size: var(--text-md); font-weight: var(--weight-normal); scroll-margin-top: var(--space-4); }
+.detail-summary .op-id { font-size: var(--text-xl); }
 .detail-summary > .target { overflow-wrap: anywhere; }
-.detail-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin: var(--space-2) 0; }
-.consequences { flex-basis: 100%; margin: 0; padding-left: 1.25rem; }
+.decision-status:empty { display: none; }
+.decision-status > p, .decision-outcome { margin: 0 0 var(--space-2); }
+.decision-status > .decision-outcome, p.decision-outcome { font-weight: var(--weight-semibold); }
+.decision-status { padding: var(--space-3) var(--space-4); margin: 0 0 var(--space-3); border: 1px solid var(--info); border-radius: var(--radius-md); background: var(--info-subtle); }
+.decision-status > p:last-child { margin-bottom: 0; }
+/* Each decision button with what the agent receives under it (B5); the note on unsent changes sits
+   beside them, so it never pushes the buttons down while typing (B9). */
+.detail-actions { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: flex-start; margin: var(--space-2) 0; }
+.decision-choice { display: flex; flex-direction: column; gap: var(--space-1); max-width: 18rem; }
+.decision-choice > button { align-self: flex-start; }
+.decision-caption { font-size: var(--text-sm); color: var(--text-muted); }
+.decision-caption code { font-size: 0.95em; padding: 0 0.2em; border-radius: var(--radius-sm); background: var(--surface-sunken); color: var(--text); }
+.decision-note { flex: 1 1 16rem; align-self: center; }
+.decision-note > [role="status"] { margin: 0; padding: var(--space-2) var(--space-3); font-size: var(--text-sm); border: 1px solid var(--warning-border); border-radius: var(--radius-md); background: var(--warning-subtle); }
+/* B15: the tabs scroll sideways on a narrow screen instead of widening the page. */
 .detail [role="tablist"] {
   display: flex;
   gap: var(--space-1);
   border-bottom: 1px solid var(--border);
   margin-bottom: var(--space-3);
+  overflow-x: auto;
+  scrollbar-width: thin;
 }
 .detail [role="tab"] {
+  flex: none;
   font: inherit;
   cursor: pointer;
   padding: 0 var(--space-4);
@@ -124,12 +217,19 @@
   font-weight: var(--weight-bold);
   text-decoration: none;
 }
-.detail-panel iframe { display: block; width: 100%; height: 28rem; border: 1px solid var(--border); border-radius: var(--radius-md); }
+/* The frame cannot be sized to its document (an empty sandbox: no script, no same-origin), so it
+   takes most of the viewport, at least 28rem (B3). */
+.detail-panel iframe { display: block; width: 100%; height: max(28rem, min(80vh, 60rem)); border: 1px solid var(--border); border-radius: var(--radius-md); }
 .raw-nav { display: flex; gap: 0.5rem; align-items: center; }
 .raw-text, .params-text { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 28rem; overflow: auto; }
 .request-tab dt { font-weight: var(--weight-bold); }
 .request-tab dd { margin: 0 0 0.5rem 0; }
 .request-tab .agent-text-value { max-width: none; white-space: pre-wrap; overflow: visible; }
+@media (max-width: 40rem) {
+  .detail { padding: var(--space-3); }
+  .decision-choice { max-width: none; flex: 1 1 100%; }
+  .detail-panel iframe { height: max(24rem, 75vh); }
+}
 
 /* Deny dialog. */
 .deny-dialog {
@@ -150,10 +250,18 @@
 
 /* Edit form. */
 .edit-form fieldset { margin: var(--space-2) 0; border: 1px solid var(--border); border-radius: var(--radius-md); }
-.edit-form .field { display: flex; flex-direction: column; gap: 0.2rem; margin: 0.4rem 0; border: 0; padding: 0; }
-.edit-form .field input[type="text"], .edit-form .field textarea, .edit-form .field select { max-width: 100%; }
+.edit-form .field { display: flex; flex-direction: column; gap: 0.2rem; margin: 0.6rem 0; border: 0; padding: 0; }
+/* Fields as wide as a line of text wants (B8), never wider than the column. */
+.edit-form .field input[type="text"], .edit-form .field textarea, .edit-form .field select { width: 100%; max-width: 48rem; box-sizing: border-box; }
+.edit-form .field textarea { min-height: 6rem; }
 .edit-form .json-input { font-family: var(--font-mono); min-height: 5rem; }
 .edit-form .read-only, .edit-form .field-hint, .edit-form .field-keys { font-size: 0.9em; }
+.edit-form .field-label, .edit-form .field > label, .edit-form legend { font-weight: var(--weight-semibold); }
+.edit-form .field-key { font-weight: var(--weight-normal); font-size: 0.85em; color: var(--text-muted); }
+.edit-form .required, .edit-form .optional { font-weight: var(--weight-normal); font-size: 0.9em; color: var(--text-muted); }
+.edit-form .read-only { display: block; color: var(--text-muted); }
+.edit-form .field-hint:not(:empty) { color: var(--danger); font-weight: var(--weight-medium); }
+.edit-form .field-hint.read-only { color: var(--text-muted); font-weight: inherit; }
 .edit-form .pick, .edit-form .as-json { display: flex; gap: 0.35rem; align-items: center; }
 .edit-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
 .keyboard-legend {
@@ -166,6 +274,10 @@
   font-size: 0.85em;
   color: var(--text-muted);
 }
+/* B15: no keyboard legend on a phone (no keyboard to use it with). */
+@media (max-width: 40rem) {
+  .keyboard-legend { display: none; }
+}
 
 /* Redaction panel and tree. */
 .redaction-panel { display: flex; flex-direction: column; gap: 0.5rem; }
@@ -176,12 +288,37 @@
 .tree-toggle { flex: none; width: 1.75rem; }
 .tree-leaf { flex: none; width: 1.75rem; text-align: center; }
 .tree-select { display: flex; align-items: center; gap: 0.5rem; min-width: 0; flex: 0 1 auto; overflow: hidden; background: none; border: 0; padding: 0; text-align: left; font: inherit; color: inherit; }
-.tree-select[aria-pressed="true"] { outline: 2px solid var(--focus); outline-offset: -2px; background: var(--row-selected); }
+.tree-select[aria-pressed="true"] { font-weight: var(--weight-semibold); }
+/* The selected row: the accent bar and tint over the whole row, plus its "selected" badge (B10). */
+.tree-row-selected { background: var(--row-selected); box-shadow: inset 4px 0 0 var(--accent); }
+/* The tree and the selected value side by side where there is room, so the controls for a row
+   are next to it, not a screen below (B10). */
+.redaction-body { display: flex; flex-direction: column; gap: var(--space-3); }
+@media (min-width: 64rem) {
+  .redaction-body { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: start; }
+  .redaction-body > .redaction-selected { position: sticky; top: var(--space-3); }
+}
+.redaction-selected { padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); }
+.redaction-selected > p:first-child { margin-top: 0; }
+.redaction-release { padding: var(--space-3); border: 1px solid var(--accent); border-radius: var(--radius-md); background: var(--accent-subtle); }
 .tree-scalar, .tree-count { font-family: var(--font-mono); }
 .tree-value-full { max-height: 16rem; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius-md); padding: 0.35rem; }
 .tree-value-full .agent-text-value { max-width: none; white-space: pre-wrap; overflow-wrap: anywhere; overflow: visible; }
 .unaddressable { margin: 0; }
 
-/* Batch (the card look comes from layout.css). */
+/* Batch (the card look comes from layout.css): last in the page and sticky at the bottom of the
+   viewport (B13), so ticking a row never moves the detail; it scrolls inside when it grows. */
+.window-approvals > section.batch {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  max-height: 60vh;
+  overflow: auto;
+  margin-bottom: 0;
+  box-shadow: 0 -1px 0 var(--border-strong), var(--shadow-card);
+}
+.window-approvals > section.batch > h2:first-child { display: inline-block; margin: 0 var(--space-3) var(--space-2) 0; }
+/* "N selected" is a count, not a notice (the generic status look drew it like an input). */
+.window-approvals > section.batch > p.batch-count[role="status"] { display: inline-block; margin: 0; padding: 0; border: 0; background: none; color: var(--text-muted); }
 .batch-actions, .batch-session { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin: var(--space-2) 0 0; }
 .batch-confirm ul, .batch-excluded ul, .batch-blocked ul { max-height: 12rem; overflow: auto; margin: 0.25rem 0; }

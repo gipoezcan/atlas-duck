@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import recentFixture from '../shared/ipc/fixtures/recent_item.json';
 import type { RecentItem } from '../shared/ipc/types';
+import { en } from '../shared/i18n/dict';
 import { LangProvider } from '../shared/i18n/context';
 import { Recent } from './Recent';
 
@@ -90,7 +91,17 @@ describe('Recent', () => {
   });
 
   it('renders_decided_at_without_locale', () => {
-    render(<Recent items={fixture} onAcknowledge={vi.fn()} />);
-    expect(screen.getByText('2026-10-14 09:30 UTC')).toBeTruthy();
+    // The text is relative to now; the exact UTC time (no locale) is the tooltip.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-10-14T10:45:00.000Z'));
+    try {
+      render(<Recent items={fixture} onAcknowledge={vi.fn()} />);
+      const time = screen.getByTitle('2026-10-14 09:30 UTC');
+      expect(time.tagName).toBe('TIME');
+      expect(time.textContent).toBe(en.approvals.recent.ago(75 * 60));
+      expect(time.textContent).toBe('1 h ago');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

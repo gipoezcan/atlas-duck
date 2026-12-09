@@ -1,6 +1,7 @@
 import { fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { en } from '../shared/i18n/dict';
 import { decide, previewFetch, queueList } from '../shared/ipc/invoke';
 import type { EditInput, PreviewFetchResponse, QueueItem } from '../shared/ipc/types';
 import { buildEdits } from './EditForm';
@@ -81,7 +82,7 @@ async function openStructured(inputs: EditInput[], over: Record<string, unknown>
 }
 
 const field = (name: RegExp | string) => screen.getByLabelText(name) as HTMLInputElement;
-const editButton = () => screen.getByRole('button', { name: 'Edit & approve' }) as HTMLButtonElement;
+const editButton = () => screen.getByRole('button', { name: 'Create revised request' }) as HTMLButtonElement;
 const change = (el: Element, value: string) => fireEvent.change(el, { target: { value } });
 
 /** The `edits` of the decide call `n` (0-based), for the write. */
@@ -227,12 +228,12 @@ describe('write edit form (spec 5.4 step 4)', () => {
     await openStructured(inputs);
     change(field(/Summary/), 'New summary');
     // A cleared input is removed, never set to null.
-    change(field(/^description/), '');
-    change(field(/^max_results/), '75');
-    change(field(/^ratio/), '0.25');
-    fireEvent.click(field(/^notify/));
-    change(field(/^update/), '{"labels": ["y"]}');
-    change(field(/^drop_json/), '');
+    change(field(/^Description/), '');
+    change(field(/^Max results/), '75');
+    change(field(/^Ratio/), '0.25');
+    fireEvent.click(field(/^Notify/));
+    change(field(/^Update/), '{"labels": ["y"]}');
+    change(field(/^Drop json/), '');
     fireEvent.click(editButton());
     await flush();
     const edits = sentEdits();
@@ -258,17 +259,17 @@ describe('write edit form (spec 5.4 step 4)', () => {
       input({ path: 'x', label: 'x', kind: { kind: 'number' }, value: 1.5 }),
     ];
     await openStructured(inputs);
-    change(field(/^n$/), '1.5');
+    change(field(/^N\b/), '1.5');
     expect(screen.getByText('Not a whole number')).toBeTruthy();
     expect(editButton().disabled).toBe(true);
     fireEvent.click(editButton());
     await flush();
     expect(mockedDecide).not.toHaveBeenCalled();
-    change(field(/^n$/), '2');
+    change(field(/^N\b/), '2');
     expect(screen.queryByText('Not a whole number')).toBeNull();
-    change(field(/^x$/), '1e999');
+    change(field(/^X\b/), '1e999');
     expect(screen.getByText('Not a number')).toBeTruthy();
-    change(field(/^x$/), '-2.5e3');
+    change(field(/^X\b/), '-2.5e3');
     expect(editButton().disabled).toBe(false);
     fireEvent.click(editButton());
     await flush();
@@ -284,12 +285,12 @@ describe('write edit form (spec 5.4 step 4)', () => {
       pre_added: true,
     });
     await openStructured([doc, team]);
-    change(field(/^update/), '{"a": ');
+    change(field(/^Update/), '{"a": ');
     expect(screen.getByText('Not valid JSON')).toBeTruthy();
-    expect(field(/^update/).getAttribute('aria-invalid')).toBe('true');
+    expect(field(/^Update/).getAttribute('aria-invalid')).toBe('true');
     expect(editButton().disabled).toBe(true);
     // The hint is local: the text still has to be valid to go out, and `null` is a removal.
-    change(field(/^update/), 'null');
+    change(field(/^Update/), 'null');
     expect(editButton().disabled).toBe(false);
     // A choice can be entered as JSON instead (a value its labels cannot name).
     fireEvent.click(screen.getByLabelText('Enter Team as JSON'));
@@ -306,15 +307,15 @@ describe('write edit form (spec 5.4 step 4)', () => {
       input({ path: 'doc', label: 'doc', kind: { kind: 'json' }, value: { a: [1, 2], b: 'c' } }),
     ];
     await openStructured(inputs);
-    change(field(/^n$/), '050');
-    change(field(/^x$/), '1.50');
-    change(field(/^doc$/), '{"b":"c","a":[1,2]}');
+    change(field(/^N\b/), '050');
+    change(field(/^X\b/), '1.50');
+    change(field(/^Doc\b/), '{"b":"c","a":[1,2]}');
     expect(editButton().disabled).toBe(true);
     expect(screen.queryByText(/Unsent edits/)).toBeNull();
     const form = { inputs };
     expect(buildEdits(form, { n: { text: '050', bool: null, picks: [], asJson: false } }).changed).toBe(false);
     // Control: a real change in the same field still counts.
-    change(field(/^n$/), '051');
+    change(field(/^N\b/), '051');
     expect(editButton().disabled).toBe(false);
   });
 
@@ -336,13 +337,13 @@ describe('write edit form (spec 5.4 step 4)', () => {
     const on = input({ path: 'on', label: 'on', kind: { kind: 'boolean' }, value: true });
     await openStructured([flag, on]);
     // Absent, checked, unchecked again: the same as the start, nothing to send (not `false`).
-    fireEvent.click(field(/^notify$/));
+    fireEvent.click(field(/^Notify/));
     expect(editButton().disabled).toBe(false);
-    fireEvent.click(field(/^notify$/));
+    fireEvent.click(field(/^Notify/));
     expect(editButton().disabled).toBe(true);
     expect(buildEdits({ inputs: [flag] }, { notify: { text: '', bool: false, picks: [], asJson: false } }).changed).toBe(false);
     // `false` over a `true` is a change.
-    fireEvent.click(field(/^on$/));
+    fireEvent.click(field(/^On\b/));
     fireEvent.click(editButton());
     await flush();
     expect(sentEdits()).toEqual({ set: { on: false }, remove: [] });
@@ -367,6 +368,29 @@ describe('write edit form (spec 5.4 step 4)', () => {
     expect(sentEdits()).toEqual({ set: { 'fields.areas': [{ id: '1' }, { id: '2' }] }, remove: [] });
   });
 
+  it('labels_are_humanized_marked_and_a_cleared_required_field_is_not_sent', async () => {
+    const fmt = input({ path: 'body_format', label: 'body_format', kind: { kind: 'text' }, value: 'wiki', required: true });
+    const opt = input({ path: 'note', label: 'note', kind: { kind: 'text' }, value: 'old' });
+    await openStructured([SUMMARY, fmt, opt, ISSUE]);
+    const fmtField = field(/^Body format/);
+    const box = fmtField.closest('.field') as HTMLElement;
+    expect(box.querySelector('code.field-key')?.textContent).toBe('body_format');
+    expect(box.textContent).toContain(`(${en.approvals.edit.required})`);
+    const optBox = field(/^Note/).closest('.field') as HTMLElement;
+    expect(optBox.querySelector('code.field-key')).toBeNull();
+    expect(optBox.textContent).toContain(`(${en.approvals.edit.optional})`);
+    // Read-only: its reason is a separate line, not part of the label.
+    expect(document.querySelectorAll('.field-hint.read-only').length).toBeGreaterThan(0);
+    // Clearing a required field is said next to it and is never sent (no remove).
+    change(fmtField, '');
+    expect(within(box).getByText(en.approvals.edit.required_missing)).toBeTruthy();
+    expect(buildEdits({ inputs: [fmt] }, { body_format: { text: '', bool: null, picks: [], asJson: false } })).toMatchObject({
+      edits: { set: {}, remove: [] },
+      errors: { body_format: en.approvals.edit.required_missing },
+    });
+    expect(editButton().disabled).toBe(true);
+  });
+
   it('json_toggles_are_named_by_field_and_required_fields_are_aria_required', async () => {
     const a = input({ path: 'fields.a', label: 'Alpha', kind: { kind: 'choice', allowed_values: ['x'] }, required: true, pre_added: true });
     const b = input({ path: 'fields.b', label: 'Beta', kind: { kind: 'choice', allowed_values: ['y'] }, pre_added: true });
@@ -387,14 +411,14 @@ describe('write edit form (spec 5.4 step 4)', () => {
   it('edits_past_one_mib_are_refused_locally_with_a_specific_message', async () => {
     const doc = input({ path: 'description', label: 'description', kind: { kind: 'long_text' }, value: 'x' });
     await openStructured([doc]);
-    change(field(/^description/), 'a'.repeat(1024 * 1024 + 1));
+    change(field(/^Description/), 'a'.repeat(1024 * 1024 + 1));
     expect(screen.getByText(/too large to send/)).toBeTruthy();
     expect(editButton().disabled).toBe(true);
     fireEvent.click(editButton());
     await flush();
     expect(mockedDecide).not.toHaveBeenCalled();
     // Control: under the bound it goes out.
-    change(field(/^description/), 'a'.repeat(1024));
+    change(field(/^Description/), 'a'.repeat(1024));
     expect(screen.queryByText(/too large to send/)).toBeNull();
     fireEvent.click(editButton());
     await flush();

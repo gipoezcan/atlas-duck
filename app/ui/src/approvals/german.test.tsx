@@ -59,7 +59,9 @@ describe('the approvals window in German (M15 T5)', () => {
 
     fireEvent.click(screen.getAllByRole('button', { name: new RegExp(`^${de.approvals.queue.open}`) })[0] as HTMLElement);
     await flush();
-    expect(screen.getByRole('heading', { name: de.approvals.detail.heading })).toBeTruthy();
+    // "Anfragedetails" is the eyebrow now; the heading names the request.
+    expect(screen.getByText(de.approvals.detail.heading).tagName).toBe('P');
+    expect(screen.getByRole('heading', { level: 2, name: /jira\.issue\./ })).toBeTruthy();
     expect(screen.getByRole('tab', { name: de.approvals.detail.tab_request })).toBeTruthy();
     expect(screen.queryByRole('tab', { name: en.approvals.detail.tab_raw })).toBeNull();
     expect(document.documentElement.lang).toBe('de');

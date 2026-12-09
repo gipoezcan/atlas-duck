@@ -8,7 +8,7 @@ import type {
   RedactionPreset,
   UrlMode,
 } from '../../shared/ipc/types';
-import { AgentText } from '../../shared/text/AgentText';
+import { AgentText, AgentTextGroup } from '../../shared/text/AgentText';
 import { escapeInvisible, unusual } from '../../shared/text/unusual';
 import { EDIT_ENTRY_ATTR, POSITIVE_ATTR } from '../keyboard';
 import { members, stringOf } from './json';
@@ -180,7 +180,6 @@ export function Panel(props: PanelProps) {
   const roundDrops = round.filter((r) => isDrop(r.op));
   const roundSingles = round.some((r) => isSingleMask(r.op));
   const roundMasks = round.some((r) => isMask(r.op));
-  const anyMask = roundMasks || context.ops.some(isMask);
   // Review T17 C1: Rust places a single-occurrence mask after every drop of the set, so a drop
   // appended to a revision that holds one would move it (core
   // `a_later_drop_moves_a_revision_single_occurrence_mask`). Only "Remove all" is left for drops.
@@ -448,7 +447,9 @@ export function Panel(props: PanelProps) {
   if (props.upstreamError) presets.push('status_only');
   if (props.script && model !== null && scriptErrorCard(model)) presets.push('error_class_only');
   const mode = props.urlChoice ?? baseUrlMode(context.ops) ?? 'replace_whole';
-  const showUrl = context.url_fields.length > 0 || anyMask;
+  // The link-field choice only where it can apply (B10): the data has link fields, or a revision op
+  // already chose a mode. A mask without link fields never meets one.
+  const showUrl = context.url_fields.length > 0 || context.ops.some((op) => 'url_field' in op);
 
   const body = (): ReactNode => {
     if (candidate === null || candidate.state === 'loading') return <p role="status">{t.approvals.redaction.loading}</p>;
@@ -464,27 +465,31 @@ export function Panel(props: PanelProps) {
     }
     if (model === null) return <p role="alert">{t.approvals.redaction.unavailable}</p>;
     return (
-      <>
-        <Tree
-          model={model}
-          expanded={expanded}
-          onToggle={(n) =>
-            setExpanded((e) => {
-              const next = new Set(e);
-              if (!next.delete(n.id)) next.add(n.id);
-              return next;
-            })
-          }
-          selectedId={selected?.id ?? null}
-          onSelect={(n) => {
-            setSelected(n);
-            setHint(null);
-            setOnlyHere(false);
-          }}
-          marks={(n) => ({ link: isUrlField(context.url_fields, n.loc), dropped: droppedLoc(n.loc) })}
-        />
+      <div className="redaction-body">
+        <div className="redaction-tree">
+          <AgentTextGroup as="block" note={t.approvals.redaction.tree_unverified}>
+            <Tree
+              model={model}
+              expanded={expanded}
+              onToggle={(n) =>
+                setExpanded((e) => {
+                  const next = new Set(e);
+                  if (!next.delete(n.id)) next.add(n.id);
+                  return next;
+                })
+              }
+              selectedId={selected?.id ?? null}
+              onSelect={(n) => {
+                setSelected(n);
+                setHint(null);
+                setOnlyHere(false);
+              }}
+              marks={(n) => ({ link: isUrlField(context.url_fields, n.loc), dropped: droppedLoc(n.loc) })}
+            />
+          </AgentTextGroup>
+        </div>
         {selected === null ? null : selectedPane(selected)}
-      </>
+      </div>
     );
   };
 
@@ -575,20 +580,25 @@ export function Panel(props: PanelProps) {
         </fieldset>
       ) : null}
       {props.mirrorBlocked ? flaggedView() : null}
-      {reportView()}
-      <div className="redaction-release">
-        <button
-          type="button"
-          {...{ [POSITIVE_ATTR]: '' }}
-          aria-describedby={releaseHint}
-          disabled={!props.canRelease}
-          onClick={props.onRelease}
-        >
-          {t.approvals.redaction.release}
-        </button>{' '}
-        <span id={releaseHint}>{t.approvals.redaction.release_redacted_hint}</span>
-      </div>
       {body()}
+      {/* After the tree and its mask controls (B10): the round's check and the one button that sends
+          it. Without unsent redactions there is nothing to send from here: the decision bar releases. */}
+      {reportView()}
+      {draft.unsent ? (
+        <div className="redaction-release">
+          <button
+            type="button"
+            className="primary"
+            {...{ [POSITIVE_ATTR]: '' }}
+            aria-describedby={releaseHint}
+            disabled={!props.canRelease}
+            onClick={props.onRelease}
+          >
+            {t.approvals.redaction.release}
+          </button>{' '}
+          <span id={releaseHint}>{t.approvals.redaction.release_redacted_hint}</span>
+        </div>
+      ) : null}
     </section>
   );
 }

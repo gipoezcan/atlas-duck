@@ -298,6 +298,9 @@ export function Batch({ items, selectedIds, unsentId = null, onEngagedChange }: 
     return [...seen.entries()];
   }, [selected, t]);
 
+  /** The session's requests in the queue as shown: the count a session-wide deny names. */
+  const sessionPending = (session: string): number => items.filter((i) => i.session_id === session).length;
+
   const reviewDisabled = !canBatch || busy || inert.approveInert;
   const confirmDisabled = busy || inert.approveInert;
 
@@ -308,7 +311,9 @@ export function Batch({ items, selectedIds, unsentId = null, onEngagedChange }: 
       <h2>{t.approvals.batch.label}</h2>
       {selected.length > 0 ? (
         <>
-          <p role="status">{t.approvals.batch.selected(selected.length)}</p>
+          <p role="status" className="batch-count">
+            {t.approvals.batch.selected(selected.length)}
+          </p>
           {split.flagged.length > 0 ? (
             <div className="batch-excluded">
               <p>{t.approvals.batch.excluded}</p>
@@ -339,8 +344,9 @@ export function Batch({ items, selectedIds, unsentId = null, onEngagedChange }: 
             </div>
           ) : null}
           <div className="batch-actions">
-            <button type="button" disabled={reviewDisabled} onClick={openConfirm}>
-              {t.approvals.batch.review(split.eligible.length)}
+            <button type="button" className="primary" disabled={reviewDisabled} onClick={openConfirm}>
+              {/* The count of what it would decide; while nothing is eligible, of what is selected (B13). */}
+              {t.approvals.batch.review(split.eligible.length > 0 ? split.eligible.length : selected.length)}
             </button>
             <button type="button" disabled={busy} onClick={() => openDeny(null)}>
               {t.approvals.batch.deny_selected}
@@ -382,14 +388,17 @@ export function Batch({ items, selectedIds, unsentId = null, onEngagedChange }: 
           className="deny-dialog"
           role="group"
           aria-label={
-            open.scope.session === null ? t.approvals.batch.deny_selected_title(selected.length) : t.approvals.batch.deny_session_title
+            open.scope.session === null
+              ? t.approvals.batch.deny_selected_title(selected.length)
+              : t.approvals.batch.deny_session_title(sessionPending(open.scope.session))
           }
         >
           {open.scope.session === null ? (
             <p>{t.approvals.batch.deny_selected_title(selected.length)}</p>
           ) : (
             <p>
-              {t.approvals.batch.deny_session_title}. {t.approvals.batch.deny_session_note}
+              {/* The count is what this page shows now; the note says the deny may reach more. */}
+              {t.approvals.batch.deny_session_title(sessionPending(open.scope.session))}. {t.approvals.batch.deny_session_note}
             </p>
           )}
           <label htmlFor={`${ids}-reason`}>{t.approvals.batch.deny_reason}</label>
@@ -407,7 +416,7 @@ export function Batch({ items, selectedIds, unsentId = null, onEngagedChange }: 
             onKeyDown={onReasonKey}
           />
           {reasonMissing ? <span role="alert">{t.approvals.batch.deny_reason_required}</span> : null}
-          <button type="button" disabled={busy} onClick={sendDeny}>
+          <button type="button" className="danger" disabled={busy} onClick={sendDeny}>
             {t.approvals.batch.deny_send}
           </button>
           <button type="button" onClick={() => setPanel(null)}>

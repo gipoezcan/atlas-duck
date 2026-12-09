@@ -84,12 +84,4 @@
   }
 }
 
-/* The notification switch sits in the page column above the Approvals heading. */
-.server-notify {
-  max-width: var(--content-max);
-  margin: 0 auto;
-  padding: var(--space-4) var(--space-5) 0;
-}
-.server-notify:empty {
-  display: none;
-}
+/* The notification switch is in the Approvals heading row (App's `actions`, approvals.css). */

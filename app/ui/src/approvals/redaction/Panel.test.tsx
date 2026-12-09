@@ -1,6 +1,7 @@
 import { fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { en } from '../../shared/i18n/dict';
 import { decide, previewFetch, queueList, rawPage, redactionPreview } from '../../shared/ipc/invoke';
 import type {
   CandidateRev,
@@ -102,7 +103,11 @@ async function openPanel(ctx: RedactionContext = context(), kind = 'jira_issue',
 }
 
 const panel = () => screen.getByRole('region', { name: 'Redact before releasing' });
-const panelRelease = () => within(panel()).getByRole('button', { name: 'Release' }) as HTMLButtonElement;
+/** The panel's own button: it only exists while redactions are unsent ("Create redacted revision"). */
+const panelRelease = () => within(panel()).getByRole('button', { name: en.approvals.redaction.release }) as HTMLButtonElement;
+/** With nothing unsent the plain release is the decision bar's Release, outside the panel. */
+const cardRelease = () =>
+  screen.getAllByRole('button', { name: 'Release' }).find((b) => !panel().contains(b)) as HTMLButtonElement;
 
 /** The tree row whose key (or index) label is `label`; exactly one. */
 function rowOf(label: string, nth = 0): HTMLElement {
@@ -520,7 +525,9 @@ describe('read redaction panel (spec 5.3, 6.3)', () => {
       `“a‮b ${hostile}”`,
     ]);
     expect(within(row).getByLabelText('unusual characters')).toBeTruthy();
-    expect(within(row).getAllByLabelText('unverified').length).toBe(2);
+    // One "unverified" note for the whole tree, none per key or value; the flag stays per value.
+    expect(within(row).queryAllByLabelText('unverified')).toHaveLength(0);
+    expect(panel().querySelectorAll('.agent-text-group-note')).toHaveLength(1);
   });
 
   it('url_fields_are_marked', async () => {
@@ -578,8 +585,9 @@ describe('redaction rounds on a redacted revision', () => {
 
   it('without_changes_release_releases_the_shown_revision', async () => {
     await openPanel(context([X]), 'jira_issue', { key: 'ABC-7' });
-    expect(panelRelease().disabled).toBe(false);
-    fireEvent.click(panelRelease());
+    expect(within(panel()).queryByRole('button', { name: en.approvals.redaction.release })).toBeNull();
+    expect(cardRelease().disabled).toBe(false);
+    fireEvent.click(cardRelease());
     await flush();
     expect(mockedReport).not.toHaveBeenCalled();
     expect(mockedDecide.mock.calls[0]?.[0]).toMatchObject({ decision: 'release' });
@@ -604,10 +612,10 @@ describe('redaction rounds on a redacted revision', () => {
     expect(screen.getByText(/Redactions applied/)).toBeTruthy();
     // The new revision shows its own ops as applied, nothing unsent, and Release is inert first.
     expect(within(panel()).queryByText('Not yet released')).toBeNull();
-    expect(panelRelease().disabled).toBe(true);
+    expect(cardRelease().disabled).toBe(true);
     advance(INERT_MS);
-    expect(panelRelease().disabled).toBe(false);
-    fireEvent.click(panelRelease());
+    expect(cardRelease().disabled).toBe(false);
+    fireEvent.click(cardRelease());
     await flush();
     expect(mockedDecide.mock.calls[1]?.[0]).toMatchObject({ decision: 'release', candidate_rev: rev2 });
   });
@@ -952,8 +960,8 @@ describe('script release items (M8 T24, spec 9.5)', () => {
   it('a_removed_preselect_releases_the_item_as_it_is', async () => {
     await openScript('error_class_only');
     fireEvent.click(within(roundList()).getByRole('button', { name: 'Remove' }));
-    expect(panelRelease().disabled).toBe(false);
-    fireEvent.click(panelRelease());
+    expect(cardRelease().disabled).toBe(false);
+    fireEvent.click(cardRelease());
     await flush();
     expect(mockedDecide.mock.calls[0]?.[0]).toMatchObject({ decision: 'release' });
     expect(mockedDecide.mock.calls[0]?.[0].redactions).toBeUndefined();
@@ -999,7 +1007,9 @@ describe('a mirror-blocked item (M8 T24, T19c M-11, L217)', () => {
     await openBlocked([{ reason: 'mirror_orphan', path: `${COMMENTS}[1]` }]);
     // Rust's banner stays, the plain release stays off, and the tree is offered.
     expect(screen.getByText(BANNER, { exact: false })).toBeTruthy();
-    expect(panelRelease().disabled).toBe(true);
+    expect(within(panel()).queryByRole('button', { name: en.approvals.redaction.release })).toBeNull();
+    // The decision bar offers no plain release at all for a release-blocked revision.
+    expect(screen.queryAllByRole('button', { name: 'Release' })).toHaveLength(0);
     // The flagged entry is named as text, from Rust's probe of the revision's own ops.
     expect(mockedReport.mock.calls[0]?.[2]).toEqual([]);
     expect(within(panel()).getByText(`“${COMMENTS}[1]”`)).toBeTruthy();
@@ -1019,7 +1029,8 @@ describe('a mirror-blocked item (M8 T24, T19c M-11, L217)', () => {
 
   it('a_mirror_blocked_item_with_nothing_unsent_cannot_be_released', async () => {
     await openBlocked([{ reason: 'mirror_orphan', path: `${COMMENTS}[1]` }]);
-    expect(panelRelease().disabled).toBe(true);
+    expect(screen.queryAllByRole('button', { name: 'Release' })).toHaveLength(0);
+    expect(within(panel()).queryByRole('button', { name: en.approvals.redaction.release })).toBeNull();
     // Ops that do not clear the flag keep it off: the report's blocked list gates it.
     mockedReport.mockResolvedValue({ ...OK, blocked: [{ reason: 'mirror_orphan', path: `${COMMENTS}[1]` }] });
     expand('fields');
@@ -1036,7 +1047,8 @@ describe('a mirror-blocked item (M8 T24, T19c M-11, L217)', () => {
     await checked();
     expect(panelRelease().disabled).toBe(false);
     fireEvent.click(within(panel()).getByRole('button', { name: 'Remove' }));
-    expect(panelRelease().disabled).toBe(true);
+    expect(within(panel()).queryByRole('button', { name: en.approvals.redaction.release })).toBeNull();
+    expect(screen.queryAllByRole('button', { name: 'Release' })).toHaveLength(0);
     expect(mockedDecide).not.toHaveBeenCalled();
   });
 
@@ -1242,12 +1254,14 @@ describe('the other release controls while redactions are unsent', () => {
     await flush();
     fireEvent.click(screen.getByRole('tab', { name: 'Structured' }));
     await flush();
-    expect(panelRelease().disabled).toBe(true);
+    // Nothing unsent: the panel has no button of its own, the plain release is the card's.
+    expect(within(panel()).queryByRole('button', { name: en.approvals.redaction.release })).toBeNull();
+    expect(cardRelease().disabled).toBe(true);
     advance(INERT_MS);
-    expect(panelRelease().disabled).toBe(false);
+    expect(cardRelease().disabled).toBe(false);
     // A positive control: Enter/Space on it are dropped by the window keyboard (no single-key release).
-    expect(panelRelease().hasAttribute('data-positive-decision')).toBe(true);
-    panelRelease().focus();
+    expect(cardRelease().hasAttribute('data-positive-decision')).toBe(true);
+    cardRelease().focus();
     new Keyboard().tap('Enter');
     await flush();
     expect(mockedDecide).not.toHaveBeenCalled();

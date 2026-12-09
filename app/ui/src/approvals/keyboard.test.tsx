@@ -1,6 +1,7 @@
 import { fireEvent, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { en } from '../shared/i18n/dict';
 import { decide, previewFetch } from '../shared/ipc/invoke';
 import { INERT_MS } from './inert';
 import { ChordTracker, chordOf, type KeyInput } from './keyboard';
@@ -142,7 +143,7 @@ describe('keyboard (spec 5.6, PD-91)', () => {
     expect(mockedDecide).toHaveBeenCalledTimes(1);
     // The decided item stays selected, its preview is cleared, nothing else is fetched or opened.
     expect(currentRow()).toBe(READ.target_display);
-    expect(screen.getByText('Decision recorded: released')).toBeTruthy();
+    expect(screen.getByText(en.approvals.detail.outcome_released)).toBeTruthy();
     expect(screen.queryByTitle('Preview')).toBeNull();
     expect(mockedPreview).toHaveBeenCalledTimes(1);
 

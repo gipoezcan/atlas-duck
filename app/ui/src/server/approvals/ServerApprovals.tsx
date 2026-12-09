@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { App } from '../../approvals/App';
-import { useText } from '../../shared/i18n/context';
+import { useLang, useText } from '../../shared/i18n/context';
 import { on } from '../../shared/ipc/events';
 import { queueList } from '../../shared/ipc/invoke';
 import { RequireSession } from '../shell/RequireSession';
+import { docsHref, serverTarget } from '../shell/ServerHelp';
 import { ServerHeader } from '../shell/ServerHeader';
 import { browserEnv, Notifier, type NotifyEnv } from './notify';
 
@@ -49,15 +50,32 @@ function Page({ item, env }: { item: string | null; env: NotifyEnv }) {
   return (
     <App
       openId={openId}
-      header={
-        <>
-          <ServerHeader />
-          <div className="server-notify">
-            <NotifyButton env={env} />
-          </div>
-        </>
-      }
+      header={<ServerHeader />}
+      // Next to the page heading, on its line (B14), not a stray row above it.
+      actions={<NotifyButton env={env} />}
+      emptyHint={<EmptyHint />}
     />
+  );
+}
+
+/** How requests reach this queue (B14): an agent with one of the user's API keys or a connected app. */
+function EmptyHint() {
+  const t = useText();
+  const lang = useLang();
+  return (
+    <>
+      <p>{t.server.approvals.empty_hint}</p>
+      <ul>
+        <li>
+          <a href="/api-keys">{t.server.approvals.api_keys}</a>
+        </li>
+        <li>
+          <a href={docsHref(lang, serverTarget('/api-keys'))} target="_blank" rel="noreferrer">
+            {t.server.approvals.connect_help}
+          </a>
+        </li>
+      </ul>
+    </>
   );
 }
 

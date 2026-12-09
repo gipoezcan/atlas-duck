@@ -183,7 +183,8 @@ describe('German flows of the approvals window', () => {
 
   it('de_approve_write_flow', async () => {
     await openWrite();
-    expect(screen.getByRole('heading', { name: de.approvals.detail.heading })).toBeTruthy();
+    expect(screen.getByText(de.approvals.detail.heading).tagName).toBe('P');
+    expect(screen.getByRole('heading', { level: 2, name: new RegExp(WRITE.op_id.replace(/\./g, '\\.')) })).toBeTruthy();
     // The detail view with its inert period, before and after it.
     expect(leftovers(pageText())).toEqual([]);
     advance(INERT_MS);

@@ -152,11 +152,48 @@ function attach(name: string): void {
   source.addEventListener(name, fn as EventListener);
 }
 
+/** A stream the browser gave up on (`CLOSED`, e.g. a non-200 answer) is opened again after this. */
+const REOPEN_MS = 5_000;
+/** `EventSource.CLOSED`. */
+const CLOSED = 2;
+let reopenTimer: ReturnType<typeof setTimeout> | null = null;
+/** The stream dropped since it last connected: the page shows "Live updates paused". */
+let down = false;
+
+/**
+ * `stream_status {connected}`: a UI event of this transport, not of the server. It is sent when the
+ * stream drops (the browser retries a dropped EventSource itself) and when it is back; on the way
+ * back every page re-reads its queue, since events sent while it was down are lost.
+ */
+function setDown(now: boolean): void {
+  if (down === now) return;
+  down = now;
+  dispatch('stream_status', { connected: !now });
+  if (!now) dispatch('queue_changed', {});
+}
+
 function open(): void {
   if (source !== null) return;
-  source = new EventSource('/api/events');
+  const es = new EventSource('/api/events');
+  source = es;
   // PD-206: a lagging stream gets `resync`; the page refetches its queue.
-  source.addEventListener('resync', () => dispatch('queue_changed', {}));
+  es.addEventListener('resync', () => dispatch('queue_changed', {}));
+  es.addEventListener('open', () => setDown(false));
+  es.addEventListener('error', () => {
+    if (source !== es) return;
+    setDown(true);
+    if (es.readyState === CLOSED && reopenTimer === null) {
+      // The browser does not retry a closed stream: open a new one while anything listens.
+      reopenTimer = setTimeout(() => {
+        reopenTimer = null;
+        if (source !== es) return;
+        es.close();
+        source = null;
+        attached.clear();
+        if (handlers.size > 0) open();
+      }, REOPEN_MS);
+    }
+  });
   for (const name of handlers.keys()) attach(name);
 }
 
@@ -165,6 +202,9 @@ function closeIfIdle(): void {
   source.close();
   source = null;
   attached.clear();
+  if (reopenTimer !== null) clearTimeout(reopenTimer);
+  reopenTimer = null;
+  down = false;
 }
 
 function listen<E>(name: string, handler: (payload: E) => void): Promise<() => void> {

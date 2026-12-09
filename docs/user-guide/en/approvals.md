@@ -75,9 +75,9 @@ The buttons depend on the class of the request:
 | Read that failed without an HTTP answer, or was too large | "Release outcome" | The agent receives `failed` (exit 6) with the outcome class (`result_too_large`, `upstream_network` or `upstream_unavailable`) and a fixed message; no HTTP status and no size. |
 | Any | "Deny" | The agent receives `denied` (exit 3) and your reason. |
 
-Under the buttons the pane states in one line what the agent will receive.
+Under each button a caption states what the agent will receive. The first button is the primary one; the shortcut below acts on it. After you decide, the pane says what happened (for example "Released. The agent receives the result.") and the buttons and tabs are gone.
 
-Shortcuts: Ctrl/Cmd+Shift+Enter approves or releases, Ctrl/Cmd+Shift+D denies, Ctrl/Cmd+Shift+Down and Ctrl/Cmd+Shift+Up move to the next and previous request.
+Shortcuts: Ctrl/Cmd+Shift+Enter approves or releases (the first button), Ctrl/Cmd+Shift+D denies, Ctrl/Cmd+Shift+Down and Ctrl/Cmd+Shift+Up move to the next and previous request.
 
 To deny, "Deny" opens "Deny this request". Type the "Reason for the agent" and press Enter, or use "Send deny"; Esc cancels. The agent sees your reason, so write it for the agent. You can also "Attach a hint": at most one hint, chosen from the offered ones, for example the HTTP status of the instance, the outcome class, the name that could not be resolved, or the missing required fields. The hint helps the agent to try again with better input.
 
@@ -85,9 +85,9 @@ To deny, "Deny" opens "Deny this request". Type the "Reason for the agent" and p
 
 You can change what is executed, or hold back parts of what is released. Both create a new revision of the request. atlas-duck never changes the old revision.
 
-**Edit a write.** "Edit before approving" shows the parameters as fields. Fields that name the target are marked "read-only: deny to retarget"; if the target is wrong, deny and let the agent ask again. Missing required fields are listed under "Missing required fields". "Edit & approve" sends your edit; "Reset edits" discards it. An edit gives a new revision: open its preview, check it, then approve it as a second step. Edits that you have not sent keep "Approve" disabled ("Unsent edits…").
+**Edit a write.** "Edit before approving" shows the parameters as fields. Each field is labelled in words, with the raw parameter name next to it, and marked "required" or "optional". Fields that name the target carry the note "read-only: deny to retarget"; if the target is wrong, deny and let the agent ask again. A required field you clear shows "This field is required" and is not sent. Missing required fields are listed under "Missing required fields". "Create revised request" sends your edit; "Reset edits" discards it. An edit gives a new revision: open its preview, check it, then approve it as a second step. Edits that you have not sent keep "Approve" disabled ("Unsent edits…").
 
-**Redact a read or a script result.** "Redact before releasing" shows the candidate, the data that would go to the agent, as a tree. You can:
+**Redact a read or a script result.** "Redact before releasing" shows the data that would go to the agent as a tree ("Data to release"). All of it is unverified text from the agent or the server. You can:
 
 - "Drop item": leave out one entry of a list;
 - "Drop field (this item)" or "Drop field (all items)": leave out a field;
@@ -95,7 +95,7 @@ You can change what is executed, or hold back parts of what is released. Both cr
 - use a preset: "Release status only" or "Keep error class only";
 - "Remove all redactions" to start over.
 
-Pressing "Release" sends the redactions and creates a new revision. Open it, check what the agent would receive ("Released size" shows the number of bytes), then release it.
+Once you have redactions, "Create redacted revision" below the tree sends them and creates a new revision. Open it, check what the agent would receive ("Released size" shows the number of bytes), then release it.
 
 If the text you want to mask also appears elsewhere, atlas-duck tells you where. "Release anyway: the other occurrences stay in what the agent receives" is your explicit choice to leave them.
 

@@ -75,9 +75,9 @@ Welche Schaltflächen erscheinen, hängt von der Klasse der Anfrage ab:
 | Lesen, das ohne HTTP-Antwort fehlgeschlagen oder zu groß war | „Ergebnis übergeben“ | Der Agent erhält `failed` (Exit 6) mit der Ergebnisklasse (`result_too_large`, `upstream_network` oder `upstream_unavailable`) und einer festen Meldung; kein HTTP-Status und keine Größe. |
 | Jede | „Ablehnen“ | Der Agent erhält `denied` (Exit 3) und Ihre Begründung. |
 
-Unter den Schaltflächen steht in einer Zeile, was der Agent erhalten wird.
+Unter jeder Schaltfläche steht, was der Agent erhalten wird. Die erste Schaltfläche ist die Hauptaktion; das Tastenkürzel unten löst sie aus. Nach Ihrer Entscheidung nennt der Bereich, was geschehen ist (zum Beispiel „Übergeben. Der Agent erhält das Ergebnis.“), und Schaltflächen und Reiter verschwinden.
 
-Tastenkürzel: Strg/Cmd+Umschalt+Eingabe gibt frei oder übergibt, Strg/Cmd+Umschalt+D lehnt ab, Strg/Cmd+Umschalt+Pfeil runter und Strg/Cmd+Umschalt+Pfeil hoch wechseln zur nächsten und zur vorherigen Anfrage.
+Tastenkürzel: Strg/Cmd+Umschalt+Eingabe gibt frei oder übergibt (die erste Schaltfläche), Strg/Cmd+Umschalt+D lehnt ab, Strg/Cmd+Umschalt+Pfeil runter und Strg/Cmd+Umschalt+Pfeil hoch wechseln zur nächsten und zur vorherigen Anfrage.
 
 Zum Ablehnen öffnet „Ablehnen“ das Formular „Diese Anfrage ablehnen“. Geben Sie die „Begründung für den Agenten“ ein und drücken Sie die Eingabetaste oder wählen Sie „Ablehnung senden“; Esc bricht ab. Der Agent sieht Ihre Begründung, schreiben Sie sie also für den Agenten. Sie können auch einen „Tipp anhängen“: höchstens einen Tipp aus den angebotenen, zum Beispiel den HTTP-Status der Instanz, die Ergebnisklasse, den nicht aufgelösten Namen oder die fehlenden Pflichtfelder. Der Tipp hilft dem Agenten, es mit besserer Eingabe erneut zu versuchen.
 
@@ -85,9 +85,9 @@ Zum Ablehnen öffnet „Ablehnen“ das Formular „Diese Anfrage ablehnen“. G
 
 Sie können ändern, was ausgeführt wird, oder Teile dessen zurückhalten, was übergeben wird. Beides erzeugt eine neue Revision der Anfrage. atlas-duck ändert die alte Revision nie.
 
-**Einen Schreibzugriff bearbeiten.** „Vor der Freigabe bearbeiten“ zeigt die Parameter als Felder. Felder, die das Ziel nennen, tragen den Hinweis „schreibgeschützt: zum Ändern des Ziels ablehnen“; ist das Ziel falsch, lehnen Sie ab und lassen den Agenten neu anfragen. Fehlende Pflichtfelder stehen unter „Fehlende Pflichtfelder“. „Bearbeiten und freigeben“ sendet Ihre Änderung, „Änderungen verwerfen“ verwirft sie. Eine Bearbeitung ergibt eine neue Revision: Öffnen Sie deren Vorschau, prüfen Sie sie und geben Sie sie dann in einem zweiten Schritt frei. Solange Änderungen nicht gesendet sind, bleibt „Freigeben“ deaktiviert („Ungesendete Änderungen…“).
+**Einen Schreibzugriff bearbeiten.** „Vor der Freigabe bearbeiten“ zeigt die Parameter als Felder. Jedes Feld hat eine Beschriftung in Worten, daneben den Namen des Parameters, und ist als „erforderlich“ oder „freiwillig“ markiert. Felder, die das Ziel nennen, tragen den Hinweis „schreibgeschützt: zum Ändern des Ziels ablehnen“; ist das Ziel falsch, lehnen Sie ab und lassen den Agenten neu anfragen. Leeren Sie ein Pflichtfeld, erscheint „Dieses Feld ist erforderlich“, und das Feld wird nicht gesendet. Fehlende Pflichtfelder stehen unter „Fehlende Pflichtfelder“. „Überarbeitete Anfrage erstellen“ sendet Ihre Änderung, „Änderungen verwerfen“ verwirft sie. Eine Bearbeitung ergibt eine neue Revision: Öffnen Sie deren Vorschau, prüfen Sie sie und geben Sie sie dann in einem zweiten Schritt frei. Solange Änderungen nicht gesendet sind, bleibt „Freigeben“ deaktiviert („Ungesendete Änderungen…“).
 
-**Ein Lesen oder ein Skriptergebnis schwärzen.** „Vor der Übergabe schwärzen“ zeigt den Kandidaten, also die Daten, die an den Agenten gingen, als Baum. Sie können:
+**Ein Lesen oder ein Skriptergebnis schwärzen.** „Vor der Übergabe schwärzen“ zeigt die Daten, die an den Agenten gingen, als Baum („Zu übergebende Daten“). Alles darin ist ungeprüfter Text des Agenten oder des Servers. Sie können:
 
 - „Eintrag entfernen“: einen Eintrag einer Liste weglassen;
 - „Feld entfernen (dieser Eintrag)“ oder „Feld entfernen (alle Einträge)“: ein Feld weglassen;
@@ -95,7 +95,7 @@ Sie können ändern, was ausgeführt wird, oder Teile dessen zurückhalten, was 
 - eine Voreinstellung wählen: „Nur Status übergeben“ oder „Nur Fehlerklasse behalten“;
 - mit „Alle Schwärzungen entfernen“ von vorn beginnen.
 
-„Übergeben“ sendet die Schwärzungen und erzeugt eine neue Revision. Öffnen Sie sie, prüfen Sie, was der Agent erhielte („Übergebene Größe“ nennt die Zahl der Bytes), und übergeben Sie sie dann.
+Sobald Sie etwas geschwärzt haben, sendet „Geschwärzte Revision erstellen“ unter dem Baum die Schwärzungen und erzeugt eine neue Revision. Öffnen Sie sie, prüfen Sie, was der Agent erhielte („Übergebene Größe“ nennt die Zahl der Bytes), und übergeben Sie sie dann.
 
 Kommt der Text, den Sie maskieren wollen, auch an anderer Stelle vor, sagt atlas-duck Ihnen, wo. „Trotzdem übergeben: Die anderen Vorkommen bleiben in dem, was der Agent erhält“ ist Ihre ausdrückliche Entscheidung, sie stehen zu lassen.
 

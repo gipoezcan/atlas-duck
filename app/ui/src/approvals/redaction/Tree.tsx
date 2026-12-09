@@ -184,7 +184,10 @@ export function Tree({ model, expanded, onToggle, selectedId, onSelect, marks }:
         const open = expanded.has(node.id);
         const m = marks(node);
         return (
-          <div className="tree-row" style={{ paddingLeft: `${node.depth}rem` }}>
+          <div
+            className={selectedId === node.id ? 'tree-row tree-row-selected' : 'tree-row'}
+            style={{ paddingLeft: `${node.depth}rem` }}
+          >
             {isContainer(node.span) ? (
               <button
                 type="button"
@@ -208,6 +211,8 @@ export function Tree({ model, expanded, onToggle, selectedId, onSelect, marks }:
             >
               <Label node={node} /> <Summary model={model} node={node} open={open} />
             </button>
+            {/* The selected row says so in words, not only by its highlight (B10). */}
+            {selectedId === node.id ? <Badge label={t.approvals.redaction.selected_marker} /> : null}
             {m.link ? <Badge label={t.approvals.redaction.link_field} /> : null}
             {m.dropped ? <Badge label={t.approvals.redaction.dropped} tone="caution" /> : null}
           </div>
