@@ -5,6 +5,13 @@ import { LangProvider } from '../i18n/context';
 import type { Rule, RuleRow } from '../ipc/types';
 import { type RulesChange, RulesEditor, type RulesEditorProps } from './RulesEditor';
 
+/** The message the editor or page just showed: field errors and notices are focused, no live region. */
+function shown(): HTMLElement {
+  const el = document.querySelector<HTMLElement>('.field-error, .notice-danger, .notice-success');
+  if (el === null) throw new Error('no message shown');
+  return el;
+}
+
 afterEach(cleanup);
 
 const row = (id: string, rule: Rule, known = true): RuleRow => ({ id, rule, instance_known: known });
@@ -115,17 +122,17 @@ describe('RulesEditor', () => {
     const onSave = setup();
     fireEvent.click(screen.getByRole('button', { name: 'Add rule' }));
     expect(onSave).not.toHaveBeenCalled();
-    expect(screen.getByRole('alert').textContent).toBe('Enter a key.');
+    expect(shown().textContent).toBe('Enter a key.');
   });
 
   it('refuses a key the instance product cannot have and a repeated rule', () => {
     const onSave = setup();
     fireEvent.change(screen.getByLabelText('Project key'), { target: { value: '1bad key' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add rule' }));
-    expect(screen.getByRole('alert').textContent).toMatch(/starts with a letter/);
+    expect(shown().textContent).toMatch(/starts with a letter/);
     fireEvent.change(screen.getByLabelText('Project key'), { target: { value: 'abc' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add rule' }));
-    expect(screen.getByRole('alert').textContent).toBe('This rule exists already.');
+    expect(shown().textContent).toBe('This rule exists already.');
     expect(onSave).not.toHaveBeenCalled();
   });
 
@@ -134,7 +141,7 @@ describe('RulesEditor', () => {
     for (const key of ['straße', 'ıx']) {
       fireEvent.change(screen.getByLabelText('Project key'), { target: { value: key } });
       fireEvent.click(screen.getByRole('button', { name: 'Add rule' }));
-      expect(screen.getByRole('alert').textContent).toMatch(/starts with a letter/);
+      expect(shown().textContent).toMatch(/starts with a letter/);
     }
     expect(onSave).not.toHaveBeenCalled();
   });
@@ -145,7 +152,7 @@ describe('RulesEditor', () => {
     setup({ onSave, error: undefined });
     fireEvent.change(screen.getByLabelText('Project key'), { target: { value: 'xyz' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add rule' }));
-    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('The rules could not be saved.'));
+    await waitFor(() => expect(shown().textContent).toBe('The rules could not be saved.'));
   });
 
   it('keeps the form and says so when the save is refused', async () => {
@@ -153,7 +160,7 @@ describe('RulesEditor', () => {
     setup({ onSave });
     fireEvent.change(screen.getByLabelText('Project key'), { target: { value: 'xyz' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add rule' }));
-    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('The rules could not be saved.'));
+    await waitFor(() => expect(shown().textContent).toBe('The rules could not be saved.'));
     expect((screen.getByLabelText('Project key') as HTMLInputElement).value).toBe('xyz');
   });
 
@@ -175,13 +182,13 @@ describe('RulesEditor', () => {
     fireEvent.change(screen.getByLabelText('Project key'), { target: { value: 'ops' } });
     fireEvent.change(screen.getByLabelText('Applies to'), { target: { value: 'read_write' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add rule' }));
-    const warning = screen.getByRole('alert');
+    const warning = screen.getByRole('group', { name: /Agents will change/ });
     expect(warning.textContent).toMatch(/Agents will change Jira project OPS on work without asking you/);
     await waitFor(() => expect(document.activeElement).toBe(warning));
     expect(onSave).not.toHaveBeenCalled();
     // Cancel drops it and goes back to the effect choice.
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByRole('group')).toBeNull();
     await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText('Effect')));
     // Changing a value drops a pending confirm too.
     fireEvent.click(screen.getByRole('button', { name: 'Add rule' }));
@@ -253,7 +260,11 @@ describe('RulesEditor', () => {
     setup({ onSave, notice: 'The rule was added.' });
     fireEvent.change(screen.getByLabelText('Project key'), { target: { value: 'xyz' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add rule' }));
-    const alert = await screen.findByRole('alert');
+    const alert = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>('.notice-danger');
+      if (el === null) throw new Error('no error yet');
+      return el;
+    });
     expect(alert.className).toMatch(/notice-danger/);
     await waitFor(() => expect(document.activeElement).toBe(alert));
     expect(screen.getByRole('status').textContent).toBe('');
@@ -266,6 +277,31 @@ describe('RulesEditor', () => {
     cleanup();
     setup();
     expect(screen.getByRole('heading', { level: 3, name: 'Your rules' })).toBeTruthy();
+  });
+
+  it('focuses an error the page reports for a save it counts as done (not_recorded)', async () => {
+    const { rerender } = render(
+      <RulesEditor admin={[]} user={[row('a', ABC)]} instances={INSTANCES} readOnly={false} onSave={() => Promise.resolve()} />,
+    );
+    rerender(
+      <RulesEditor
+        admin={[]}
+        user={[row('a', ABC)]}
+        instances={INSTANCES}
+        readOnly={false}
+        onSave={() => Promise.resolve()}
+        error="The change was made, but not recorded."
+      />,
+    );
+    await waitFor(() => expect(document.activeElement?.textContent).toBe('The change was made, but not recorded.'));
+  });
+
+  it('does not show an older save error next to a field error', async () => {
+    setup({ error: 'The rules could not be saved.' });
+    expect(shown().textContent).toBe('The rules could not be saved.');
+    fireEvent.click(screen.getByRole('button', { name: 'Add rule' }));
+    expect(document.querySelector('.notice-danger')).toBeNull();
+    expect(shown().textContent).toBe('Enter a key.');
   });
 
   it('speaks German', () => {

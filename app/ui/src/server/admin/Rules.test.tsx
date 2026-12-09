@@ -7,6 +7,13 @@ import { RequireSession } from '../shell/RequireSession';
 import { dialogs } from './Instances';
 import { Rules, rulesAdminError } from './Rules';
 
+/** The message the editor or page just showed: field errors and notices are focused, no live region. */
+function shown(): HTMLElement {
+  const el = document.querySelector<HTMLElement>('.field-error, .notice-danger, .notice-success');
+  if (el === null) throw new Error('no message shown');
+  return el;
+}
+
 const T = en.admin.rules;
 const R = en.rules;
 
@@ -114,7 +121,7 @@ describe('Rules (admin)', () => {
       applies: 'read_write',
       effect: 'always_ask',
     });
-    expect(screen.getByRole('status').textContent).toBe(T.added);
+    expect(shown().textContent).toBe(T.added);
   });
 
   it('a_bad_key_is_refused_before_any_request', async () => {
@@ -126,7 +133,7 @@ describe('Rules (admin)', () => {
     fireEvent.change(screen.getByLabelText(R.field_key.jira), { target: { value: '1bc' } });
     fireEvent.click(screen.getByRole('button', { name: R.add }));
     await flush();
-    expect(screen.getByRole('alert').textContent).toBe(R.key_invalid.jira);
+    expect(shown().textContent).toBe(R.key_invalid.jira);
     expect(calls(fetchMock).some((c) => c.startsWith('POST'))).toBe(false);
   });
 
@@ -142,7 +149,7 @@ describe('Rules (admin)', () => {
     fireEvent.change(screen.getByLabelText(R.field_key.jira), { target: { value: 'ABC' } });
     fireEvent.click(screen.getByRole('button', { name: R.add }));
     await flush();
-    expect(screen.getByRole('alert').textContent).toBe(T.errors.duplicate);
+    expect(shown().textContent).toBe(T.errors.duplicate);
     expect(rulesAdminError('rules/not_found')).toBe(T.errors.not_found);
     expect(rulesAdminError('rules/invalid')).toBe(T.errors.invalid);
     expect(rulesAdminError(null)).toBe(T.errors.failed);
@@ -176,7 +183,7 @@ describe('Rules (admin)', () => {
     fireEvent.change(screen.getByLabelText(R.field_key.jira), { target: { value: 'ABC' } });
     fireEvent.click(screen.getByRole('button', { name: R.add }));
     await flush();
-    expect(screen.getByRole('alert').textContent).toBe(T.errors.uncertain);
+    expect(shown().textContent).toBe(T.errors.uncertain);
     expect(screen.getByText('ABC')).toBeTruthy();
   });
 
@@ -197,7 +204,7 @@ describe('Rules (admin)', () => {
     await flush();
     expect(confirm).toHaveBeenCalledWith(T.remove_confirm('jira_project:ABC', 'work'));
     expect(calls(fetchMock)).toContain('DELETE /api/admin/rules/0123456789abcdef');
-    expect(screen.getByRole('status').textContent).toBe(T.removed);
+    expect(shown().textContent).toBe(T.removed);
     expect(screen.getByText(T.none)).toBeTruthy();
   });
 

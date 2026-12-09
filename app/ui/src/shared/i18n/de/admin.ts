@@ -62,6 +62,7 @@ export const admin: Dict['admin'] = {
       url_required: 'Geben Sie die Basis-URL ein.',
       url_invalid: 'Geben Sie eine vollständige Adresse ein, zum Beispiel https://jira.example.com.',
       url_https: 'Die Basis-URL muss mit https:// beginnen.',
+      url_extra: 'Die Basis-URL enthält keinen Benutzernamen, kein Passwort, keine ?Abfrage und kein #Fragment.',
       proxy_invalid: 'Geben Sie direct oder host:port ein, zum Beispiel proxy.example.com:8080: ohne http://, Benutzername oder Pfad.',
       default_taken: (alias, product) =>
         `${alias} ist bereits die Standardinstanz für ${product}. Fügen Sie diese Instanz ohne das Häkchen hinzu und wählen Sie dann in der Liste „Als Standard festlegen“.`,

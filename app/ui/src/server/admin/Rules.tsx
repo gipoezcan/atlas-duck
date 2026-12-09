@@ -54,7 +54,6 @@ function Message({ said, focusKey }: { said: Said | null; focusKey: number }) {
     <p
       ref={ref}
       tabIndex={-1}
-      role={error ? 'alert' : 'status'}
       className={`notice ${error ? 'notice-danger' : 'notice-success'}`}
     >
       {saidText(t, said)}

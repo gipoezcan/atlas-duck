@@ -55,7 +55,7 @@ const same = (a: Rule, b: Rule): boolean =>
 const allowsWrites = (r: Rule): boolean => r.effect === 'allow' && r.applies !== 'read';
 
 /** Where the focus goes once the next render is on screen. */
-type FocusTarget = 'key' | 'table' | 'warning' | 'error' | 'effect' | 'submit';
+type FocusTarget = 'key' | 'table' | 'warning' | 'effect' | 'submit';
 
 /**
  * The allow/deny rules editor (M18), shared by the desktop's Settings and the server's rules page:
@@ -102,7 +102,8 @@ export function RulesEditor({
   const chosen = instances.find((i) => i.alias === instance) ?? instances[0];
   const Heading = headingLevel === 2 ? 'h2' : 'h3';
 
-  const shownError = error ?? (failed ? t.save_failed : null);
+  // A local refusal is about the form as it is now: an older save error next to it would be stale.
+  const shownError = keyError === null ? (error ?? (failed ? t.save_failed : null)) : null;
   // A local refusal replaces the page's last status line: "saved" next to "exists already" is wrong.
   const shownNotice = keyError === null && shownError === null && confirmWrite === null ? (notice ?? null) : null;
 
@@ -118,11 +119,16 @@ export function RulesEditor({
             ? warningRef.current
             : focusNext === 'effect'
               ? effectRef.current
-              : focusNext === 'submit'
-                ? submitRef.current
-                : errorRef.current;
+              : submitRef.current;
     target?.focus();
   }, [focusNext]);
+
+  // A save error that appears takes the focus, also one the page reports for a save it counts as
+  // done (`rules/not_recorded`): the focus moves to it, so it is read once, and no live region.
+  const hasError = shownError !== null;
+  useEffect(() => {
+    if (hasError) errorRef.current?.focus();
+  }, [hasError]);
 
   // A new status line is scrolled into view: it sits under the form, often below the fold.
   useEffect(() => {
@@ -139,7 +145,6 @@ export function RulesEditor({
       // The page's own text (`error`) is set by the same save and is not in this closure yet:
       // the editor's fallback is decided when it renders.
       setFailed(true);
-      setFocusNext('error');
       return false;
     } finally {
       setPending(false);
@@ -148,6 +153,9 @@ export function RulesEditor({
 
   const refuse = (text: string) => {
     setKeyError(text);
+    setFailed(false);
+    // Already in the field (Enter there): leave and come back, so the new description is read.
+    if (document.activeElement === keyRef.current) keyRef.current?.blur();
     setFocusNext('key');
   };
 
@@ -217,11 +225,11 @@ export function RulesEditor({
       <div
         ref={warningRef}
         tabIndex={-1}
-        role="alert"
+        role="group"
+        aria-labelledby={`${formId}-confirm-text`}
         className="notice notice-warning rules-confirm"
-        id={`${formId}-confirm`}
       >
-        <p>{t.write_allow_warning(`${t.kind[kind]} ${k}`, confirmWrite.instance)}</p>
+        <p id={`${formId}-confirm-text`}>{t.write_allow_warning(`${t.kind[kind]} ${k}`, confirmWrite.instance)}</p>
         <div className="actions">
           <button
             type="button"
@@ -337,7 +345,7 @@ export function RulesEditor({
               }}
             />
             {keyError === null ? null : (
-              <p id={keyErrorId} role="alert" className="field-error">
+              <p id={keyErrorId} className="field-error">
                 {keyError}
               </p>
             )}
@@ -381,7 +389,7 @@ export function RulesEditor({
         </form>
       )}
       {shownError === null ? null : (
-        <p ref={errorRef} tabIndex={-1} role="alert" className="notice notice-danger rules-message">
+        <p ref={errorRef} tabIndex={-1} className="notice notice-danger rules-message">
           {shownError}
         </p>
       )}

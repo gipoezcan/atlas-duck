@@ -7,6 +7,13 @@ import { en } from '../../shared/i18n/dict';
 import { adminError, baseUrlError, dialogs, Instances, proxyOk } from './Instances';
 import { Rules } from './Rules';
 
+/** The message the editor or page just showed: field errors and notices are focused, no live region. */
+function shown(): HTMLElement {
+  const el = document.querySelector<HTMLElement>('.field-error, .notice-danger, .notice-success');
+  if (el === null) throw new Error('no message shown');
+  return el;
+}
+
 const ADMIN_TEXT = en.admin.instances;
 
 vi.mock('../../shared/ipc/transport-http', () => ({ loadSession: vi.fn(), csrf: () => 'csrf-1' }));
@@ -88,7 +95,7 @@ describe('Instances', () => {
       ca_ref: null,
       is_default: false,
     });
-    expect(screen.getByRole('status').textContent).toBe(ADMIN_TEXT.added('wiki'));
+    expect(shown().textContent).toBe(ADMIN_TEXT.added('wiki'));
   });
 
   it('an_invalid_instance_shows_the_fixed_text', async () => {
@@ -101,7 +108,7 @@ describe('Instances', () => {
     fireEvent.change(screen.getByLabelText(ADMIN_TEXT.base_url), { target: { value: 'https://x.example.test' } });
     fireEvent.click(screen.getByRole('button', { name: ADMIN_TEXT.add }));
     await flush();
-    expect(screen.getByRole('alert').textContent).toBe(ADMIN_TEXT.errors.invalid);
+    expect(shown().textContent).toBe(ADMIN_TEXT.errors.invalid);
     expect(adminError('instance/exists')).toBe(ADMIN_TEXT.errors.exists);
   });
 
@@ -117,7 +124,7 @@ describe('Instances', () => {
     );
     const [url, init] = fetchMock.mock.calls[1] as [string, RequestInit];
     expect([url, init.method]).toEqual(['/api/admin/instances/work', 'DELETE']);
-    expect(screen.getByRole('status').textContent).toBe(ADMIN_TEXT.removed('work'));
+    expect(shown().textContent).toBe(ADMIN_TEXT.removed('work'));
   });
   it('checks the form before any request, with a message per field, and focuses the first bad one', async () => {
     fetchMock.mockResolvedValue(json(200, [WORK]));
@@ -148,7 +155,10 @@ describe('Instances', () => {
     expect(baseUrlError('https://')).toBe('url_invalid');
     expect(baseUrlError('HTTPS://jira.example.test/ctx')).toBeNull();
     for (const ok of ['', 'direct', 'DIRECT', 'proxy.example.test:8080', '[::1]:3128']) expect(proxyOk(ok)).toBe(true);
-    for (const bad of ['system', 'http://proxy:8080', 'user@proxy:1', 'proxy', 'proxy:99999', 'proxy:80/x']) {
+    expect(baseUrlError('https://user:pw@jira.example.test')).toBe('url_extra');
+    expect(baseUrlError('https://jira.example.test/?a=1')).toBe('url_extra');
+    expect(baseUrlError('https://jira.example.test/#x')).toBe('url_extra');
+    for (const bad of ['system', 'http://proxy:8080', 'user@proxy:1', 'proxy', 'proxy:0', 'proxy:99999', 'proxy:80/x']) {
       expect(proxyOk(bad)).toBe(false);
     }
   });
@@ -170,7 +180,7 @@ describe('Instances', () => {
     await flush();
     const [url, init] = fetchMock.mock.calls[1] as [string, RequestInit];
     expect([url, init.method]).toEqual(['/api/admin/instances/work2/default', 'POST']);
-    const status = screen.getByRole('status');
+    const status = shown();
     expect(status.textContent).toBe(ADMIN_TEXT.default_set('work2', 'Jira'));
     expect(document.activeElement).toBe(status);
     expect(screen.getAllByRole('button', { name: /^Make .* the default/ })).toHaveLength(1);

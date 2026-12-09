@@ -61,9 +61,10 @@ export const admin = {
       url_required: 'Enter the base URL.',
       url_invalid: 'Enter a full address, for example https://jira.example.com.',
       url_https: 'The base URL must start with https://.',
+      url_extra: 'The base URL takes no user name, password, ?query or #fragment.',
       proxy_invalid: 'Enter direct or host:port, for example proxy.example.com:8080: no http://, user name or path.',
       default_taken: (alias: string, product: string) =>
-        `${alias} is already the default ${product} instance. Add this one without the box, then choose Make default in the list.`,
+        `${alias} is already the default ${product} instance. Add this one without ticking the default box, then choose Make default in the list.`,
     },
   },
   /** The administrator rules section of the admin page (M18): deny and always-ask, for every user. */

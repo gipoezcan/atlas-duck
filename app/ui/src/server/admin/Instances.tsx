@@ -55,10 +55,10 @@ export function proxyOk(raw: string): boolean {
   if (s === '' || s.toLowerCase() === 'direct') return true;
   if (/[\s@/\\?#]/.test(s)) return false;
   const m = /^(?:\[([^\]]+)\]|([^:[\]]+)):(\d{1,5})$/.exec(s);
-  return m !== null && Number(m[3]) <= 65535;
+  return m !== null && Number(m[3]) >= 1 && Number(m[3]) <= 65535;
 }
 
-type UrlError = 'url_required' | 'url_invalid' | 'url_https';
+type UrlError = 'url_required' | 'url_invalid' | 'url_https' | 'url_extra';
 
 /** Checks the client can make before the server's: present, a URL, https:// (D10). */
 export function baseUrlError(raw: string): UrlError | null {
@@ -67,7 +67,10 @@ export function baseUrlError(raw: string): UrlError | null {
   if (!/^https:\/\//i.test(s)) return 'url_https';
   try {
     const u = new URL(s);
-    return u.hostname === '' ? 'url_invalid' : null;
+    if (u.hostname === '') return 'url_invalid';
+    // As the server's `normalize_base_url`: no user info, query or fragment.
+    if (u.username !== '' || u.password !== '' || s.includes('?') || s.includes('#')) return 'url_extra';
+    return null;
   } catch {
     return 'url_invalid';
   }
@@ -104,7 +107,8 @@ function saidText(t: Dict, s: Said): string {
 function Message({ said, focusKey }: { said: Said | null; focusKey: number }) {
   const t = useText();
   const ref = useRef<HTMLParagraphElement>(null);
-  // Each new message takes the focus (and so scrolls into view) where it is shown (D10).
+  // Each new message takes the focus (and so scrolls into view) where it is shown (D10); being
+  // focused, it is read once: it is no live region as well.
   useEffect(() => {
     if (focusKey > 0) ref.current?.focus();
   }, [focusKey]);
@@ -114,7 +118,6 @@ function Message({ said, focusKey }: { said: Said | null; focusKey: number }) {
     <p
       ref={ref}
       tabIndex={-1}
-      role={error ? 'alert' : 'status'}
       className={`notice ${error ? 'notice-danger' : 'notice-success'}`}
     >
       {saidText(t, said)}
@@ -409,9 +412,11 @@ function AdminInstances({ onChanged }: { onChanged: () => void }) {
           </p>
           {fieldError(errors.proxy && it.errors[errors.proxy], ids.proxyErr)}
         </div>
-        <label>
-          <input type="checkbox" checked={orgCa} onChange={(e) => setOrgCa(e.target.checked)} /> {it.org_ca}
-        </label>
+        <div className="field-check">
+          <label>
+            <input type="checkbox" checked={orgCa} onChange={(e) => setOrgCa(e.target.checked)} /> {it.org_ca}
+          </label>
+        </div>
         <div className="field-check">
           <label>
             <input
