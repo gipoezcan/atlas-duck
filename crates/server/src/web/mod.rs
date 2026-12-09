@@ -264,6 +264,7 @@ pub fn router(state: AppState) -> Router {
         .route("/docs/{lang}/", get(docs_lang_root))
         .route("/docs/{lang}/{page}", get(docs_page))
         .route("/docs/{lang}/assets/{name}", get(docs_asset))
+        .route("/docs/{lang}/{page}/", get(docs_miss_slash))
         .route("/docs/{lang}/{page}/{*rest}", get(docs_miss));
     r.merge(crate::mcp::routes(&state))
         .fallback(|| async { ApiError::NOT_FOUND })
@@ -344,6 +345,15 @@ async fn docs_root(headers: HeaderMap) -> Response {
 async fn docs_miss(
     State(st): State<AppState>,
     axum::extract::Path((lang, _, _)): axum::extract::Path<(String, String, String)>,
+) -> Response {
+    static_files::docs_not_found(&st.web, &lang).await
+}
+
+/// `/docs/<lang>/<page>/`: the wildcard of `docs_miss` needs a segment, so the trailing slash
+/// (a pasted link) gets its own route to the guide's 404 page.
+async fn docs_miss_slash(
+    State(st): State<AppState>,
+    axum::extract::Path((lang, _)): axum::extract::Path<(String, String)>,
 ) -> Response {
     static_files::docs_not_found(&st.web, &lang).await
 }
