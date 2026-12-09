@@ -42,7 +42,7 @@ export const admin = {
     col_org_ca: 'Org CA',
     col_default: 'Default for product',
     make_default: 'Make default',
-    make_default_label: (alias: string, product: string) => `Make ${alias} the default ${product} instance`,
+    make_default_label: (alias: string, product: string) => `Make default: ${alias} (${product})`,
     default_set: (alias: string, product: string) =>
       `${alias} is now the default ${product} instance. Users’ tokens are unchanged.`,
     col_actions: 'Actions',

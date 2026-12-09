@@ -43,7 +43,7 @@ export const admin: Dict['admin'] = {
     col_org_ca: 'Organisations-CA',
     col_default: 'Standard für das Produkt',
     make_default: 'Als Standard festlegen',
-    make_default_label: (alias, product) => `${alias} als Standardinstanz für ${product} festlegen`,
+    make_default_label: (alias, product) => `Als Standard festlegen: ${alias} (${product})`,
     default_set: (alias, product) =>
       `${alias} ist jetzt die Standardinstanz für ${product}. Die Tokens der Benutzer bleiben unverändert.`,
     col_actions: 'Aktionen',

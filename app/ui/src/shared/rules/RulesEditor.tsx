@@ -90,6 +90,12 @@ export function RulesEditor({
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
   const [focusNext, setFocusNext] = useState<FocusTarget | null>(null);
+  /**
+   * The page's last error and status line are about an earlier save: once the user starts another
+   * add (refused here, or waiting for the confirm step) they stay hidden until the next save,
+   * instead of coming back (and taking the focus) when the field error clears.
+   */
+  const [dismissed, setDismissed] = useState(false);
   const keyRef = useRef<HTMLInputElement>(null);
   const effectRef = useRef<HTMLSelectElement>(null);
   const submitRef = useRef<HTMLButtonElement>(null);
@@ -103,9 +109,9 @@ export function RulesEditor({
   const Heading = headingLevel === 2 ? 'h2' : 'h3';
 
   // A local refusal is about the form as it is now: an older save error next to it would be stale.
-  const shownError = keyError === null ? (error ?? (failed ? t.save_failed : null)) : null;
+  const shownError = dismissed ? null : (error ?? (failed ? t.save_failed : null));
   // A local refusal replaces the page's last status line: "saved" next to "exists already" is wrong.
-  const shownNotice = keyError === null && shownError === null && confirmWrite === null ? (notice ?? null) : null;
+  const shownNotice = dismissed || shownError !== null || confirmWrite !== null ? null : (notice ?? null);
 
   useEffect(() => {
     if (focusNext === null) return;
@@ -138,6 +144,7 @@ export function RulesEditor({
   const save = async (rules: Rule[], change: RulesChange): Promise<boolean> => {
     setPending(true);
     setFailed(false);
+    setDismissed(false);
     try {
       await onSave(rules, change);
       return true;
@@ -154,6 +161,7 @@ export function RulesEditor({
   const refuse = (text: string) => {
     setKeyError(text);
     setFailed(false);
+    setDismissed(true);
     // Already in the field (Enter there): leave and come back, so the new description is read.
     if (document.activeElement === keyRef.current) keyRef.current?.blur();
     setFocusNext('key');
@@ -189,6 +197,7 @@ export function RulesEditor({
     if (allowsWrites(rule)) {
       // D7: an allow rule over writes is saved only after an explicit second step.
       setConfirmWrite(rule);
+      setDismissed(true);
       setFocusNext('warning');
       return;
     }
@@ -287,7 +296,7 @@ export function RulesEditor({
       {user.length === 0 ? (
         <div className="empty-hint">
           <p>{t.none}</p>
-          <p className="field-hint">{t.none_hint}</p>
+          {chosen === undefined ? null : <p className="field-hint">{t.none_hint}</p>}
         </div>
       ) : (
         <RuleTable

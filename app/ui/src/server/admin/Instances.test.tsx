@@ -158,6 +158,9 @@ describe('Instances', () => {
     expect(baseUrlError('https://user:pw@jira.example.test')).toBe('url_extra');
     expect(baseUrlError('https://jira.example.test/?a=1')).toBe('url_extra');
     expect(baseUrlError('https://jira.example.test/#x')).toBe('url_extra');
+    expect(baseUrlError('https://jira.example.test/a/../b')).toBe('url_invalid');
+    expect(baseUrlError('https://jira.example.test/./b')).toBe('url_invalid');
+    expect(baseUrlError('https://jira.example.test/a..b/c.d')).toBeNull();
     for (const bad of ['system', 'http://proxy:8080', 'user@proxy:1', 'proxy', 'proxy:0', 'proxy:99999', 'proxy:80/x']) {
       expect(proxyOk(bad)).toBe(false);
     }
@@ -175,7 +178,7 @@ describe('Instances', () => {
     expect(screen.getAllByText('Jira').length).toBeGreaterThan(0);
     expect(screen.queryByText('jira')).toBeNull();
     // Only the instance that is not the default offers it.
-    expect(screen.getAllByRole('button', { name: /^Make .* the default/ })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: /^Make default:/ })).toHaveLength(1);
     fireEvent.click(screen.getByRole('button', { name: ADMIN_TEXT.make_default_label('work2', 'Jira') }));
     await flush();
     const [url, init] = fetchMock.mock.calls[1] as [string, RequestInit];
@@ -183,7 +186,7 @@ describe('Instances', () => {
     const status = shown();
     expect(status.textContent).toBe(ADMIN_TEXT.default_set('work2', 'Jira'));
     expect(document.activeElement).toBe(status);
-    expect(screen.getAllByRole('button', { name: /^Make .* the default/ })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: /^Make default:/ })).toHaveLength(1);
     expect(screen.getByRole('button', { name: ADMIN_TEXT.make_default_label('work', 'Jira') })).toBeTruthy();
   });
 

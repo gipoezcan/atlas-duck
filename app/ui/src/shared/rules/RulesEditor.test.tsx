@@ -304,6 +304,27 @@ describe('RulesEditor', () => {
     expect(shown().textContent).toBe('Enter a key.');
   });
 
+  it('keeps an older save error and status line hidden after a refusal, also while the user types (R1)', async () => {
+    setup({ error: 'The rules could not be saved.' });
+    fireEvent.click(screen.getByRole('button', { name: 'Add rule' }));
+    const key = screen.getByLabelText('Project key');
+    fireEvent.change(key, { target: { value: 'a' } });
+    await waitFor(() => expect(document.activeElement).toBe(key));
+    expect(document.querySelector('.notice-danger')).toBeNull();
+    cleanup();
+    setup({ notice: 'The rule was added.' });
+    fireEvent.change(screen.getByLabelText('Project key'), { target: { value: 'ops' } });
+    fireEvent.change(screen.getByLabelText('Applies to'), { target: { value: 'write' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add rule' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByRole('status').textContent).toBe('');
+  });
+
+  it('gives the empty-list hint only when the form is there', () => {
+    setup({ user: [], instances: [] });
+    expect(screen.queryByText(/For example, allow reads/)).toBeNull();
+  });
+
   it('speaks German', () => {
     render(
       <LangProvider lang="de">

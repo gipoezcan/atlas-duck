@@ -116,6 +116,7 @@ function AdminRules() {
     const bad = text === '' ? 'required' : !KEY_OK[chosen.product].test(text) ? 'invalid' : null;
     setKeyError(bad);
     if (bad !== null) {
+      if (document.activeElement === keyRef.current) keyRef.current?.blur();
       keyRef.current?.focus();
       return;
     }
@@ -240,7 +241,7 @@ function AdminRules() {
               }}
             />
             {keyErrorText === null ? null : (
-              <p id={keyErrorId} role="alert" className="field-error">
+              <p id={keyErrorId} className="field-error">
                 {keyErrorText}
               </p>
             )}

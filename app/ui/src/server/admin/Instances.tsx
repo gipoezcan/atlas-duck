@@ -70,6 +70,8 @@ export function baseUrlError(raw: string): UrlError | null {
     if (u.hostname === '') return 'url_invalid';
     // As the server's `normalize_base_url`: no user info, query or fragment.
     if (u.username !== '' || u.password !== '' || s.includes('?') || s.includes('#')) return 'url_extra';
+    // `normalize_base_url` refuses dot segments, which `URL` would quietly resolve.
+    if (/\/\.\.?(?:\/|$)/.test(s.replace(/^https:\/\//i, '/'))) return 'url_invalid';
     return null;
   } catch {
     return 'url_invalid';
@@ -201,6 +203,8 @@ function AdminInstances({ onChanged }: { onChanged: () => void }) {
             ? defaultRef
             : null;
     if (first !== null) {
+      // Already in that field (Enter there): leave and come back, so its new description is read.
+      if (document.activeElement === first.current) first.current?.blur();
       first.current?.focus();
       return;
     }
