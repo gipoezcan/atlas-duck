@@ -75,7 +75,11 @@ export const approvals = {
     target_param_edit: 'its target cannot be edited (decide it individually)',
   },
   batch_failure_unknown: 'rejected',
-  /** spec 5.6 (verbatim): the fixed-width badge before every agent-supplied string. */
+  /**
+   * spec 5.6 (verbatim): the fixed-width badge. It comes once before each group of agent strings
+   * (AgentTextGroup) and before each lone string; every string is still quoted, bidi-isolated and
+   * carries its own unusual-characters flag (ADR 0007).
+   */
   unverified: 'unverified',
   /** spec 5.6 / 3.3 (verbatim): shown when the classifier flagged the agent's text. */
   unusual_characters: 'unusual characters',
