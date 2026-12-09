@@ -182,16 +182,16 @@ function Row({
   return (
     <div className={plain ? 'audit-entry-row' : 'audit-row'}>
       <div className={line}>
-        {/* Compact "#64" on screen; the name says what the button does ("Open record 64"). */}
+        {/* Plain (server) rows show a compact "#64"; the name still contains it (label in name) and says what the button does. */}
         <button
           type="button"
           className="audit-open"
           data-seq={h.seq}
-          aria-label={t.audit.open_record(h.seq)}
+          aria-label={plain ? t.audit.server.open_record_compact(h.seq) : undefined}
           aria-current={current ? 'true' : undefined}
           onClick={() => onOpen(h)}
         >
-          #{h.seq}
+          {plain ? `#${h.seq}` : t.audit.open_record(h.seq)}
         </button>
         {/* The flags come first: a narrow row cuts the end of its line, and a caution flag must stay in view. */}
         <Flags flags={h.flags} />

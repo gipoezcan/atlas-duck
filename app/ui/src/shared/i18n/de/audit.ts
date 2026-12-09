@@ -216,6 +216,7 @@ export const audit: Dict['audit'] = {
   },
   server: {
     heading_of: (username) => `Audit-Protokoll: ${username}`,
+    open_record_compact: (seq) => `Datensatz #${seq} öffnen`,
     integrity: 'Integrität',
     integrity_loading: 'Der Integritätsstatus wird gelesen…',
     integrity_failed: 'Der Integritätsstatus konnte nicht gelesen werden.',

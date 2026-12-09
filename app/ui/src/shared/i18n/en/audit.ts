@@ -229,6 +229,8 @@ export const audit = {
   /** Server mode (/audit, /auditor): the integrity summary, the folded filters, the record panel. */
   server: {
     heading_of: (username: string) => `Audit log: ${username}`,
+    /** Accessible name of a compact "#7" row button (contains its visible text). */
+    open_record_compact: (seq: number) => `Open record #${seq}`,
     integrity: 'Integrity',
     integrity_loading: 'Reading the integrity status…',
     integrity_failed: 'The integrity status could not be read.',

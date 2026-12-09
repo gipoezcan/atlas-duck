@@ -120,7 +120,7 @@ describe('OwnAudit (server mode)', () => {
     expect((screen.getByLabelText(en.audit.from) as HTMLInputElement).type).toBe('text');
     // "End of the log" is a sentence of its own.
     expect(document.querySelector('.audit-list > [role="status"]')?.textContent).toBe('1 shown, 1 examined. End of the log.');
-    const open = screen.getByRole('button', { name: en.audit.open_record(7) });
+    const open = screen.getByRole('button', { name: en.audit.server.open_record_compact(7) });
     expect(open.textContent).toBe('#7');
     fireEvent.click(open);
     await flush();
@@ -135,7 +135,7 @@ describe('OwnAudit (server mode)', () => {
     // Closing returns focus to the row.
     fireEvent.click(screen.getByRole('button', { name: en.audit.record_close }));
     await flush();
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: en.audit.open_record(7) }));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: en.audit.server.open_record_compact(7) }));
   });
 
   it('applied filters show their count on the summary', async () => {
@@ -162,7 +162,7 @@ describe('OwnAudit (server mode)', () => {
       vi.mocked(auditQuery).mockResolvedValue({ rows: [header(7, { request_id: null })], next: null, scanned: 1 });
       render(<OwnAudit exportPanel={null} />);
       await flush();
-      fireEvent.click(screen.getByRole('button', { name: en.audit.open_record(7) }));
+      fireEvent.click(screen.getByRole('button', { name: en.audit.server.open_record_compact(7) }));
       await flush();
       const record = screen.getByRole('region', { name: en.audit.record(7) });
       expect(record.parentElement?.className).toBe('audit-side');
