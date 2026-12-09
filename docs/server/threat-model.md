@@ -112,7 +112,7 @@ key material, PATs or audit contents.
   a user's password, can sign in as a user. Group changes take effect at the next login.
 - **Admins choose the instances.** An admin can point an alias at a host of their choosing and
   collect the PATs users then enter for it. Instance changes are recorded in the anchor chain
-  (`INSTANCE_ADDED` / `INSTANCE_REMOVED`), and users see the base URL before storing a PAT.
+  (`INSTANCE_ADDED` / `INSTANCE_REMOVED` / `INSTANCE_DEFAULT_SET`), and users see the base URL before storing a PAT.
 - **Admin rules are a trust-relevant control (M18).** An admin deny or always-ask rule changes
   what every user's agents can read or write, and a user cannot override it. Rule changes are
   anchored (`RULE_ADDED` / `RULE_REMOVED`, with instance, target, applies and effect) before the

@@ -1,4 +1,6 @@
-//! `GET/POST /api/admin/instances`, `DELETE /api/admin/instances/{alias}` (SM-4.1, SM-2.5):
+//! `GET/POST /api/admin/instances`, `DELETE /api/admin/instances/{alias}`, `POST
+//! /api/admin/instances/{alias}/default` (make it its product's default; 200 with the
+//! `InstanceView`, PATs untouched) (SM-4.1, SM-2.5):
 //! session (+ CSRF for changes, by the `/api` guard) and role `admin`. The answers are
 //! `InstanceView`s only: no PAT, user or audit data.
 //!
@@ -45,6 +47,16 @@ pub async fn remove(
     user.require_role(ROLE_ADMIN)?;
     instances::remove(st.store.as_ref(), &st.registry, &alias).await?;
     Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+pub async fn set_default(
+    State(st): State<AppState>,
+    user: SessionUser,
+    Path(alias): Path<String>,
+) -> Result<Response, ApiError> {
+    user.require_role(ROLE_ADMIN)?;
+    let view = instances::set_default(st.store.as_ref(), &st.registry, &alias).await?;
+    Ok(Json(view).into_response())
 }
 
 pub async fn rules_list(

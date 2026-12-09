@@ -29,6 +29,8 @@ pub const KIND_SERVER_STOP: &str = "SERVER_STOP";
 /// Admin instance changes (batch-3 review M2): `{alias, instance_id, product, base_url}`.
 pub const KIND_INSTANCE_ADDED: &str = "INSTANCE_ADDED";
 pub const KIND_INSTANCE_REMOVED: &str = "INSTANCE_REMOVED";
+/// An admin made an existing instance the default of its product (no PAT is touched).
+pub const KIND_INSTANCE_DEFAULT_SET: &str = "INSTANCE_DEFAULT_SET";
 /// M18: an admin rule change, `{rule_id, instance, target, applies, effect}`.
 pub const KIND_RULE_ADDED: &str = "RULE_ADDED";
 pub const KIND_RULE_REMOVED: &str = "RULE_REMOVED";

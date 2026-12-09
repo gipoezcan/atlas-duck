@@ -409,6 +409,17 @@ impl ServerStore for MemoryStore {
         Ok(self.lock().instances.remove(alias).is_some())
     }
 
+    fn instance_set_default(&self, alias: &str) -> StoreResult<bool> {
+        let mut g = self.lock();
+        let Some(product) = g.instances.get(alias).map(|i| i.product.clone()) else {
+            return Ok(false);
+        };
+        for i in g.instances.values_mut().filter(|i| i.product == product) {
+            i.is_default = i.alias == alias;
+        }
+        Ok(true)
+    }
+
     fn admin_rules_list(&self) -> StoreResult<Vec<Rule>> {
         Ok(self.lock().admin_rules.values().cloned().collect())
     }

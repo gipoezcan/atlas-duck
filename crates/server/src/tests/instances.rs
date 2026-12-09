@@ -187,6 +187,63 @@ async fn a_failed_removal_keeps_the_row_and_can_be_retried() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn set_default_switches_keeps_pats_and_is_idempotent() {
+    let env = Env::new();
+    let a = env.user("alice");
+    let reg = Registry::new(env.deps(), 10);
+    let s = env.store.as_ref();
+    within(add(
+        s,
+        &reg,
+        spec("second", "jira", "https://j2.example.test", false),
+    ))
+    .await
+    .unwrap();
+    within(add(
+        s,
+        &reg,
+        spec("wiki", "confluence", "https://wiki.example.test", true),
+    ))
+    .await
+    .unwrap();
+    s.pat_put(&pat(&a, "work")).unwrap();
+    s.pat_put(&pat(&a, "second")).unwrap();
+    assert_eq!(
+        within(set_default(s, &reg, "nope")).await.unwrap_err(),
+        ApiError::INSTANCE_UNKNOWN
+    );
+    let rows = || s.anchor_all().unwrap().len();
+    let before = rows();
+    let v = within(set_default(s, &reg, "second")).await.unwrap();
+    assert!(v.is_default);
+    let flags: Vec<(String, bool)> = list(s)
+        .unwrap()
+        .into_iter()
+        .map(|i| (i.alias, i.is_default))
+        .collect();
+    assert_eq!(
+        flags,
+        vec![
+            ("second".into(), true),
+            ("wiki".into(), true),
+            ("work".into(), false)
+        ]
+    );
+    assert!(s.pat_get(&a, "work").unwrap().is_some());
+    assert!(s.pat_get(&a, "second").unwrap().is_some());
+    assert_eq!(rows(), before + 1);
+    let last = s.anchor_all().unwrap().pop().unwrap();
+    assert_eq!(last.kind, "INSTANCE_DEFAULT_SET");
+    let body: Value = serde_json::from_slice(&last.body_jcs).unwrap();
+    assert_eq!(body["previous_default"], "work");
+    assert_eq!(body["instance_id"], instance_id_for("second"));
+    assert!(crate::anchor::verify(s).is_ok());
+    within(set_default(s, &reg, "second")).await.unwrap();
+    assert_eq!(rows(), before + 1, "idempotent: no new anchor row");
+    within(reg.close_all()).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_re_added_alias_never_sees_a_leftover_pat() {
     let env = Env::new();
     let a = env.user("alice");

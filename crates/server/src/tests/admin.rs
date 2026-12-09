@@ -170,6 +170,15 @@ async fn instances_add_list_remove_via_socket() {
         Some(ApiError::INSTANCE_UNKNOWN.code)
     );
 
+    // Switching the default answers the view and keeps every PAT.
+    let unknown = call(&t.ctx, json!({"op": "instances_default", "alias": "nope"})).await;
+    assert_eq!(
+        unknown.error.as_deref(),
+        Some(ApiError::INSTANCE_UNKNOWN.code)
+    );
+    let already = call(&t.ctx, json!({"op": "instances_default", "alias": "work"})).await;
+    assert!(already.ok, "{already:?}");
+
     // Removal deletes every user's PAT with a CREDENTIAL_CHANGED in that user's chain.
     let seq = rt.head().1;
     let removed = call(&t.ctx, json!({"op": "instances_remove", "alias": "work"})).await;
@@ -529,6 +538,12 @@ fn cli_argument_table() {
             alias: "work".into()
         }))
     );
+    assert_eq!(
+        run(&["instances", "default", "--alias", "work"]),
+        Some(Request::InstancesDefault(AliasArg {
+            alias: "work".into()
+        }))
+    );
     assert_eq!(run(&["users", "list"]), Some(Request::UsersList(NoArgs {})));
     assert_eq!(
         run(&["users", "deactivate", "alice"]),
@@ -553,6 +568,7 @@ fn cli_argument_table() {
         ],
         &["instances", "list", "--x"],
         &["instances", "remove"],
+        &["instances", "default"],
         &["users", "deactivate"],
         &["users", "deactivate", "--all"],
         &["users", "deactivate", "a", "b"],

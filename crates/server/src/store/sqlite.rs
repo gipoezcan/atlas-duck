@@ -768,6 +768,29 @@ impl ServerStore for SqliteStore {
         Ok(n > 0)
     }
 
+    fn instance_set_default(&self, alias: &str) -> StoreResult<bool> {
+        let mut c = self.conn();
+        let tx = c.transaction().map_err(db)?;
+        let product: Option<String> = tx
+            .query_row(
+                "SELECT product FROM instances WHERE alias = ?1",
+                [alias],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(db)?;
+        let Some(product) = product else {
+            return Ok(false);
+        };
+        tx.execute(
+            "UPDATE instances SET is_default = (alias = ?1) WHERE product = ?2",
+            params![alias, product],
+        )
+        .map_err(db)?;
+        tx.commit().map_err(db)?;
+        Ok(true)
+    }
+
     fn admin_rules_list(&self) -> StoreResult<Vec<Rule>> {
         let c = self.conn();
         let mut st = c

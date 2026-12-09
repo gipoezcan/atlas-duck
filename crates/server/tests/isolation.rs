@@ -658,6 +658,13 @@ async fn admin_has_no_user_data() {
                 }
                 leaked(path, &v);
             }
+            (Access::Admin, "POST") if path.ends_with("/default") => {
+                let (status, v) = s.send(Method::POST, &url, Some(&carol), None).await;
+                assert_eq!(status, 200, "{v}");
+                let keys: Vec<&String> = v.as_object().unwrap().keys().collect();
+                assert_eq!(keys, INSTANCE_FIELDS);
+                leaked(path, &v);
+            }
             (Access::Admin, "POST") => {
                 let (status, v) = s
                     .send(

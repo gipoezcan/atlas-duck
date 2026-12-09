@@ -1298,6 +1298,7 @@ async fn admin_instances_need_the_admin_role() {
         (Method::GET, "/api/admin/instances"),
         (Method::POST, "/api/admin/instances"),
         (Method::DELETE, "/api/admin/instances/work"),
+        (Method::POST, "/api/admin/instances/work/default"),
     ] {
         let (s, c) = code(admin_call(&h, m, uri, &cookie, &csrf, body).await).await;
         assert_eq!(
@@ -1379,6 +1380,104 @@ async fn admin_instances_need_the_admin_role() {
     )
     .await;
     assert_eq!((s, c.as_str()), (StatusCode::NOT_FOUND, "instance/unknown"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn admin_can_switch_the_default_instance_and_keeps_every_pat() {
+    let h = H::new();
+    let (cookie, csrf) = h.session("bob", "pw-bob").await;
+    for body in [
+        r#"{"alias": "a", "product": "jira", "base_url": "https://a.example.test", "is_default": true}"#,
+        r#"{"alias": "b", "product": "jira", "base_url": "https://b.example.test"}"#,
+    ] {
+        let res = admin_call(
+            &h,
+            Method::POST,
+            "/api/admin/instances",
+            &cookie,
+            &csrf,
+            body,
+        )
+        .await;
+        assert_eq!(res.status(), StatusCode::CREATED);
+    }
+    let uid = user_id_for("bob");
+    for alias in ["a", "b"] {
+        h.store
+            .pat_put(&crate::store::PatRecord {
+                user_id: uid.clone(),
+                alias: alias.into(),
+                sealed: crate::store::Sealed {
+                    nonce: vec![0; 12],
+                    ct: vec![1, 2, 3],
+                },
+                identity_json: "{}".into(),
+                checked_at: 0,
+            })
+            .unwrap();
+    }
+    let (s, c) = code(
+        admin_call(
+            &h,
+            Method::POST,
+            "/api/admin/instances/nope/default",
+            &cookie,
+            &csrf,
+            "",
+        )
+        .await,
+    )
+    .await;
+    assert_eq!((s, c.as_str()), (StatusCode::NOT_FOUND, "instance/unknown"));
+    let anchors = || h.store.anchor_all().unwrap().len();
+    let before = anchors();
+    let res = admin_call(
+        &h,
+        Method::POST,
+        "/api/admin/instances/b/default",
+        &cookie,
+        &csrf,
+        "",
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(
+        json_body(res).await,
+        json!({"alias": "b", "product": "jira", "base_url": "https://b.example.test",
+               "proxy": null, "ca_ref": null, "is_default": true})
+    );
+    let listed =
+        json_body(admin_call(&h, Method::GET, "/api/admin/instances", &cookie, &csrf, "").await)
+            .await;
+    assert_eq!(
+        (
+            listed[0]["alias"].as_str(),
+            listed[0]["is_default"].as_bool()
+        ),
+        (Some("a"), Some(false))
+    );
+    assert_eq!(listed[1]["is_default"], json!(true));
+    assert!(h.store.pat_get(&uid, "a").unwrap().is_some());
+    assert!(h.store.pat_get(&uid, "b").unwrap().is_some());
+    let rows = h.store.anchor_all().unwrap();
+    assert_eq!(rows.len(), before + 1);
+    let last = rows.last().unwrap();
+    assert_eq!(last.kind, "INSTANCE_DEFAULT_SET");
+    let body: serde_json::Value = serde_json::from_slice(&last.body_jcs).unwrap();
+    assert_eq!(body["alias"], "b");
+    assert_eq!(body["previous_default"], "a");
+    // Idempotent: no change, no new anchor row.
+    let res = admin_call(
+        &h,
+        Method::POST,
+        "/api/admin/instances/b/default",
+        &cookie,
+        &csrf,
+        "",
+    )
+    .await;
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(anchors(), before + 1);
 }
 
 // ---- T16: approvals commands and SSE --------------------------------------------------------

@@ -1,4 +1,4 @@
-//! `admin instances list|add|remove` (SM-4.1, SM-8.1): the same `crate::instances` functions as
+//! `admin instances list|add|remove|default` (SM-4.1, SM-8.1): the same `crate::instances` functions as
 //! the admin routes, so removal still deletes every user's PAT with a per-user
 //! `CREDENTIAL_CHANGED` (SM-4.2).
 
@@ -32,4 +32,11 @@ pub async fn remove(ctx: &AdminCtx, alias: &str) -> Result<Value, &'static str> 
         .await
         .map_err(|e| e.code)?;
     Ok(serde_json::json!({"removed": alias}))
+}
+
+pub async fn set_default(ctx: &AdminCtx, alias: &str) -> Result<Value, &'static str> {
+    let view = instances::set_default(ctx.store.as_ref(), &ctx.registry, alias)
+        .await
+        .map_err(|e| e.code)?;
+    serde_json::to_value(view).map_err(|_| "admin/internal")
 }
