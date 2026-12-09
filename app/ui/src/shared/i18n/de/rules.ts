@@ -4,7 +4,7 @@ import type { Dict } from '../index';
 export const rules: Dict['rules'] = {
   title: 'Regeln',
   intro:
-    'Eine Regel lässt atlas-duck einen Lesezugriff übergeben oder einen Schreibzugriff genehmigen, ohne zu fragen, oder ihn ohne Rückfrage ablehnen. Gilt für etwas keine Regel, fragt atlas-duck weiterhin Sie. Eine Regel zum Ablehnen gewinnt immer gegen eine Regel zum Erlauben.',
+    'Eine Regel lässt atlas-duck einen Lesezugriff freigeben oder einen Schreibzugriff genehmigen, ohne zu fragen, oder ihn ohne Rückfrage ablehnen. Gilt für etwas keine Regel, fragt atlas-duck weiterhin Sie. Eine Regel zum Ablehnen gewinnt immer gegen eine Regel zum Erlauben.',
   unconfirmed:
     'Die Regeln wurden außerhalb von atlas-duck geändert. Regeln zum Erlauben bleiben ausgeschaltet, bis Sie sie hier bestätigen.',
   confirm: 'Regeln bestätigen',
@@ -17,6 +17,8 @@ export const rules: Dict['rules'] = {
   admin_note: 'Diese Regeln sind hier nur lesbar.',
   user_heading: 'Ihre Regeln',
   none: 'Sie haben noch keine Regeln.',
+  none_hint:
+    'Erlauben Sie zum Beispiel das Lesen eines Confluence-Bereichs, damit seine Seiten ohne Rückfrage bei Ihrem Agenten ankommen. Nutzen Sie dazu das Formular unten.',
   admin_list_label: 'Vom Administrator festgelegte Regeln',
   user_list_label: 'Ihre Regeln',
   col_instance: 'Instanz',
@@ -41,6 +43,8 @@ export const rules: Dict['rules'] = {
   unknown_instance: 'Unbekannte Instanz',
   unknown_instance_hint:
     'Keine Instanz hat diesen Alias, die Regel wirkt also erst, wenn eine solche Instanz hinzugefügt wird. Sie können sie trotzdem entfernen.',
+  unknown_instance_hint_read_only:
+    'Keine Instanz hat diesen Alias, die Regel wirkt also erst, wenn eine solche Instanz hinzugefügt wird.',
   remove: 'Entfernen',
   remove_label: (target, instance) => `Regel für ${target} auf ${instance} entfernen`,
   add_heading: 'Regel hinzufügen',
@@ -60,8 +64,14 @@ export const rules: Dict['rules'] = {
       'Ein Confluence-Bereichsschlüssel enthält nur Buchstaben, Ziffern und Unterstriche; ein persönlicher Bereich beginnt mit ~ und darf zusätzlich Punkt, Bindestrich und @ enthalten.',
   },
   duplicate: 'Diese Regel gibt es schon.',
+  write_allow_warning: (target, instance) =>
+    `Agenten ändern ${target} auf ${instance}, ohne Sie zu fragen: Jeder Schreibzugriff dort wird sofort genehmigt.`,
+  write_allow_confirm: 'Schreiben ohne Rückfrage erlauben',
+  write_allow_cancel: 'Abbrechen',
+  added: 'Die Regel wurde hinzugefügt.',
+  removed: 'Die Regel wurde entfernt.',
+  confirmed: 'Die Regeln wurden bestätigt.',
   save_failed: 'Die Regeln konnten nicht gespeichert werden.',
-  saved: 'Die Regeln wurden gespeichert.',
   errors: {
     invalid: 'Die Regeln wurden zurückgewiesen: Ein Schlüssel, eine Wirkung oder eine doppelte Regel ist nicht erlaubt.',
     bad_instance: 'Eine Regel hat keine Instanz oder einen zu langen Instanznamen.',

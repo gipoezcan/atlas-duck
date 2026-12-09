@@ -5,7 +5,8 @@ import { useText } from '../../shared/i18n/context';
 import { serverErrorText } from '../../shared/i18n/errors';
 import type { Rule, RulesView } from '../../shared/ipc/types';
 import { isRulesView } from '../../shared/ipc/validate';
-import { RulesEditor } from '../../shared/rules/RulesEditor';
+import { rulesNoticeText } from '../../shared/rules/target';
+import { type RulesChange, RulesEditor } from '../../shared/rules/RulesEditor';
 import { api, arrayOf, isInstancePatRow } from '../http';
 
 /**
@@ -30,8 +31,9 @@ export function RulesPage() {
   const [view, setView] = useState<RulesView | null>(null);
   const [instances, setInstances] = useState<{ alias: string; product: 'jira' | 'confluence' }[]>([]);
   const [failed, setFailed] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  // What happened, not its text: the line follows a language switch (D14).
+  const [notice, setNotice] = useState<RulesChange | null>(null);
+  const [error, setError] = useState<{ code: string | null; reason: string | null } | null>(null);
 
   const load = useCallback(async () => {
     const [rules, inst] = await Promise.all([
@@ -54,16 +56,16 @@ export function RulesPage() {
     void load();
   }, [load]);
 
-  const save = async (rules: Rule[]): Promise<void> => {
+  const save = async (rules: Rule[], change: RulesChange): Promise<void> => {
     setError(null);
     setNotice(null);
     const r = await api('PUT', '/api/me/rules', isRulesView, { rules });
     if (r.ok) {
       setView(r.value);
-      setNotice(t.rules.saved);
+      setNotice(change);
       return;
     }
-    setError(rulesErrorText(t, r.code, r.reason));
+    setError({ code: r.code, reason: r.reason });
     // After any error read the rules again: the page shows what is stored (the list that applies),
     // not what was last sent.
     await load();
@@ -95,8 +97,9 @@ export function RulesPage() {
           instances={instances}
           readOnly={false}
           onSave={save}
-          error={error ?? undefined}
-          notice={notice}
+          error={error === null ? undefined : rulesErrorText(t, error.code, error.reason)}
+          notice={notice === null ? null : rulesNoticeText(t, notice)}
+          headingLevel={2}
           unconfirmedAllows={view.unconfirmed_allows}
           unreadable={view.unreadable}
         />

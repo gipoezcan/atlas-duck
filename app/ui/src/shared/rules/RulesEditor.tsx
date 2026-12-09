@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { type ReactNode, type Ref, useEffect, useId, useRef, useState } from 'react';
 
 import { useText } from '../i18n/context';
 import type { Rule, RuleRow } from '../ipc/types';
@@ -10,6 +10,9 @@ export interface RulesEditorInstance {
   alias: string;
   product: 'jira' | 'confluence';
 }
+
+/** What a save does, so the page can say what happened ("The rule was removed."). */
+export type RulesChange = 'add' | 'remove' | 'confirm';
 
 export interface RulesEditorProps {
   /** Admin rules: listed read-only above the user's. */
@@ -23,7 +26,7 @@ export interface RulesEditorProps {
    * Saves the whole new list of the user's rules. A rejection keeps the add form as it is; the
    * page that owns the transport shows its own error through `error`.
    */
-  onSave: (rules: Rule[]) => Promise<void>;
+  onSave: (rules: Rule[], change: RulesChange) => Promise<void>;
   /** The page's own fixed error text for a refused save (replaces the editor's generic one). */
   error?: string | null;
   /** The page's own status line, e.g. "saved". */
@@ -35,6 +38,11 @@ export interface RulesEditorProps {
   unconfirmedAllows?: boolean;
   /** The rule tables of config.toml could not be read: every request asks until they are fixed. */
   unreadable?: boolean;
+  /**
+   * The level of the editor's own headings: 3 inside a section that has an h2 (desktop Settings),
+   * 2 right under the page's h1 (the server's rules page).
+   */
+  headingLevel?: 2 | 3;
 }
 
 const APPLIES: readonly Rule['applies'][] = ['read', 'write', 'read_write'];
@@ -43,10 +51,19 @@ const USER_EFFECTS: readonly Rule['effect'][] = ['allow', 'deny'];
 const same = (a: Rule, b: Rule): boolean =>
   a.instance === b.instance && a.target === b.target && a.applies === b.applies && a.effect === b.effect;
 
+/** An allow rule that covers writes: agents change Jira or Confluence without a question (D7). */
+const allowsWrites = (r: Rule): boolean => r.effect === 'allow' && r.applies !== 'read';
+
+/** Where the focus goes once the next render is on screen. */
+type FocusTarget = 'key' | 'table' | 'warning' | 'error' | 'effect' | 'submit';
+
 /**
  * The allow/deny rules editor (M18), shared by the desktop's Settings and the server's rules page:
  * admin rules read-only, the user's rules with a remove button each, and a form to add one. Props
  * only: the page decides how a list is saved. Every change saves the whole list at once.
+ *
+ * While a save runs the buttons are `aria-disabled` (not `disabled`), so the focus stays on them
+ * instead of falling back to the page body.
  */
 export function RulesEditor({
   admin,
@@ -58,6 +75,7 @@ export function RulesEditor({
   notice,
   unconfirmedAllows = false,
   unreadable = false,
+  headingLevel = 3,
 }: RulesEditorProps) {
   const t = useText().rules;
   const formId = useId();
@@ -65,38 +83,88 @@ export function RulesEditor({
   const [key, setKey] = useState('');
   const [applies, setApplies] = useState<Rule['applies']>('read');
   const [effect, setEffect] = useState<Rule['effect']>('allow');
-  const [local, setLocal] = useState<string | null>(null);
+  /** A refused add the editor decided itself (empty or bad key, repeated rule): about the key field. */
+  const [keyError, setKeyError] = useState<string | null>(null);
+  /** An allow-writes rule waiting for the explicit confirm step. */
+  const [confirmWrite, setConfirmWrite] = useState<Rule | null>(null);
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [focusNext, setFocusNext] = useState<FocusTarget | null>(null);
+  const keyRef = useRef<HTMLInputElement>(null);
+  const effectRef = useRef<HTMLSelectElement>(null);
+  const submitRef = useRef<HTMLButtonElement>(null);
+  const tableRef = useRef<HTMLTableElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const warningRef = useRef<HTMLDivElement>(null);
+  const errorRef = useRef<HTMLParagraphElement>(null);
+  const noticeRef = useRef<HTMLParagraphElement>(null);
 
   const chosen = instances.find((i) => i.alias === instance) ?? instances[0];
-  const off = readOnly || pending;
+  const Heading = headingLevel === 2 ? 'h2' : 'h3';
 
-  const save = async (rules: Rule[]): Promise<boolean> => {
+  const shownError = error ?? (failed ? t.save_failed : null);
+  // A local refusal replaces the page's last status line: "saved" next to "exists already" is wrong.
+  const shownNotice = keyError === null && shownError === null && confirmWrite === null ? (notice ?? null) : null;
+
+  useEffect(() => {
+    if (focusNext === null) return;
+    setFocusNext(null);
+    const target =
+      focusNext === 'key'
+        ? keyRef.current
+        : focusNext === 'table'
+          ? (tableRef.current ?? headingRef.current)
+          : focusNext === 'warning'
+            ? warningRef.current
+            : focusNext === 'effect'
+              ? effectRef.current
+              : focusNext === 'submit'
+                ? submitRef.current
+                : errorRef.current;
+    target?.focus();
+  }, [focusNext]);
+
+  // A new status line is scrolled into view: it sits under the form, often below the fold.
+  useEffect(() => {
+    if (shownNotice !== null) noticeRef.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [shownNotice]);
+
+  const save = async (rules: Rule[], change: RulesChange): Promise<boolean> => {
     setPending(true);
     setFailed(false);
     try {
-      await onSave(rules);
+      await onSave(rules, change);
       return true;
     } catch {
       // The page's own text (`error`) is set by the same save and is not in this closure yet:
       // the editor's fallback is decided when it renders.
       setFailed(true);
+      setFocusNext('error');
       return false;
     } finally {
       setPending(false);
     }
   };
 
-  const add = async () => {
-    if (chosen === undefined) return;
+  const refuse = (text: string) => {
+    setKeyError(text);
+    setFocusNext('key');
+  };
+
+  const saveNew = async (rule: Rule) => {
+    setConfirmWrite(null);
+    if (await save([...user.map((r) => r.rule), rule], 'add')) setKey('');
+  };
+
+  const add = () => {
+    if (chosen === undefined || pending || readOnly) return;
     const text = asciiUpper(key.trim());
     if (text === '') {
-      setLocal(t.key_required);
+      refuse(t.key_required);
       return;
     }
     if (!KEY_OK[chosen.product].test(text)) {
-      setLocal(t.key_invalid[chosen.product]);
+      refuse(t.key_invalid[chosen.product]);
       return;
     }
     const rule: Rule = {
@@ -106,19 +174,82 @@ export function RulesEditor({
       effect,
     };
     if (user.some((r) => same(r.rule, rule))) {
-      setLocal(t.duplicate);
+      refuse(t.duplicate);
       return;
     }
-    setLocal(null);
-    if (await save([...user.map((r) => r.rule), rule])) setKey('');
+    setKeyError(null);
+    if (allowsWrites(rule)) {
+      // D7: an allow rule over writes is saved only after an explicit second step.
+      setConfirmWrite(rule);
+      setFocusNext('warning');
+      return;
+    }
+    void saveNew(rule);
   };
 
-  const remove = (row: RuleRow) => {
-    setLocal(null);
-    void save(user.filter((r) => r.id !== row.id).map((r) => r.rule));
+  const remove = async (row: RuleRow) => {
+    if (pending || readOnly) return;
+    setKeyError(null);
+    setConfirmWrite(null);
+    if (await save(user.filter((r) => r.id !== row.id).map((r) => r.rule), 'remove')) setFocusNext('table');
   };
 
-  const shownError = local ?? error ?? (failed ? t.save_failed : null);
+  const confirmAll = () => {
+    if (pending || readOnly) return;
+    void save(
+      user.map((r) => r.rule),
+      'confirm',
+    );
+  };
+
+  // Changing the rule being confirmed drops the confirm step: it was about the old values.
+  const edited = <T,>(set: (v: T) => void) => (v: T) => {
+    set(v);
+    setConfirmWrite(null);
+  };
+
+  const keyErrorId = `${formId}-key-error`;
+  const busy = pending || undefined;
+  let warning: ReactNode = null;
+  if (confirmWrite !== null) {
+    const { kind, key: k } = splitTarget(confirmWrite.target);
+    warning = (
+      <div
+        ref={warningRef}
+        tabIndex={-1}
+        role="alert"
+        className="notice notice-warning rules-confirm"
+        id={`${formId}-confirm`}
+      >
+        <p>{t.write_allow_warning(`${t.kind[kind]} ${k}`, confirmWrite.instance)}</p>
+        <div className="actions">
+          <button
+            type="button"
+            className="danger"
+            aria-disabled={busy}
+            onClick={() => {
+              if (pending) return;
+              // The warning goes away: the Add button comes back and takes the focus.
+              setFocusNext('submit');
+              void saveNew(confirmWrite);
+            }}
+          >
+            {t.write_allow_confirm}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setConfirmWrite(null);
+              setFocusNext('effect');
+            }}
+          >
+            {t.write_allow_cancel}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="rules-editor">
       {unreadable ? (
@@ -129,35 +260,48 @@ export function RulesEditor({
       {unconfirmedAllows && !unreadable ? (
         <div className="notice notice-warning">
           <p>{t.unconfirmed}</p>
-          <button type="button" disabled={off} onClick={() => void save(user.map((r) => r.rule))}>
+          <button type="button" disabled={readOnly} aria-disabled={busy} onClick={confirmAll}>
             {t.confirm}
           </button>
         </div>
       ) : null}
-      <p>{t.intro}</p>
+      <p className="rules-intro">{t.intro}</p>
       {admin.length === 0 ? null : (
         <>
-          <h3>{t.admin_heading}</h3>
+          <Heading>{t.admin_heading}</Heading>
           <p>{t.admin_note}</p>
           <RuleTable rows={admin} label={t.admin_list_label} />
         </>
       )}
-      <h3>{t.user_heading}</h3>
+      <Heading ref={headingRef} tabIndex={-1}>
+        {t.user_heading}
+      </Heading>
       {user.length === 0 ? (
-        <p>{t.none}</p>
+        <div className="empty-hint">
+          <p>{t.none}</p>
+          <p className="field-hint">{t.none_hint}</p>
+        </div>
       ) : (
-        <RuleTable rows={user} label={t.user_list_label} onRemove={remove} disabled={off} />
+        <RuleTable
+          rows={user}
+          label={t.user_list_label}
+          onRemove={(r) => void remove(r)}
+          disabled={readOnly}
+          busy={pending}
+          tableRef={tableRef}
+        />
       )}
-      <h3>{t.add_heading}</h3>
+      <Heading>{t.add_heading}</Heading>
       {chosen === undefined ? (
         <p>{t.no_instances}</p>
       ) : (
         <form
           className="rules-add"
           aria-label={t.add_heading}
+          noValidate
           onSubmit={(e) => {
             e.preventDefault();
-            void add();
+            add();
           }}
         >
           <div className="field">
@@ -165,8 +309,8 @@ export function RulesEditor({
             <select
               id={`${formId}-instance`}
               value={chosen.alias}
-              disabled={off}
-              onChange={(e) => setInstance(e.target.value)}
+              disabled={readOnly}
+              onChange={(e) => edited(setInstance)(e.target.value)}
             >
               {instances.map((i) => (
                 <option key={i.alias} value={i.alias}>
@@ -178,22 +322,33 @@ export function RulesEditor({
           <div className="field">
             <label htmlFor={`${formId}-key`}>{t.field_key[chosen.product]}</label>
             <input
+              ref={keyRef}
               id={`${formId}-key`}
               type="text"
               value={key}
-              disabled={off}
+              disabled={readOnly}
               autoComplete="off"
               spellCheck={false}
-              onChange={(e) => setKey(e.target.value)}
+              aria-invalid={keyError === null ? undefined : true}
+              aria-describedby={keyError === null ? undefined : keyErrorId}
+              onChange={(e) => {
+                edited(setKey)(e.target.value);
+                setKeyError(null);
+              }}
             />
+            {keyError === null ? null : (
+              <p id={keyErrorId} role="alert" className="field-error">
+                {keyError}
+              </p>
+            )}
           </div>
           <div className="field">
             <label htmlFor={`${formId}-applies`}>{t.field_applies}</label>
             <select
               id={`${formId}-applies`}
               value={applies}
-              disabled={off}
-              onChange={(e) => setApplies(e.target.value as Rule['applies'])}
+              disabled={readOnly}
+              onChange={(e) => edited(setApplies)(e.target.value as Rule['applies'])}
             >
               {APPLIES.map((a) => (
                 <option key={a} value={a}>
@@ -205,10 +360,11 @@ export function RulesEditor({
           <div className="field">
             <label htmlFor={`${formId}-effect`}>{t.field_effect}</label>
             <select
+              ref={effectRef}
               id={`${formId}-effect`}
               value={effect}
-              disabled={off}
-              onChange={(e) => setEffect(e.target.value as Rule['effect'])}
+              disabled={readOnly}
+              onChange={(e) => edited(setEffect)(e.target.value as Rule['effect'])}
             >
               {USER_EFFECTS.map((x) => (
                 <option key={x} value={x}>
@@ -217,13 +373,22 @@ export function RulesEditor({
               ))}
             </select>
           </div>
-          <button type="submit" className="primary" disabled={off}>
-            {t.add}
-          </button>
+          {warning ?? (
+            <button ref={submitRef} type="submit" className="primary" disabled={readOnly} aria-disabled={busy}>
+              {t.add}
+            </button>
+          )}
         </form>
       )}
-      {shownError === null ? null : <p role="alert">{shownError}</p>}
-      {notice === undefined || notice === null ? null : <p role="status">{notice}</p>}
+      {shownError === null ? null : (
+        <p ref={errorRef} tabIndex={-1} role="alert" className="notice notice-danger rules-message">
+          {shownError}
+        </p>
+      )}
+      {/* The status region stays in the DOM (empty when silent), so a new line is announced. */}
+      <p ref={noticeRef} role="status" className={shownNotice === null ? undefined : 'notice notice-success rules-message'}>
+        {shownNotice}
+      </p>
     </div>
   );
 }
@@ -233,18 +398,25 @@ function RuleTable({
   label,
   onRemove,
   disabled = false,
+  busy = false,
+  tableRef,
 }: {
   rows: readonly RuleRow[];
   label: string;
   /** Absent for read-only rows: no actions column. */
   onRemove?: (row: RuleRow) => void;
+  /** Read-only: the remove buttons are off. */
   disabled?: boolean;
+  /** A save runs: the remove buttons are `aria-disabled` and keep the focus. */
+  busy?: boolean;
+  tableRef?: Ref<HTMLTableElement>;
 }) {
   const t = useText().rules;
   return (
     <div className="table-scroll">
-      <table className="rules">
-        <caption>{label}</caption>
+      <table className="rules" ref={tableRef} tabIndex={tableRef === undefined ? undefined : -1}>
+        {/* The heading above says the same: the caption is for screen readers only. */}
+        <caption className="visually-hidden">{label}</caption>
         <thead>
           <tr>
             <th scope="col">{t.col_instance}</th>
@@ -265,7 +437,9 @@ function RuleTable({
                     <>
                       {' '}
                       <Badge label={t.unknown_instance} tone="caution" />
-                      <p className="field-hint">{t.unknown_instance_hint}</p>
+                      <p className="field-hint">
+                        {onRemove === undefined ? t.unknown_instance_hint_read_only : t.unknown_instance_hint}
+                      </p>
                     </>
                   )}
                 </th>
@@ -279,8 +453,11 @@ function RuleTable({
                     <button
                       type="button"
                       disabled={disabled}
+                      aria-disabled={busy || undefined}
                       aria-label={t.remove_label(row.rule.target, row.rule.instance)}
-                      onClick={() => onRemove(row)}
+                      onClick={() => {
+                        if (!busy) onRemove(row);
+                      }}
                     >
                       {t.remove}
                     </button>

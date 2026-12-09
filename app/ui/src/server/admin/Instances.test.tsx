@@ -4,7 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadSession } from '../../shared/ipc/transport-http';
 import { RequireSession } from '../shell/RequireSession';
 import { en } from '../../shared/i18n/dict';
-import { adminError, dialogs, Instances } from './Instances';
+import { adminError, baseUrlError, dialogs, Instances, proxyOk } from './Instances';
+import { Rules } from './Rules';
 
 const ADMIN_TEXT = en.admin.instances;
 
@@ -96,8 +97,8 @@ describe('Instances', () => {
       .mockResolvedValueOnce(json(400, { error: { code: 'instance/invalid', message: 'x' } }));
     signedIn(['admin']);
     await flush();
-    fireEvent.change(screen.getByLabelText(ADMIN_TEXT.alias), { target: { value: 'a b' } });
-    fireEvent.change(screen.getByLabelText(ADMIN_TEXT.base_url), { target: { value: 'http://x.example.test' } });
+    fireEvent.change(screen.getByLabelText(ADMIN_TEXT.alias), { target: { value: 'ab' } });
+    fireEvent.change(screen.getByLabelText(ADMIN_TEXT.base_url), { target: { value: 'https://x.example.test' } });
     fireEvent.click(screen.getByRole('button', { name: ADMIN_TEXT.add }));
     await flush();
     expect(screen.getByRole('alert').textContent).toBe(ADMIN_TEXT.errors.invalid);
@@ -117,5 +118,98 @@ describe('Instances', () => {
     const [url, init] = fetchMock.mock.calls[1] as [string, RequestInit];
     expect([url, init.method]).toEqual(['/api/admin/instances/work', 'DELETE']);
     expect(screen.getByRole('status').textContent).toBe(ADMIN_TEXT.removed('work'));
+  });
+  it('checks the form before any request, with a message per field, and focuses the first bad one', async () => {
+    fetchMock.mockResolvedValue(json(200, [WORK]));
+    signedIn(['admin']);
+    await flush();
+    fireEvent.change(screen.getByLabelText(ADMIN_TEXT.alias), { target: { value: 'a b' } });
+    fireEvent.change(screen.getByLabelText(ADMIN_TEXT.base_url), { target: { value: 'http://x.example.test' } });
+    fireEvent.change(screen.getByLabelText(ADMIN_TEXT.proxy), { target: { value: 'http://proxy:8080' } });
+    fireEvent.click(screen.getByLabelText(ADMIN_TEXT.is_default));
+    fireEvent.click(screen.getByRole('button', { name: ADMIN_TEXT.add }));
+    await flush();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const alias = screen.getByLabelText(ADMIN_TEXT.alias);
+    expect(alias.getAttribute('aria-invalid')).toBe('true');
+    expect(document.activeElement).toBe(alias);
+    expect(screen.getByText(ADMIN_TEXT.errors.alias_invalid)).toBeTruthy();
+    expect(screen.getByText(ADMIN_TEXT.errors.url_https)).toBeTruthy();
+    expect(screen.getByText(ADMIN_TEXT.errors.proxy_invalid)).toBeTruthy();
+    expect(screen.getByText(ADMIN_TEXT.errors.default_taken('work', 'Jira'))).toBeTruthy();
+    // Says that no connection test is made.
+    expect(screen.getByText(ADMIN_TEXT.no_test)).toBeTruthy();
+  });
+
+  it('url_and_proxy_checks_follow_the_server', () => {
+    expect(baseUrlError('')).toBe('url_required');
+    expect(baseUrlError('jira.example.test')).toBe('url_https');
+    expect(baseUrlError('http://jira.example.test')).toBe('url_https');
+    expect(baseUrlError('https://')).toBe('url_invalid');
+    expect(baseUrlError('HTTPS://jira.example.test/ctx')).toBeNull();
+    for (const ok of ['', 'direct', 'DIRECT', 'proxy.example.test:8080', '[::1]:3128']) expect(proxyOk(ok)).toBe(true);
+    for (const bad of ['system', 'http://proxy:8080', 'user@proxy:1', 'proxy', 'proxy:99999', 'proxy:80/x']) {
+      expect(proxyOk(bad)).toBe(false);
+    }
+  });
+
+  it('shows product names and makes another instance the default without removing it', async () => {
+    const OTHER = { ...WORK, alias: 'work2', is_default: false };
+    fetchMock
+      .mockResolvedValueOnce(json(200, [WORK, OTHER]))
+      .mockResolvedValueOnce(json(200, { ...OTHER, is_default: true }))
+      .mockResolvedValue(json(200, [{ ...WORK, is_default: false }, { ...OTHER, is_default: true }]));
+    signedIn(['admin']);
+    await flush();
+    expect(screen.getByRole('columnheader', { name: ADMIN_TEXT.col_default })).toBeTruthy();
+    expect(screen.getAllByText('Jira').length).toBeGreaterThan(0);
+    expect(screen.queryByText('jira')).toBeNull();
+    // Only the instance that is not the default offers it.
+    expect(screen.getAllByRole('button', { name: /^Make .* the default/ })).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: ADMIN_TEXT.make_default_label('work2', 'Jira') }));
+    await flush();
+    const [url, init] = fetchMock.mock.calls[1] as [string, RequestInit];
+    expect([url, init.method]).toEqual(['/api/admin/instances/work2/default', 'POST']);
+    const status = screen.getByRole('status');
+    expect(status.textContent).toBe(ADMIN_TEXT.default_set('work2', 'Jira'));
+    expect(document.activeElement).toBe(status);
+    expect(screen.getAllByRole('button', { name: /^Make .* the default/ })).toHaveLength(1);
+    expect(screen.getByRole('button', { name: ADMIN_TEXT.make_default_label('work', 'Jira') })).toBeTruthy();
+  });
+
+  it('the_rules_section_reads_the_instances_again_after_an_add', async () => {
+    let added = false;
+    fetchMock.mockImplementation((url: string, init: RequestInit) => {
+      if (init.method === 'POST') {
+        added = true;
+        return Promise.resolve(json(201, { ...WORK, alias: 'wiki', product: 'confluence', is_default: false }));
+      }
+      if (url === '/api/admin/rules') return Promise.resolve(json(200, []));
+      const wiki = { ...WORK, alias: 'wiki', product: 'confluence', is_default: false };
+      return Promise.resolve(json(200, added ? [WORK, wiki] : [WORK]));
+    });
+    vi.mocked(loadSession).mockResolvedValue({
+      user: 'carol',
+      roles: ['admin'],
+      csrf_token: 'csrf-1',
+      expires_at: '2026-10-27T18:00:00Z',
+    });
+    render(
+      <RequireSession>
+        <Instances>
+          <Rules />
+        </Instances>
+      </RequireSession>,
+    );
+    await flush();
+    const options = () =>
+      Array.from((screen.getByLabelText(en.rules.field_instance) as HTMLSelectElement).options).map((o) => o.value);
+    expect(options()).toEqual(['work']);
+    fireEvent.change(screen.getByLabelText(ADMIN_TEXT.alias), { target: { value: 'wiki' } });
+    fireEvent.change(screen.getByLabelText(ADMIN_TEXT.product), { target: { value: 'confluence' } });
+    fireEvent.change(screen.getByLabelText(ADMIN_TEXT.base_url), { target: { value: 'https://wiki.example.test' } });
+    fireEvent.click(screen.getByRole('button', { name: ADMIN_TEXT.add }));
+    await flush();
+    expect(options()).toEqual(['work', 'wiki']);
   });
 });

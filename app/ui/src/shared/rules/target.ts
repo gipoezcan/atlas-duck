@@ -1,3 +1,5 @@
+import type { Dict } from '../i18n';
+
 /** What a rule's target names: a Jira project or a Confluence space (decided by the instance's product). */
 export type Kind = 'jira' | 'confluence';
 
@@ -23,4 +25,9 @@ export function splitTarget(target: string): { kind: Kind; key: string } {
   return target.startsWith(PREFIX.jira)
     ? { kind: 'jira', key: target.slice(PREFIX.jira.length) }
     : { kind: 'confluence', key: target.replace(/^confluence_space:/, '') };
+}
+
+/** The status line after a saved change of the user's rules, by what the change did (M18 D14/D16). */
+export function rulesNoticeText(t: Dict, change: 'add' | 'remove' | 'confirm'): string {
+  return change === 'add' ? t.rules.added : change === 'remove' ? t.rules.removed : t.rules.confirmed;
 }

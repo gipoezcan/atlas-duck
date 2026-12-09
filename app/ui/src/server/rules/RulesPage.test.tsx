@@ -72,7 +72,7 @@ describe('RulesPage', () => {
     expect((init.headers as Record<string, string>)['X-CSRF-Token']).toBe('csrf-1');
     expect(JSON.parse(init.body as string)).toEqual({ rules: [ABC, ZED] });
     // The answer is the new list.
-    expect(screen.getByText(T.saved)).toBeTruthy();
+    expect(screen.getByText(T.added)).toBeTruthy();
     expect(screen.getByRole('button', { name: T.remove_label('jira_project:ZED', 'work') })).toBeTruthy();
   });
 
@@ -146,7 +146,7 @@ describe('RulesPage', () => {
     expect(JSON.parse((puts[0] as [string, RequestInit])[1].body as string)).toEqual({ rules: [ABC] });
     // The answer says the list is recorded now: the warning is gone.
     expect(screen.queryByText(T.unconfirmed)).toBeNull();
-    expect(screen.getByText(T.saved)).toBeTruthy();
+    expect(screen.getByText(T.confirmed)).toBeTruthy();
   });
 
   it('says so when the rules in config.toml could not be read', async () => {
