@@ -341,15 +341,18 @@ async fn docs_root(headers: HeaderMap) -> Response {
     static_files::docs_redirect(pref_routes::accept_language(&headers))
 }
 
-async fn docs_miss() -> Response {
-    static_files::not_found()
+async fn docs_miss(
+    State(st): State<AppState>,
+    axum::extract::Path((lang, _, _)): axum::extract::Path<(String, String, String)>,
+) -> Response {
+    static_files::docs_not_found(&st.web, &lang).await
 }
 
 async fn docs_add_slash(
     State(st): State<AppState>,
     axum::extract::Path(lang): axum::extract::Path<String>,
 ) -> Response {
-    static_files::docs_add_slash(&st.web, &lang)
+    static_files::docs_add_slash(&st.web, &lang).await
 }
 
 async fn docs_lang_root(

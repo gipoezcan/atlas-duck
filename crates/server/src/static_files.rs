@@ -206,9 +206,9 @@ pub fn docs_redirect(lang: Lang) -> Response {
 
 /// `GET /docs/{lang}` (no slash): the guide's relative links need the slash, so a known language
 /// is sent there.
-pub fn docs_add_slash(dir: &WebDir, lang: &str) -> Response {
+pub async fn docs_add_slash(dir: &WebDir, lang: &str) -> Response {
     if !dir.1.has_lang(lang) {
-        return not_found();
+        return docs_not_found(dir, lang).await;
     }
     let mut r = Response::new(Body::empty());
     *r.status_mut() = StatusCode::MOVED_PERMANENTLY;
@@ -224,7 +224,7 @@ pub fn docs_add_slash(dir: &WebDir, lang: &str) -> Response {
 /// `GET /docs/{lang}/` (`page` = `None`: the index) and `/docs/{lang}/{page}`.
 pub async fn docs_page(dir: &WebDir, lang: &str, page: Option<&str>) -> Response {
     let Some(file_name) = dir.1.file(lang, page.unwrap_or("index")) else {
-        return not_found();
+        return docs_not_found(dir, lang).await;
     };
     file(
         &dir.0.join("docs").join(lang).join(file_name),
@@ -232,6 +232,27 @@ pub async fn docs_page(dir: &WebDir, lang: &str, page: Option<&str>) -> Response
         DOCS_CACHE,
     )
     .await
+}
+
+/// A `/docs` page no manifest names: the guide's generated `404.html` (links to the guide's index
+/// and the app) in `lang`, or in the first language when `lang` is not one; the plain 404 when the
+/// guide is not there.
+pub async fn docs_not_found(dir: &WebDir, lang: &str) -> Response {
+    let lang = DOC_LANGS
+        .into_iter()
+        .find(|l| *l == lang && dir.1.has_lang(l))
+        .or_else(|| DOC_LANGS.into_iter().find(|l| dir.1.has_lang(l)));
+    let Some(lang) = lang else {
+        return not_found();
+    };
+    let mut r = file(
+        &dir.0.join("docs").join(lang).join("404.html"),
+        "404.html",
+        "no-store",
+    )
+    .await;
+    *r.status_mut() = StatusCode::NOT_FOUND;
+    r
 }
 
 /// `GET /docs/{lang}/assets/{name}`.

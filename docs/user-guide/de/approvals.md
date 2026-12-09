@@ -28,13 +28,13 @@ Die Anfragen sind nach Sitzung gruppiert, sodass Sie sehen, welcher Lauf eines A
 - wie lange die Anfrage schon wartet;
 - Warnungen: „veraltet“ (die Revision hat sich geändert, nachdem Sie die Anfrage geöffnet haben; öffnen Sie sie erneut), „Vorsicht“ (siehe [Ungeprüfter Text](approvals#unverified-text)), „mögliches Duplikat“ und „ähnliche Anfrage“ (eine frühere Anfrage desselben Agenten sieht gleich aus).
 
-Mit „Öffnen“ sehen Sie sich eine Anfrage an. Mit „auswählen“ nehmen Sie eine Zeile in eine [Sammelentscheidung](approvals#batch-decisions) auf, mit „alle der Sitzung auswählen“ alle Zeilen einer Sitzung.
+Mit „Prüfen“ sehen Sie sich eine Anfrage an. Mit „auswählen“ nehmen Sie eine Zeile in eine [Sammelentscheidung](approvals#batch-decisions) auf, mit „alle der Sitzung auswählen“ alle Zeilen einer Sitzung.
 
 Eine Anfrage, die niemand entscheidet, läuft ab. Der Agent erhält dann `expired`.
 
 ## Eine Anfrage lesen {#reading-a-request}
 
-Das Öffnen einer Anfrage füllt den Bereich „Anfragedetails“. Zunächst bietet er nur „Vorschau öffnen“ an. Erst das Öffnen der Vorschau macht eine Entscheidung möglich: Sie entscheiden über das, was Sie gesehen haben.
+Solange Sie keine Anfrage gewählt haben, steht im Bereich „Anfragedetails“ nur „Wählen Sie eine Anfrage aus, um ihre Details zu sehen“. „Prüfen“ zeigt dort die gewählte Anfrage. Zunächst bietet der Bereich nur „Vorschau öffnen“ an. Erst das Öffnen der Vorschau macht eine Entscheidung möglich: Sie entscheiden über das, was Sie gesehen haben.
 
 Der Bereich hat vier Registerkarten:
 
@@ -69,9 +69,9 @@ Welche Schaltflächen erscheinen, hängt von der Klasse der Anfrage ab:
 | Anfrage | Schaltflächen | Was geschieht |
 | --- | --- | --- |
 | Schreiben | „Freigeben“ | atlas-duck führt die Änderung aus. |
-| Lesen | „Übergeben“ | Die Daten, die die Instanz geliefert hat, gehen an den Agenten. |
-| Skript | „Übergeben“ | Das Endergebnis des Skripts geht an den Agenten. |
-| Lesen, das mit einem HTTP-Fehler fehlgeschlagen ist | „Übergeben“ oder „Nur Status übergeben“ | Der Agent erhält `failed` (Exit 6) mit dem HTTP-Status, mit dem Text des Fehlers („Übergeben“) oder ohne ihn („Nur Status übergeben“). |
+| Lesen | „An Agent übergeben“ | Die Daten, die die Instanz geliefert hat, gehen an den Agenten. |
+| Skript | „An Agent übergeben“ | Das Endergebnis des Skripts geht an den Agenten. |
+| Lesen, das mit einem HTTP-Fehler fehlgeschlagen ist | „An Agent übergeben“ oder „Nur Status übergeben“ | Der Agent erhält `failed` (Exit 6) mit dem HTTP-Status, mit dem Text des Fehlers („An Agent übergeben“) oder ohne ihn („Nur Status übergeben“). |
 | Lesen, das ohne HTTP-Antwort fehlgeschlagen oder zu groß war | „Ergebnis übergeben“ | Der Agent erhält `failed` (Exit 6) mit der Ergebnisklasse (`result_too_large`, `upstream_network` oder `upstream_unavailable`) und einer festen Meldung; kein HTTP-Status und keine Größe. |
 | Jede | „Ablehnen“ | Der Agent erhält `denied` (Exit 3) und Ihre Begründung. |
 
@@ -85,7 +85,7 @@ Zum Ablehnen öffnet „Ablehnen“ das Formular „Diese Anfrage ablehnen“. G
 
 Sie können ändern, was ausgeführt wird, oder Teile dessen zurückhalten, was übergeben wird. Beides erzeugt eine neue Revision der Anfrage. atlas-duck ändert die alte Revision nie.
 
-**Einen Schreibzugriff bearbeiten.** „Vor der Freigabe bearbeiten“ zeigt die Parameter als Felder. Felder, die das Ziel nennen, tragen den Hinweis „schreibgeschützt: zum Ändern des Ziels ablehnen“; ist das Ziel falsch, lehnen Sie ab und lassen den Agenten neu anfragen. Fehlende Pflichtfelder stehen unter „Fehlende Pflichtfelder“. „Bearbeiten und freigeben“ sendet Ihre Änderung, „Änderungen verwerfen“ verwirft sie. Eine Bearbeitung ergibt eine neue Revision: Öffnen Sie deren Vorschau, prüfen Sie sie und geben Sie sie dann in einem zweiten Schritt frei. Solange Änderungen nicht gesendet sind, bleibt „Freigeben“ deaktiviert („Ungesendete Änderungen…“).
+**Einen Schreibzugriff bearbeiten.** „Vor der Freigabe bearbeiten“ zeigt die Parameter als Felder. Felder, die das Ziel nennen, tragen den Hinweis „schreibgeschützt: zum Ändern des Ziels ablehnen“; ist das Ziel falsch, lehnen Sie ab und lassen den Agenten neu anfragen. Fehlende Pflichtfelder stehen unter „Fehlende Pflichtfelder“. „Überarbeitete Anfrage erstellen“ sendet Ihre Änderung als neue Revision, „Änderungen verwerfen“ verwirft sie. Freigegeben ist damit noch nichts: Öffnen Sie die Vorschau der neuen Revision, prüfen Sie sie und geben Sie sie dann in einem zweiten Schritt frei. Solange Änderungen nicht gesendet sind, bleibt „Freigeben“ deaktiviert („Ungesendete Änderungen…“).
 
 **Ein Lesen oder ein Skriptergebnis schwärzen.** „Vor der Übergabe schwärzen“ zeigt den Kandidaten, also die Daten, die an den Agenten gingen, als Baum. Sie können:
 
@@ -95,7 +95,7 @@ Sie können ändern, was ausgeführt wird, oder Teile dessen zurückhalten, was 
 - eine Voreinstellung wählen: „Nur Status übergeben“ oder „Nur Fehlerklasse behalten“;
 - mit „Alle Schwärzungen entfernen“ von vorn beginnen.
 
-„Übergeben“ sendet die Schwärzungen und erzeugt eine neue Revision. Öffnen Sie sie, prüfen Sie, was der Agent erhielte („Übergebene Größe“ nennt die Zahl der Bytes), und übergeben Sie sie dann.
+„Geschwärzte Revision erstellen“ sendet die Schwärzungen und erzeugt eine neue Revision; übergeben ist damit noch nichts. Öffnen Sie sie, prüfen Sie, was der Agent erhielte („Übergebene Größe“ nennt die Zahl der Bytes), und übergeben Sie sie dann.
 
 Kommt der Text, den Sie maskieren wollen, auch an anderer Stelle vor, sagt atlas-duck Ihnen, wo. „Trotzdem übergeben: Die anderen Vorkommen bleiben in dem, was der Agent erhält“ ist Ihre ausdrückliche Entscheidung, sie stehen zu lassen.
 
