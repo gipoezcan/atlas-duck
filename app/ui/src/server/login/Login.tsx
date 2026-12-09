@@ -1,12 +1,14 @@
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
 
-import type { Dict } from '../../shared/i18n';
+import type { Dict, Lang } from '../../shared/i18n';
 import { useLang, useText } from '../../shared/i18n/context';
 import { en } from '../../shared/i18n/dict';
 
 import { BrandMark } from '../../shared/BrandMark';
 import { nav } from '../shell/RequireSession';
 import { docsHref, serverTarget } from '../shell/ServerHelp';
+import { useServerLangPref } from '../shell/ServerLangRoot';
+import { writeLocalLang } from './localLang';
 
 const HOME = '/approvals';
 
@@ -27,8 +29,9 @@ export function loginError(code: string | undefined, retryAfterS: number | null,
   const l = t.server.login;
   switch (code) {
     case 'auth/invalid_credentials':
-    case 'auth/empty_password':
       return l.invalid_credentials;
+    case 'auth/empty_password':
+      return l.password_missing;
     case 'auth/rate_limited':
       return l.rate_limited(Math.max(1, Math.ceil((retryAfterS ?? 60) / 60)));
     case 'auth/directory_unavailable':
@@ -56,18 +59,86 @@ async function codeOf(res: Response): Promise<string | undefined> {
   return undefined;
 }
 
+type Field = 'username' | 'password';
+
+/** The EN/DE switch of the sign-in card: no session yet, so the choice is kept in this browser. */
+function LoginLang() {
+  const t = useText();
+  const lang = useLang();
+  const pref = useServerLangPref();
+  if (pref === null) return null;
+  const choose = (l: Lang) => {
+    writeLocalLang(l);
+    pref.setPref(l);
+  };
+  const options: { lang: Lang; text: string; short: string }[] = [
+    { lang: 'en', text: t.common.lang_en, short: 'EN' },
+    { lang: 'de', text: t.common.lang_de, short: 'DE' },
+  ];
+  return (
+    <div role="group" aria-label={t.common.language} className="login-lang">
+      {options.map((o) => (
+        <button
+          key={o.lang}
+          type="button"
+          className="ghost"
+          lang={o.lang}
+          aria-label={o.text}
+          aria-pressed={lang === o.lang}
+          onClick={() => choose(o.lang)}
+        >
+          {o.short}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function Login({ next }: { next: string | null }) {
   const t = useText();
   const lang = useLang();
+  const l = t.server.login;
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [missing, setMissing] = useState<ReadonlySet<Field>>(new Set());
   const [busy, setBusy] = useState(false);
+  // A second submit while one is in flight is ignored; the button stays focusable (A7), so focus
+  // never falls to <body> while the request runs.
+  const inFlight = useRef(false);
+  const userRef = useRef<HTMLInputElement>(null);
+  const passRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    userRef.current?.focus();
+  }, []);
+  // The tab title follows the page language (the static <title> is English).
+  useEffect(() => {
+    document.title = l.title;
+  }, [l.title]);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
+    if (inFlight.current) return;
+    const empty = new Set<Field>();
+    if (username.trim() === '') empty.add('username');
+    if (password === '') empty.add('password');
+    setMissing(empty);
+    if (empty.size > 0) {
+      setError(null);
+      (empty.has('username') ? userRef : passRef).current?.focus();
+      return;
+    }
+    inFlight.current = true;
     setBusy(true);
     setError(null);
+    const failed = (text: string) => {
+      inFlight.current = false;
+      setBusy(false);
+      setError(text);
+      // The password was cleared: the next try starts there.
+      passRef.current?.focus();
+    };
     let res: Response;
     try {
       res = await fetch('/api/login', {
@@ -78,8 +149,7 @@ export function Login({ next }: { next: string | null }) {
       });
     } catch {
       setPassword('');
-      setBusy(false);
-      setError(t.server.login.failed);
+      failed(l.failed);
       return;
     }
     // The password never outlives the attempt.
@@ -89,47 +159,71 @@ export function Login({ next }: { next: string | null }) {
       return;
     }
     const retry = Number(res.headers.get('Retry-After'));
-    setError(loginError(await codeOf(res), Number.isFinite(retry) && retry > 0 ? retry : null, t));
-    setBusy(false);
+    failed(loginError(await codeOf(res), Number.isFinite(retry) && retry > 0 ? retry : null, t));
   };
+
+  const fieldError = (field: Field) =>
+    missing.has(field) ? (
+      // Outside its label: read once, as the field's description, not also as part of its name.
+      <span id={`login-${field}-error`} className="field-error login-field-error">
+        {field === 'username' ? l.username_missing : l.password_missing}
+      </span>
+    ) : null;
 
   return (
     <main id="main" tabIndex={-1} className="window window-login">
-      <p className="brand auth-brand">
-        <BrandMark />
-        atlas-duck
-      </p>
-      <h1>{t.server.login.title}</h1>
-      <form className="server-form" onSubmit={(e) => void submit(e)}>
+      <div className="login-top">
+        <p className="brand auth-brand">
+          <BrandMark />
+          atlas-duck
+        </p>
+        <LoginLang />
+      </div>
+      <h1>{l.title}</h1>
+      <form className="server-form" noValidate onSubmit={(e) => void submit(e)}>
         <label>
-          {t.server.login.username}
+          {l.username}
           <input
+            ref={userRef}
             name="username"
             autoComplete="username"
             value={username}
-            onChange={(e) => setUsername(e.target.value)}
+            onChange={(e) => {
+              setUsername(e.target.value);
+              if (missing.has('username')) setMissing((m) => new Set([...m].filter((f) => f !== 'username')));
+            }}
             required
+            aria-invalid={missing.has('username') || undefined}
+            aria-describedby={missing.has('username') ? 'login-username-error' : undefined}
           />
         </label>
+        {fieldError('username')}
         <label>
-          {t.server.login.password}
+          {l.password}
           <input
+            ref={passRef}
             name="password"
             type="password"
             autoComplete="current-password"
             value={password}
-            onChange={(e) => setPassword(e.target.value)}
+            onChange={(e) => {
+              setPassword(e.target.value);
+              if (missing.has('password')) setMissing((m) => new Set([...m].filter((f) => f !== 'password')));
+            }}
             required
+            aria-invalid={missing.has('password') || undefined}
+            aria-describedby={missing.has('password') ? 'login-password-error' : undefined}
           />
         </label>
-        <button type="submit" className="primary" disabled={busy}>
-          {t.server.login.submit}
+        {fieldError('password')}
+        <button type="submit" className="primary" aria-disabled={busy || undefined}>
+          {l.submit}
         </button>
         {error !== null ? <p role="alert" className="notice notice-danger">{error}</p> : null}
       </form>
       <p className="auth-help">
         <a href={docsHref(lang, serverTarget('/login'))} target="_blank" rel="noreferrer">
-          {t.server.login.help}
+          {l.help}
         </a>
       </p>
     </main>

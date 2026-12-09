@@ -11,7 +11,9 @@ export const server: Dict['server'] = {
     rate_limited: (minutes) =>
       `Zu viele Versuche. Versuchen Sie es in ${minutes} ${minutes === 1 ? 'Minute' : 'Minuten'} erneut.`,
     directory_unavailable: 'Das Verzeichnis ist nicht erreichbar. Versuchen Sie es später erneut.',
-    not_permitted: 'Ihr Konto darf atlas-duck nicht verwenden.',
+    not_permitted: 'Ihr Konto darf atlas-duck nicht verwenden. Bitten Sie Ihren Administrator um Zugang.',
+    username_missing: 'Geben Sie Ihren Benutzernamen ein.',
+    password_missing: 'Geben Sie Ihr Passwort ein.',
     failed: 'Die Anmeldung ist fehlgeschlagen. Versuchen Sie es erneut.',
   },
   header: {
@@ -138,7 +140,10 @@ export const server: Dict['server'] = {
     unverified: 'ungeprüft, von der App gewählt',
     returns_to: 'Nach Ihrer Antwort kehren Sie zurück zu',
     scopes: 'Die App möchte',
-    read_always: 'Immer enthalten.',
+    read_always: 'immer enthalten',
+    error_title: 'Die App konnte nicht verbunden werden',
+    back: 'Zurück zu atlas-duck',
+    help: 'Hilfe zum Verbinden von Apps',
     scope_text: {
       read: 'Jira- und Confluence-Daten lesen, die Sie lesen können, nachdem Sie sie freigegeben haben.',
       propose_write: 'Änderungen vorschlagen. Jede Änderung braucht hier weiterhin Ihre Freigabe.',

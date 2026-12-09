@@ -1,9 +1,22 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { nav } from '../shell/RequireSession';
 import { en } from '../../shared/i18n/dict';
+import { de } from '../../shared/i18n/dict';
+import { ServerLangRoot } from '../shell/ServerLangRoot';
+import { LOCAL_LANG_KEY, LocalLang } from './localLang';
 import { Login, loginError, safeNext } from './Login';
+
+function inRoot(node: ReactNode) {
+  return render(
+    <ServerLangRoot>
+      <LocalLang />
+      {node}
+    </ServerLangRoot>,
+  );
+}
 
 const LOGIN_TEXT = en.server.login;
 
@@ -33,6 +46,7 @@ describe('Login', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+    localStorage.clear();
   });
 
   it('links_to_the_sign_in_help_in_the_page_language', () => {
@@ -59,8 +73,9 @@ describe('Login', () => {
       'The directory cannot be reached. Try again later.',
     );
     expect(loginError('auth/not_permitted', null)).toBe(
-      'Your account is not permitted to use atlas-duck.',
+      'Your account is not permitted to use atlas-duck. Ask your administrator for access.',
     );
+    expect(loginError('auth/empty_password', null)).toBe(LOGIN_TEXT.password_missing);
     expect(loginError(undefined, null)).toBe(LOGIN_TEXT.failed);
   });
 
@@ -99,5 +114,110 @@ describe('Login', () => {
     render(<Login next="//evil.example/x" />);
     await signIn();
     expect(assign).toHaveBeenCalledWith('/approvals');
+  });
+
+  it('focuses_the_username_on_load_and_titles_the_tab', () => {
+    render(<Login next={null} />);
+    expect(document.activeElement).toBe(screen.getByLabelText(LOGIN_TEXT.username));
+    expect(document.title).toBe(LOGIN_TEXT.title);
+  });
+
+  it('empty_fields_get_inline_texts_and_nothing_is_sent', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    render(<Login next={null} />);
+    const user = screen.getByLabelText(LOGIN_TEXT.username, { selector: 'input' });
+    const pw = screen.getByLabelText(LOGIN_TEXT.password, { selector: 'input' });
+    // No native validation bubble in the browser's language (A9).
+    expect(user.closest('form')?.noValidate).toBe(true);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: LOGIN_TEXT.submit }));
+      await Promise.resolve();
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(user.getAttribute('aria-invalid')).toBe('true');
+    expect(document.getElementById(user.getAttribute('aria-describedby') ?? '')?.textContent).toBe(
+      LOGIN_TEXT.username_missing,
+    );
+    expect(pw.getAttribute('aria-invalid')).toBe('true');
+    expect(document.getElementById(pw.getAttribute('aria-describedby') ?? '')?.textContent).toBe(
+      LOGIN_TEXT.password_missing,
+    );
+    expect(document.activeElement).toBe(user);
+    // Typing clears that field's text; the other one stays.
+    fireEvent.change(user, { target: { value: 'alice' } });
+    expect(user.getAttribute('aria-invalid')).toBeNull();
+    expect(screen.queryByText(LOGIN_TEXT.username_missing)).toBeNull();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: LOGIN_TEXT.submit }));
+      await Promise.resolve();
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(pw);
+  });
+
+  it('a_failed_attempt_keeps_the_button_and_puts_focus_in_the_password', async () => {
+    let finish: (r: Response) => void = () => undefined;
+    const fetchMock = vi.fn(
+      () =>
+        new Promise<Response>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    render(<Login next={null} />);
+    fireEvent.change(screen.getByLabelText(LOGIN_TEXT.username), { target: { value: 'bob' } });
+    fireEvent.change(screen.getByLabelText(LOGIN_TEXT.password), { target: { value: PW } });
+    const button = screen.getByRole('button', { name: LOGIN_TEXT.submit }) as HTMLButtonElement;
+    button.focus();
+    await act(async () => {
+      fireEvent.click(button);
+      await Promise.resolve();
+    });
+    // A7: busy, but never disabled, so focus does not fall to <body>; a second submit is ignored.
+    expect(button.disabled).toBe(false);
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    expect(document.activeElement).toBe(button);
+    await act(async () => {
+      fireEvent.click(button);
+      await Promise.resolve();
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      finish(answer(401, { error: { code: 'auth/invalid_credentials', message: 'x' } }));
+      for (let i = 0; i < 20; i++) await Promise.resolve();
+    });
+    expect(screen.getByRole('alert').textContent).toBe(LOGIN_TEXT.invalid_credentials);
+    expect(button.getAttribute('aria-disabled')).toBeNull();
+    expect(document.activeElement).toBe(screen.getByLabelText(LOGIN_TEXT.password));
+  });
+
+  it('the_language_switch_changes_the_page_and_is_remembered_in_this_browser', () => {
+    const first = inRoot(<Login next={null} />);
+    const group = screen.getByRole('group', { name: en.common.language });
+    expect(group).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: de.common.lang_de }));
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(de.server.login.title);
+    expect(document.title).toBe(de.server.login.title);
+    expect(screen.getByRole('button', { name: de.common.lang_de }).getAttribute('aria-pressed')).toBe('true');
+    expect(localStorage.getItem(LOCAL_LANG_KEY)).toBe('de');
+    first.unmount();
+    // The next visit starts in German.
+    inRoot(<Login next={null} />);
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(de.server.login.title);
+    // Nothing but the language is kept.
+    expect(localStorage.length).toBe(1);
+  });
+
+  it('blocked_storage_still_switches_the_page', () => {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('blocked');
+    });
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new Error('blocked');
+    });
+    inRoot(<Login next={null} />);
+    fireEvent.click(screen.getByRole('button', { name: de.common.lang_de }));
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(de.server.login.title);
   });
 });

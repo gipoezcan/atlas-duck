@@ -24,8 +24,9 @@ export function browserLocale(): string | undefined {
 
 /**
  * The language of a server page (M15 T4, PD-291, PD-295): `auto` until `RequireSession` hands it
- * the user's stored preference (`/api/session`), resolved against the browser's language. The
- * login page has no session and follows the browser. Nothing is kept in browser storage.
+ * the user's stored preference (`/api/session`), resolved against the browser's language. Pages
+ * without a session (login, the consent error page) follow the language chosen on the sign-in card
+ * (`login/localLang.ts`, the only thing kept in browser storage), else the browser.
  */
 export function ServerLangRoot({ children }: { children: ReactNode }) {
   const [pref, setPref] = useState<LangPref>('auto');

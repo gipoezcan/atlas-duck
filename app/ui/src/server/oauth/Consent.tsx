@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react';
 
 import type { Dict } from '../../shared/i18n';
-import { useText } from '../../shared/i18n/context';
+import { useLang, useText } from '../../shared/i18n/context';
 import { en } from '../../shared/i18n/dict';
 import { own } from '../../shared/text/own';
 import { api, type ConsentDetails, isConsentDetails, isConsentRedirect } from '../http';
 import { BrandMark } from '../../shared/BrandMark';
 import { nav } from '../shell/RequireSession';
-import { ServerHelpLink } from '../shell/ServerHelp';
+import { docsHref, serverTarget } from '../shell/ServerHelp';
 
 /** The fixed text for an `?error=<code>` of the error page (never the code itself). */
 export function errorText(code: string, t: Dict = en): string {
@@ -37,6 +37,21 @@ export function safeRedirect(raw: string): string | null {
   return u.protocol === 'http:' || u.protocol === 'https:' ? u.toString() : null;
 }
 
+/**
+ * Where the answer returns (C10): the host alone for `https` on its default port, else scheme,
+ * host and port (`http://127.0.0.1:53682`), so a loopback port or a plain `http` is visible.
+ */
+export function redirectLabel(uri: string, host: string): string {
+  let u: URL;
+  try {
+    u = new URL(uri);
+  } catch {
+    return host;
+  }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') return host;
+  return u.protocol === 'https:' ? u.host : u.origin;
+}
+
 /** The scopes to send: what is checked, never more than was requested, `read` always. */
 export function chosenScopes(requested: readonly string[], checked: ReadonlySet<string>): string[] {
   return requested.filter((s) => s === 'read' || checked.has(s));
@@ -55,20 +70,50 @@ function requestError(code: string | null): ConsentErrorKey {
   }
 }
 
-/** The error page (`/oauth/consent?error=<code>`): fixed texts, no request to the server. */
-export function ConsentError({ code }: { code: string }) {
+/** The tab title, in the page language (the static <title> is English). */
+function useTitle(heading: string) {
+  useEffect(() => {
+    document.title = `atlas-duck: ${heading}`;
+  }, [heading]);
+}
+
+/**
+ * The card's foot (A16, C8): the labelled help link, and a way back to atlas-duck when the request
+ * ended here (not while it waits for an answer: Deny is the way out then).
+ */
+function ConsentFoot({ back }: { back: boolean }) {
   const t = useText();
+  const lang = useLang();
+  return (
+    <p className="auth-help consent-foot">
+      {back ? <a href="/approvals">{t.server.consent.back}</a> : null}
+      <a href={docsHref(lang, serverTarget('/oauth/consent'))} target="_blank" rel="noreferrer">
+        {t.server.consent.help}
+      </a>
+    </p>
+  );
+}
+
+/**
+ * The error page (`/oauth/consent?error=<code>`): fixed texts, no request to the server. `brand`
+ * when it stands alone, without the header of a signed-in page.
+ */
+export function ConsentError({ code, brand = false }: { code: string; brand?: boolean }) {
+  const t = useText();
+  useTitle(t.server.consent.error_title);
   return (
     <main id="main" tabIndex={-1} className="window window-consent">
-      <p className="brand auth-brand">
-        <BrandMark />
-        atlas-duck
-      </p>
-      <h1>{t.server.consent.title}</h1>
-      <ServerHelpLink path="/oauth/consent" label={t.server.consent.title} />
+      {brand ? (
+        <p className="brand auth-brand">
+          <BrandMark />
+          atlas-duck
+        </p>
+      ) : null}
+      <h1>{t.server.consent.error_title}</h1>
       <p role="alert" className="notice notice-danger">
         {errorText(code, t)}
       </p>
+      <ConsentFoot back />
     </main>
   );
 }
@@ -126,14 +171,14 @@ export function Consent({ req }: { req: string }) {
       return next;
     });
 
+  // The request is over (unknown, answered, expired) when it never loaded.
+  const ended = details === null && errorKey !== null;
+  const heading = ended ? t.server.consent.error_title : t.server.consent.title;
+  useTitle(heading);
+
   return (
     <main id="main" tabIndex={-1} className="window window-consent">
-      <p className="brand auth-brand">
-        <BrandMark />
-        atlas-duck
-      </p>
-      <h1>{t.server.consent.title}</h1>
-      <ServerHelpLink path="/oauth/consent" label={t.server.consent.title} />
+      <h1>{heading}</h1>
       {errorKey !== null ? (
         <p role="alert" className="notice notice-danger">
           {t.server.consent.errors[errorKey]}
@@ -151,7 +196,8 @@ export function Consent({ req }: { req: string }) {
             <span className="muted">({t.server.consent.unverified})</span>
           </p>
           <p>
-            {t.server.consent.returns_to} <strong>{details.redirect_host}</strong>.
+            {t.server.consent.returns_to}{' '}
+            <strong className="consent-redirect">{redirectLabel(details.redirect_uri, details.redirect_host)}</strong>.
           </p>
           <fieldset>
             <legend>{t.server.consent.scopes}</legend>
@@ -162,9 +208,13 @@ export function Consent({ req }: { req: string }) {
                   checked={s.name === 'read' || checked.has(s.name)}
                   disabled={s.name === 'read' || busy}
                   onChange={() => toggle(s.name)}
-                />{' '}
-                <strong>{s.name}</strong>: {own(t.server.consent.scope_text, s.name) ?? s.text}
-                {s.name === 'read' ? <span className="muted"> {t.server.consent.read_always}</span> : null}
+                />
+                {/* One text item next to the box (C6): name, note and colon never split apart. */}
+                <span className="consent-scope-text">
+                  <strong>{s.name}</strong>
+                  {s.name === 'read' ? <span className="muted"> ({t.server.consent.read_always})</span> : null}:{' '}
+                  {own(t.server.consent.scope_text, s.name) ?? s.text}
+                </span>
               </label>
             ))}
           </fieldset>
@@ -179,6 +229,7 @@ export function Consent({ req }: { req: string }) {
           </div>
         </>
       ) : null}
+      <ConsentFoot back={ended} />
     </main>
   );
 }

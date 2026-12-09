@@ -5,7 +5,7 @@ import uiLinks from '../../../../../docs/user-guide/ui-links.json';
 import { isConsentDetails, isConsentRedirect } from '../http';
 import { nav } from '../shell/RequireSession';
 import { en } from '../../shared/i18n/dict';
-import { chosenScopes, Consent, ConsentError, errorText, safeRedirect } from './Consent';
+import { chosenScopes, Consent, ConsentError, errorText, redirectLabel, safeRedirect } from './Consent';
 
 const CONSENT_TEXT = en.server.consent;
 
@@ -56,18 +56,36 @@ describe('Consent', () => {
     expect(screen.getByText(hostile)).toBeTruthy();
     expect(container.querySelector('img')).toBeNull();
     expect(screen.getByText(`(${CONSENT_TEXT.unverified})`)).toBeTruthy();
-    expect(screen.getByText('127.0.0.1').tagName).toBe('STRONG');
+    // C10: a plain-http loopback redirect shows its scheme and port.
+    expect(screen.getByText('http://127.0.0.1:51000').tagName).toBe('STRONG');
     expect(screen.getByText(/Run read-only scripts/)).toBeTruthy();
   });
 
-  it('has_a_question_mark_to_the_consent_section_of_the_guide', async () => {
+  it('has_a_labelled_help_link_to_the_consent_section_of_the_guide', async () => {
     fetchMock.mockResolvedValueOnce(json(200, DETAILS));
     render(<Consent req="r1" />);
     await flush();
-    const q = screen.getByRole('link', { name: `Help: ${CONSENT_TEXT.title}` });
+    const q = screen.getByRole('link', { name: CONSENT_TEXT.help });
     expect(q.getAttribute('href')).toBe(`/docs/en/${uiLinks.server['/oauth/consent']}`);
     expect(q.getAttribute('target')).toBe('_blank');
     expect(q.getAttribute('rel')).toBe('noreferrer');
+    // While the request waits for an answer, Deny is the way out, not a link away.
+    expect(screen.queryByRole('link', { name: CONSENT_TEXT.back })).toBeNull();
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(CONSENT_TEXT.title);
+    expect(document.title).toBe(`atlas-duck: ${CONSENT_TEXT.title}`);
+  });
+
+  it('a_scope_row_is_one_text_with_its_name_note_and_colon', async () => {
+    fetchMock.mockResolvedValueOnce(json(200, DETAILS));
+    render(<Consent req="r1" />);
+    await flush();
+    const [read, scripts] = screen.getAllByRole('checkbox') as HTMLInputElement[];
+    // C6: the accessible name has no stray space before the colon; `read` says it is always included.
+    expect(read?.closest('label')?.textContent).toBe(
+      `read (${CONSENT_TEXT.read_always}): ${CONSENT_TEXT.scope_text.read}`,
+    );
+    expect(scripts?.closest('label')?.textContent).toBe(`scripts: ${CONSENT_TEXT.scope_text.scripts}`);
+    expect(read?.nextElementSibling?.className).toBe('consent-scope-text');
   });
 
   it('allow_sends_the_checked_scopes_and_follows_the_redirect', async () => {
@@ -123,6 +141,9 @@ describe('Consent', () => {
     render(<Consent req="r2" />);
     await flush();
     expect(screen.getByRole('alert').textContent).toBe(CONSENT_TEXT.errors.request_expired);
+    // A16: the request is over; the page says so and leads back.
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(CONSENT_TEXT.error_title);
+    expect(screen.getByRole('link', { name: CONSENT_TEXT.back }).getAttribute('href')).toBe('/approvals');
   });
 
   it('an_unexpected_answer_shape_is_not_rendered', async () => {
@@ -141,6 +162,21 @@ describe('Consent', () => {
     expect(screen.getByRole('alert').textContent).toBe(CONSENT_TEXT.errors.unknown);
     expect(document.querySelector('b')).toBeNull();
   });
+
+  it('the_error_page_has_a_title_a_way_back_and_labelled_help', () => {
+    const { container, unmount } = render(<ConsentError code="invalid_request" />);
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(CONSENT_TEXT.error_title);
+    expect(document.title).toBe(`atlas-duck: ${CONSENT_TEXT.error_title}`);
+    expect(screen.getByRole('link', { name: CONSENT_TEXT.back }).getAttribute('href')).toBe('/approvals');
+    expect(screen.getByRole('link', { name: CONSENT_TEXT.help }).getAttribute('href')).toBe(
+      `/docs/en/${uiLinks.server['/oauth/consent']}`,
+    );
+    // Under the signed-in header the card carries no second brand (C8); alone it does.
+    expect(container.querySelector('.brand')).toBeNull();
+    unmount();
+    const alone = render(<ConsentError code="invalid_request" brand />);
+    expect(alone.container.querySelector('.brand')?.textContent).toBe('atlas-duck');
+  });
 });
 
 describe('consent helpers', () => {
@@ -148,6 +184,16 @@ describe('consent helpers', () => {
     expect(chosenScopes(['read', 'scripts'], new Set(['scripts', 'propose_write']))).toEqual(['read', 'scripts']);
     expect(chosenScopes(['read', 'scripts'], new Set())).toEqual(['read']);
     expect(chosenScopes(['read'], new Set(['propose_write', 'scripts']))).toEqual(['read']);
+  });
+
+  it('redirect_label_shows_scheme_and_port_unless_https_on_its_default_port', () => {
+    expect(redirectLabel('https://app.example/cb', 'app.example')).toBe('app.example');
+    expect(redirectLabel('https://app.example:8443/cb', 'app.example')).toBe('app.example:8443');
+    expect(redirectLabel('http://127.0.0.1:51000/callback', '127.0.0.1')).toBe('http://127.0.0.1:51000');
+    expect(redirectLabel('http://localhost/cb', 'localhost')).toBe('http://localhost');
+    expect(redirectLabel('http://[::1]:9/cb', '[::1]')).toBe('http://[::1]:9');
+    expect(redirectLabel('not a url', 'fallback')).toBe('fallback');
+    expect(redirectLabel('javascript:alert(1)', 'fallback')).toBe('fallback');
   });
 
   it('safe_redirect_accepts_http_and_https_only', () => {

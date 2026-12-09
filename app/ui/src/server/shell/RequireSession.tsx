@@ -55,3 +55,33 @@ export function RequireSession({ children }: { children: ReactNode }) {
   if (session === null) return <p role="status" className="window muted">{t.server.header.loading}</p>;
   return <SessionContext.Provider value={session}>{children}</SessionContext.Provider>;
 }
+
+/**
+ * Loads `GET /api/session` without requiring one (the consent error page, A16): with a session
+ * its stored language applies and `signedIn` renders inside it; without one (or when the check
+ * fails) `signedOut` renders.
+ */
+export function MaybeSession({ signedIn, signedOut }: { signedIn: ReactNode; signedOut: ReactNode }) {
+  const [state, setState] = useState<SessionInfo | null | 'loading'>('loading');
+  const t = useText();
+  const setPref = useServerLangPref()?.setPref;
+  useEffect(() => {
+    let live = true;
+    void loadSession().then(
+      (s) => {
+        if (!live) return;
+        if (s !== null) setPref?.(s.lang_pref ?? 'auto');
+        setState(s);
+      },
+      () => {
+        if (live) setState(null);
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [setPref]);
+  if (state === 'loading') return <p role="status" className="window muted">{t.server.header.loading}</p>;
+  if (state === null) return <>{signedOut}</>;
+  return <SessionContext.Provider value={state}>{signedIn}</SessionContext.Provider>;
+}

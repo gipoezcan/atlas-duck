@@ -43,9 +43,70 @@
   max-width: 40rem;
 }
 
-.consent-scope {
-  display: block;
+/* A scope row (C6, C10): the box, then one text item (name, note, colon and effect) that wraps
+   under itself, the box on its first line. */
+.window.window-consent label.consent-scope {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: start;
+  column-gap: var(--space-2);
   margin-block: var(--space-2);
+}
+.window.window-consent label.consent-scope > input {
+  margin-top: calc((1lh - 1.25rem) / 2);
+}
+.consent-scope-text {
+  font-weight: var(--weight-normal);
+  min-width: 0;
+}
+
+/* The consent step keeps the header (brand, language, user, sign out) but not its page links: an
+   answer is due here, and "Connected apps" is not where the user is (C8). */
+.consent-shell {
+  display: contents;
+}
+.consent-shell .server-header nav {
+  display: none;
+}
+
+/* The redirect address may be long (a loopback origin with its port). */
+.consent-redirect {
+  overflow-wrap: anywhere;
+}
+
+/* The card's foot: back to atlas-duck, help. */
+.consent-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-5);
+}
+
+/* Sign-in card: brand left, the EN/DE switch right (A8). */
+.login-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+/* A field's own error sits right under its control (outside the label, A9). */
+.window-login .login-field-error {
+  margin-top: calc(-1 * var(--space-3));
+}
+.login-lang {
+  display: flex;
+  gap: var(--space-1);
+}
+.login-lang button {
+  min-height: 2rem;
+  padding: var(--space-1) var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+.login-lang button[aria-pressed="true"] {
+  color: var(--text);
+  font-weight: var(--weight-semibold);
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
 }
 
 .consent-actions {
