@@ -80,7 +80,13 @@ export const admin = {
     users: 'Users',
     recorded_view: 'Recorded view',
     banner: (username: string) =>
-      `You are viewing ${username}'s audit chain. Every view is recorded in your own audit chain.`,
+      `You are viewing ${username}'s audit chain. This view is recorded in your own audit chain.`,
+    col_user: 'User',
+    col_display_name: 'Display name',
+    col_state: 'State',
+    col_head: 'Latest record',
+    head_none: 'none',
+    shown: (shown: number, total: number) => `${shown} of ${total} users`,
   },
   /** The export panel (M14 PD-254..PD-256). */
   export: {
@@ -93,8 +99,18 @@ export const admin = {
     starting: 'Starting…',
     running: (done: number, total: number) =>
       total > 0 ? `Exporting… ${done} of ${total} records` : 'Exporting…',
-    done: 'The export is ready. It can be downloaded once.',
-    download: 'Download',
+    done: 'The export is ready.',
+    lifetime: (until: string) =>
+      `The server keeps the archive until ${until} and deletes it after the first complete download.`,
+    download: 'Download archive',
+    downloading:
+      'The download has started. When the archive has arrived completely, the server deletes it.',
+    downloaded:
+      'Downloaded. The server has deleted the archive. Keep the values below for the recipient; to download again, start a new export.',
+    downloaded_earlier: 'This export was already downloaded and the server has deleted it. Start a new export to download again.',
+    new_export: 'Start new export',
+    values: 'Verification values',
+    date_placeholder: 'YYYY-MM-DD',
     manifest: 'Manifest SHA-256',
     anchor: 'Anchor head',
     verify: 'Verify with',
@@ -108,6 +124,6 @@ export const admin = {
     expired: 'This export is no longer available. Start a new one.',
     failed: 'The export failed. Start a new one.',
     start_failed: 'The export could not be started. Try again.',
-    bad_date: 'Enter a date, or choose all records.',
+    bad_date: 'Enter the date as YYYY-MM-DD, or choose all records.',
   },
 } as const;

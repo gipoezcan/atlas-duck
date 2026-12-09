@@ -226,4 +226,24 @@ export const audit = {
     request_id: 'This record names no valid request.',
     other: 'The command failed.',
   },
+  /** Server mode (/audit, /auditor): the integrity summary, the folded filters, the record panel. */
+  server: {
+    heading_of: (username: string) => `Audit log: ${username}`,
+    integrity: 'Integrity',
+    integrity_loading: 'Reading the integrity status…',
+    integrity_failed: 'The integrity status could not be read.',
+    incidents_none: 'No open integrity incidents in this chain.',
+    incidents_open: (n: number) =>
+      `${n} open integrity ${n === 1 ? 'incident' : 'incidents'} in this chain. Tell your administrator.`,
+    last_verify_ok: (time: string, seq: number) => `Last full verification: ${time}, record ${seq}. No incident found.`,
+    last_verify_incident: (time: string, seq: number) =>
+      `Last full verification: ${time}, record ${seq}. It found an integrity incident.`,
+    last_verify_none: 'No full verification is recorded in this chain.',
+    last_verify_unknown: 'No full verification was found in the newest records.',
+    anchored:
+      'The server regularly writes the head of this chain to its anchor chain. To check the chain yourself, export it below and run atlas-duck verify-export on the archive.',
+    filters_summary: (active: number) => (active === 0 ? 'Filters' : `Filters (${active} active)`),
+    time_placeholder: 'YYYY-MM-DD HH:MM',
+    time_invalid: 'Enter the time as YYYY-MM-DD HH:MM',
+  },
 } as const;

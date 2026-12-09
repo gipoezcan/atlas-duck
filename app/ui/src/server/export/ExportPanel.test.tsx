@@ -22,10 +22,12 @@ const done = {
   manifest_sha256: MANIFEST,
   anchor_head: { seq: 7, hash: HEAD },
   verify_command: CMD,
+  expires_at: '2026-10-28T08:00:00.000Z',
 };
 
 let fetchMock: ReturnType<typeof vi.fn>;
 let copy: ReturnType<typeof vi.fn<(text: string) => Promise<void>>>;
+let download: ReturnType<typeof vi.fn<(url: string) => void>>;
 
 beforeEach(() => {
   fetchMock = vi.fn();
@@ -33,7 +35,10 @@ beforeEach(() => {
   copy = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined);
   vi.spyOn(exportBrowser, 'copy').mockImplementation(copy);
   vi.spyOn(exportBrowser, 'hidden').mockReturnValue(false);
+  download = vi.fn<(url: string) => void>();
+  vi.spyOn(exportBrowser, 'download').mockImplementation(download);
   exportBrowser.pollMs = 0;
+  window.history.replaceState(null, '', '/audit');
   localStorage.clear();
   sessionStorage.clear();
 });
@@ -62,9 +67,12 @@ describe('ExportPanel', () => {
     const init = (fetchMock.mock.calls[0]?.[1] ?? {}) as RequestInit;
     expect(init.body).toBe('{}');
     expect((init.headers as Record<string, string>)['X-CSRF-Token']).toBeDefined();
-    expect(screen.getByRole('link', { name: EXPORT_TEXT.download }).getAttribute('href')).toBe(
-      `${BASE}/${JOB}/download`,
-    );
+    // The ready export is a button, with its lifetime; the form is gone (no second "Start export").
+    expect(screen.getByRole('button', { name: EXPORT_TEXT.download })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: EXPORT_TEXT.start })).toBeNull();
+    expect(screen.getByText(EXPORT_TEXT.lifetime('2026-10-28 08:00 UTC'))).toBeTruthy();
+    // The job is in the URL fragment, so a reload finds it.
+    expect(window.location.hash).toBe(`#export=${JOB}`);
     // Each copy button copies its exact string.
     fireEvent.click(screen.getByRole('button', { name: `${EXPORT_TEXT.copy} ${EXPORT_TEXT.manifest}` }));
     fireEvent.click(screen.getByRole('button', { name: `${EXPORT_TEXT.copy} ${EXPORT_TEXT.anchor}` }));
@@ -83,7 +91,15 @@ describe('ExportPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: EXPORT_TEXT.start }));
     expect(screen.getByRole('alert').textContent).toBe(EXPORT_TEXT.bad_date);
     expect(fetchMock).not.toHaveBeenCalled();
-    fireEvent.change(screen.getByLabelText(EXPORT_TEXT.range_from, { selector: 'input[type="date"]' }), {
+    // The refusal is named next to the field, which gets focus.
+    const field = screen.getByLabelText(EXPORT_TEXT.range_from, { selector: 'input[type="text"]' });
+    expect(document.activeElement).toBe(field);
+    expect(field.getAttribute('aria-invalid')).toBe('true');
+    expect(document.getElementById(field.getAttribute('aria-describedby') ?? '')?.textContent).toBe(EXPORT_TEXT.bad_date);
+    fireEvent.change(field, { target: { value: '2026-02-31x' } });
+    fireEvent.click(screen.getByRole('button', { name: EXPORT_TEXT.start }));
+    expect(fetchMock).not.toHaveBeenCalled();
+    fireEvent.change(field, {
       target: { value: '2026-10-01' },
     });
     fireEvent.click(screen.getByRole('button', { name: EXPORT_TEXT.start }));
@@ -98,6 +114,7 @@ describe('ExportPanel', () => {
     render(<ExportPanel base={BASE} />);
     fireEvent.click(screen.getByRole('button', { name: EXPORT_TEXT.start }));
     expect((await screen.findByRole('alert')).textContent).toBe(EXPORT_TEXT.busy);
+    expect(screen.getByRole('alert').className).toContain('notice-warning');
     fetchMock
       .mockResolvedValueOnce(json(202, running))
       .mockResolvedValueOnce(json(410, { error: { code: 'audit/export_expired', message: 'x' } }));
@@ -122,5 +139,63 @@ describe('ExportPanel', () => {
     await screen.findByText(EXPORT_TEXT.running(0, 0));
     await new Promise((r) => setTimeout(r, 20));
     expect(calls()).toEqual([[BASE, 'POST']]);
+  });
+
+  it('downloads with a button, follows the job and says when the server deleted the archive', async () => {
+    fetchMock
+      .mockResolvedValueOnce(json(202, running))
+      .mockResolvedValueOnce(json(200, done))
+      // Still ready while the download runs, then downloaded.
+      .mockResolvedValueOnce(json(200, done))
+      .mockResolvedValueOnce(json(200, { job_id: JOB, state: 'downloaded' }));
+    render(<ExportPanel base={BASE} />);
+    fireEvent.click(screen.getByRole('button', { name: EXPORT_TEXT.start }));
+    fireEvent.click(await screen.findByRole('button', { name: EXPORT_TEXT.download }));
+    expect(download).toHaveBeenCalledWith(`${BASE}/${JOB}/download`);
+    // A second click would be refused while the download runs: the button waits.
+    expect((screen.getByRole('button', { name: EXPORT_TEXT.download }) as HTMLButtonElement).disabled).toBe(true);
+    await screen.findByText(EXPORT_TEXT.downloaded);
+    expect(screen.queryByRole('button', { name: EXPORT_TEXT.download })).toBeNull();
+    // The values stay for the recipient; the fragment is cleared.
+    expect(screen.getByText(MANIFEST)).toBeTruthy();
+    expect(window.location.hash).toBe('');
+    // "Start new export" brings the form back, focused on its button.
+    fireEvent.click(screen.getByRole('button', { name: EXPORT_TEXT.new_export }));
+    expect(screen.queryByText(MANIFEST)).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: EXPORT_TEXT.start }));
+  });
+
+  it('a reload finds the ready export of the URL fragment; an unknown one is dropped quietly', async () => {
+    window.history.replaceState(null, '', `/audit#export=${JOB}`);
+    fetchMock.mockResolvedValueOnce(json(200, done));
+    const { unmount } = render(<ExportPanel base={BASE} />);
+    await screen.findByRole('button', { name: EXPORT_TEXT.download });
+    expect(calls()).toEqual([[`${BASE}/${JOB}`, 'GET']]);
+    unmount();
+    fetchMock.mockReset();
+    fetchMock.mockResolvedValueOnce(json(404, { error: { code: 'audit/export_unknown', message: 'x' } }));
+    render(<ExportPanel base={BASE} />);
+    await waitFor(() => expect(window.location.hash).toBe(''));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('button', { name: EXPORT_TEXT.start })).toBeTruthy();
+  });
+
+  it('a reload of an export downloaded meanwhile says so', async () => {
+    window.history.replaceState(null, '', `/audit#export=${JOB}`);
+    fetchMock.mockResolvedValueOnce(json(200, { job_id: JOB, state: 'downloaded' }));
+    render(<ExportPanel base={BASE} />);
+    await screen.findByText(EXPORT_TEXT.downloaded_earlier);
+  });
+
+  it('a refused date clears the previous result', async () => {
+    fetchMock.mockResolvedValueOnce(json(202, running)).mockResolvedValueOnce(json(200, done));
+    render(<ExportPanel base={BASE} />);
+    fireEvent.click(screen.getByRole('button', { name: EXPORT_TEXT.start }));
+    await screen.findByText(MANIFEST);
+    fireEvent.click(screen.getByRole('button', { name: EXPORT_TEXT.new_export }));
+    fireEvent.click(screen.getByRole('radio', { name: EXPORT_TEXT.range_from }));
+    fireEvent.click(screen.getByRole('button', { name: EXPORT_TEXT.start }));
+    expect(screen.getByRole('alert').textContent).toBe(EXPORT_TEXT.bad_date);
+    expect(screen.queryByText(MANIFEST)).toBeNull();
   });
 });

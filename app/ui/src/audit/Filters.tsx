@@ -76,14 +76,20 @@ const utf8 = new TextEncoder();
  * one, so the store sees no constraint there. Texts are matched exactly (the target by prefix) and
  * sent as typed; one over `MAX_FILTER_TEXT_BYTES` or holding a NUL is refused here, as Rust would.
  */
-export function buildFilter(form: Form, t: Dict = en): { filter: AuditFilter } | { errors: Errors } {
+export function buildFilter(
+  form: Form,
+  t: Dict = en,
+  textTimes = false,
+): { filter: AuditFilter } | { errors: Errors } {
   const errors: Errors = {};
   const filter: AuditFilter = {};
-  const from = utcOf(form.from);
-  const to = utcOf(form.to);
-  if (from === undefined) errors.from = t.audit.time_invalid;
+  const read = textTimes ? utcOfText : utcOf;
+  const invalid = textTimes ? t.audit.server.time_invalid : t.audit.time_invalid;
+  const from = read(form.from);
+  const to = read(form.to);
+  if (from === undefined) errors.from = invalid;
   else if (from !== null) filter.from_utc = from;
-  if (to === undefined) errors.to = t.audit.time_invalid;
+  if (to === undefined) errors.to = invalid;
   else if (to !== null) filter.to_utc = to;
   // Both are the fixed-width `ts_utc` form: text order is time order.
   if (typeof from === 'string' && typeof to === 'string' && from > to) errors.to = t.audit.range_order;
@@ -101,21 +107,44 @@ export function buildFilter(form: Form, t: Dict = en): { filter: AuditFilter } |
 }
 
 /**
+ * A typed time of the server's text fields (`YYYY-MM-DD HH:MM`, seconds optional, a `T` also
+ * accepted) as `utcOf` reads it: the server page does not use `datetime-local`, whose placeholder
+ * follows the browser's locale instead of the page's language and whose picker means local time.
+ */
+export function utcOfText(value: string): string | null | undefined {
+  const v = value.trim();
+  return utcOf(/^\d{4}-\d{2}-\d{2} \d/.test(v) ? v.replace(' ', 'T') : v);
+}
+
+/** How many fields of an applied filter constrain the list (the flags count once). */
+export function activeCount(filter: AuditFilter): number {
+  return Object.values(filter).filter((v) => v !== undefined && v !== null).length;
+}
+
+/**
  * The Audit window's filters (spec 8.10): a time range, agent, operation, class, instance, target,
  * decision and flags, each a typed input. There is no payload search (L38). "Apply filters" hands
  * the typed filter to the list; a refused field is named next to it and nothing is sent.
  */
-export function Filters({ onApply }: { onApply: (filter: AuditFilter) => void }) {
+export function Filters({
+  onApply,
+  server = false,
+}: {
+  onApply: (filter: AuditFilter) => void;
+  /** Server mode: folded under "Filters (n active)", times typed as text in UTC. */
+  server?: boolean;
+}) {
   const t = useText();
   const [form, setForm] = useState<Form>(EMPTY);
   const [errors, setErrors] = useState<Errors>({});
+  const [active, setActive] = useState(0);
   const ids = useId();
 
   const set = <K extends keyof Form>(key: K, value: Form[K]) => setForm((f) => ({ ...f, [key]: value }));
 
   const apply = (e: FormEvent) => {
     e.preventDefault();
-    const built = buildFilter(form, t);
+    const built = buildFilter(form, t, server);
     if ('errors' in built) {
       setErrors(built.errors);
       // To the first refused field, in the form's order.
@@ -124,12 +153,14 @@ export function Filters({ onApply }: { onApply: (filter: AuditFilter) => void })
       return;
     }
     setErrors({});
+    setActive(activeCount(built.filter));
     onApply(built.filter);
   };
 
   const clear = () => {
     setForm(EMPTY);
     setErrors({});
+    setActive(0);
     onApply({});
   };
 
@@ -137,9 +168,10 @@ export function Filters({ onApply }: { onApply: (filter: AuditFilter) => void })
     set('flags', on ? [...form.flags, flag] : form.flags.filter((f) => f !== flag));
 
   /** A labelled input, with its refusal named next to it. */
-  const field = (key: 'from' | 'to' | TextKey, label: string, type: 'text' | 'datetime-local') => {
+  const field = (key: 'from' | 'to' | TextKey, label: string, kind: 'text' | 'time') => {
     const id = `${ids}-${key}`;
     const error = errors[key];
+    const type = kind === 'time' && !server ? 'datetime-local' : 'text';
     return (
       <div className="audit-field">
         <label htmlFor={id}>{label}</label>
@@ -147,6 +179,9 @@ export function Filters({ onApply }: { onApply: (filter: AuditFilter) => void })
           id={id}
           type={type}
           step={type === 'datetime-local' ? '0.001' : undefined}
+          placeholder={kind === 'time' && server ? t.audit.server.time_placeholder : undefined}
+          inputMode={kind === 'time' && server ? 'numeric' : undefined}
+          autoComplete={kind === 'time' && server ? 'off' : undefined}
           value={form[key]}
           aria-invalid={error === undefined ? undefined : true}
           aria-describedby={error === undefined ? undefined : `${id}-error`}
@@ -183,12 +218,12 @@ export function Filters({ onApply }: { onApply: (filter: AuditFilter) => void })
     );
   };
 
-  return (
+  const form_ = (
     <form className="audit-filters" aria-label={t.audit.filters} onSubmit={apply} noValidate>
       <p>{t.audit.filters_note}</p>
       <div className="audit-fields">
-        {field('from', t.audit.from, 'datetime-local')}
-        {field('to', t.audit.to, 'datetime-local')}
+        {field('from', t.audit.from, 'time')}
+        {field('to', t.audit.to, 'time')}
         {field('agent_name', t.audit.agent_name, 'text')}
         {field('op_id', t.audit.op_id, 'text')}
         {select('op_class', t.audit.op_class, CLASSES, t.audit.class_labels)}
@@ -217,5 +252,12 @@ export function Filters({ onApply }: { onApply: (filter: AuditFilter) => void })
         </button>
       </div>
     </form>
+  );
+  if (!server) return form_;
+  return (
+    <details className="audit-filter-box">
+      <summary>{t.audit.server.filters_summary(active)}</summary>
+      {form_}
+    </details>
   );
 }

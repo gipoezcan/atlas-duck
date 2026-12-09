@@ -211,6 +211,59 @@ async fn an_own_export_downloads_as_a_tar_that_verifies_against_the_anchor_chain
     );
 }
 
+/// Reads `res`'s body frame by frame until `limit` bytes arrived, then drops it without polling it
+/// to its end: what hyper does once a body's Content-Length is written.
+async fn read_then_drop(res: Response, limit: usize) -> usize {
+    let mut stream = res.into_body().into_data_stream();
+    let mut got = 0;
+    while got < limit {
+        match futures::StreamExt::next(&mut stream).await {
+            Some(Ok(chunk)) => got += chunk.len(),
+            _ => break,
+        }
+    }
+    drop(stream);
+    got
+}
+
+/// UX review C13: a real connection drops the body after its Content-Length without polling it
+/// to its end. The archive is still downloaded once: every byte handed out marks the job
+/// `downloaded` and a second download answers 410. A cut download leaves it downloadable.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_body_dropped_after_its_last_byte_counts_as_the_one_download() {
+    let h = H::new();
+    let alice = h.session("alice", PW_CANARY).await;
+    h.kinds_of_user("alice").await;
+    let alice_id = user_id_for("alice");
+    let done = h.export_done(&alice, "/api/me/audit/exports").await;
+    let id = done["job_id"].as_str().unwrap().to_owned();
+    let url = format!("/api/me/audit/exports/{id}/download");
+    let res = h.get_raw(&alice, &url).await;
+    assert_eq!(res.status(), StatusCode::OK);
+    let len: usize = res.headers()[header::CONTENT_LENGTH]
+        .to_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    // Cut half-way: the job stays downloadable.
+    let got = read_then_drop(res, len / 2).await;
+    assert!(got < len);
+    let (job, _) = h.state.exports.get(&alice_id, &id).unwrap();
+    assert_eq!(job.state, STATE_DONE);
+    // Every byte, then dropped before the end of the stream: downloaded.
+    let res = h.get_raw(&alice, &url).await;
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(read_then_drop(res, len).await, len);
+    let (job, _) = h.state.exports.get(&alice_id, &id).unwrap();
+    assert_eq!(job.state, STATE_DOWNLOADED);
+    assert!(!h.state.exports.job_dir(&id).exists());
+    let res = h.get_raw(&alice, &url).await;
+    assert_eq!(
+        code(res).await,
+        (StatusCode::GONE, "audit/export_expired".into())
+    );
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_auditor_export_is_recorded_and_only_the_auditor_can_poll_it() {
     let h = H::new();

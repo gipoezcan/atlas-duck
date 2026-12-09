@@ -210,20 +210,21 @@ fn download(st: &AppState, user: &SessionUser, job_id: &str, target: Option<&str
         .unwrap_or_default();
     let len = crate::tar::archive_len(&entries);
     let mtime = u64::try_from(job.created_at).unwrap_or(0);
-    let jobs = st.exports.clone();
-    let id = job_id.to_owned();
-    let body = crate::tar::stream(
-        entries,
-        mtime,
-        Box::pin(async move { jobs.end_download(&id, true) }),
-    );
-    // A cut stream releases the download slot when the body is dropped.
-    let guard = DownloadGuard {
+    // The end of the download is decided when the body is dropped, from the bytes handed to the
+    // connection: hyper drops a body once its Content-Length is written, without polling it to
+    // its end, so the stream's own end hook does not run on a real connection.
+    let body = crate::tar::stream(entries, mtime, Box::pin(async {}));
+    let mut guard = DownloadGuard {
         jobs: st.exports.clone(),
         job_id: job_id.to_owned(),
+        len,
+        sent: 0,
     };
     let body = futures::StreamExt::map(body, move |chunk| {
-        let _keep = &guard;
+        let guard = &mut guard;
+        if let Ok(bytes) = &chunk {
+            guard.sent = guard.sent.saturating_add(bytes.len() as u64);
+        }
         chunk
     });
     let mut res = axum::body::Body::from_stream(body).into_response();
@@ -253,16 +254,19 @@ fn download(st: &AppState, user: &SessionUser, job_id: &str, target: Option<&str
     res
 }
 
-/// Frees the download slot of a stream dropped before its end (a completed stream has already
-/// freed it and marked the job; a second release is a no-op).
+/// Ends a download when its body is dropped: every byte of the archive handed out marks the job
+/// `downloaded` (its directory is removed); a cut stream only frees the download slot and leaves
+/// the job downloadable until it expires.
 struct DownloadGuard {
     jobs: std::sync::Arc<crate::export_job::ExportJobs>,
     job_id: String,
+    len: u64,
+    sent: u64,
 }
 
 impl Drop for DownloadGuard {
     fn drop(&mut self) {
-        self.jobs.end_download(&self.job_id, false);
+        self.jobs.end_download(&self.job_id, self.sent >= self.len);
     }
 }
 

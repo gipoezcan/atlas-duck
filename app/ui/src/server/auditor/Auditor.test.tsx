@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { header } from '../../audit/testing';
@@ -51,6 +51,7 @@ beforeEach(() => {
     return Promise.resolve(json(404, { error: { code: 'api/not_found', message: 'x' } }));
   });
   vi.stubGlobal('fetch', fetchMock);
+  window.history.replaceState(null, '', '/auditor');
 });
 
 afterEach(() => {
@@ -89,6 +90,51 @@ describe('Auditor page', () => {
     fireEvent.change(screen.getByRole('combobox'), { target: { value: 'deactivated' } });
     expect(screen.queryByRole('button', { name: 'alice' })).toBeNull();
     expect(screen.getByRole('button', { name: 'bob' })).toBeTruthy();
+  });
+
+  it('the users are a table with their display name, state and latest record', async () => {
+    vi.mocked(loadSession).mockResolvedValue(session(['user', 'auditor']));
+    page();
+    await screen.findByRole('button', { name: 'alice' });
+    const table = screen.getByRole('table');
+    const headers = within(table).getAllByRole('columnheader').map((h) => h.textContent);
+    expect(headers).toEqual([AUDITOR_TEXT.col_user, AUDITOR_TEXT.col_display_name, AUDITOR_TEXT.col_state, AUDITOR_TEXT.col_head]);
+    const rows = within(table).getAllByRole('row').slice(1).map((r) => [...r.children].map((c) => c.textContent));
+    expect(rows).toEqual([
+      ['alice', 'Alice A.', AUDITOR_TEXT.state_active, '#12'],
+      ['bob', '', AUDITOR_TEXT.state_deactivated, AUDITOR_TEXT.head_none],
+    ]);
+    expect(screen.getByText(AUDITOR_TEXT.shown(2, 2))).toBeTruthy();
+  });
+
+  it('names the chain in the heading, focuses it, and Back keeps the filter and returns focus to the name', async () => {
+    vi.mocked(loadSession).mockResolvedValue(session(['user', 'auditor']));
+    page();
+    await screen.findByRole('button', { name: 'alice' });
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'ali' } });
+    fireEvent.click(screen.getByRole('button', { name: 'alice' }));
+    await flush();
+    const h1 = screen.getByRole('heading', { level: 1 });
+    expect(h1.textContent).toBe(en.audit.server.heading_of('alice'));
+    expect(document.activeElement).toBe(h1);
+    // The back button and the banner are inside the same page as the heading.
+    const main = h1.closest('main');
+    expect(main?.contains(screen.getByRole('button', { name: AUDITOR_TEXT.back }))).toBe(true);
+    expect(main?.contains(screen.getByRole('note', { name: AUDITOR_TEXT.recorded_view }))).toBe(true);
+    expect(window.location.hash).toBe(`#user=${ALICE}`);
+    fireEvent.click(screen.getByRole('button', { name: AUDITOR_TEXT.back }));
+    await flush();
+    expect((screen.getByRole('searchbox') as HTMLInputElement).value).toBe('ali');
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'alice' }));
+    expect(window.location.hash).toBe('');
+  });
+
+  it('a reload opens the chain of the URL fragment again', async () => {
+    window.history.replaceState(null, '', `/auditor#user=${BOB}`);
+    vi.mocked(loadSession).mockResolvedValue(session(['user', 'auditor']));
+    page();
+    await flush();
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(en.audit.server.heading_of('bob'));
   });
 
   it('reads the picked user through the scoped auditor URL, with the banner and their export', async () => {

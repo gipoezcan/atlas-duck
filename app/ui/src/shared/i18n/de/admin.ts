@@ -67,7 +67,7 @@ export const admin: Dict['admin'] = {
     title: 'Auditor',
     only: 'Nur für Auditoren.',
     intro:
-      'Wählen Sie einen Benutzer, um seine Audit-Kette zu lesen. Jede Ansicht wird in Ihrer eigenen Audit-Kette festgehalten.',
+      'Wählen Sie ein Benutzerkonto, um die zugehörige Audit-Kette zu lesen. Jede Ansicht wird in Ihrer eigenen Audit-Kette festgehalten.',
     search: 'Nach Benutzername suchen',
     state: 'Status',
     state_all: 'Alle',
@@ -80,7 +80,13 @@ export const admin: Dict['admin'] = {
     users: 'Benutzer',
     recorded_view: 'Festgehaltene Ansicht',
     banner: (username) =>
-      `Sie sehen die Audit-Kette von ${username}. Jede Ansicht wird in Ihrer eigenen Audit-Kette festgehalten.`,
+      `Sie sehen die Audit-Kette von ${username}. Diese Ansicht wird in Ihrer eigenen Audit-Kette festgehalten.`,
+    col_user: 'Benutzer',
+    col_display_name: 'Anzeigename',
+    col_state: 'Status',
+    col_head: 'Neuester Datensatz',
+    head_none: 'keiner',
+    shown: (shown, total) => `${formatNumber('de', shown)} von ${formatNumber('de', total)} Benutzern`,
   },
   export: {
     title: 'Export',
@@ -94,8 +100,19 @@ export const admin: Dict['admin'] = {
       total > 0
         ? `Export läuft… ${formatNumber('de', done)} von ${formatNumber('de', total)} Datensätzen`
         : 'Export läuft…',
-    done: 'Der Export ist bereit. Er lässt sich einmal herunterladen.',
-    download: 'Herunterladen',
+    done: 'Der Export ist bereit.',
+    lifetime: (until) =>
+      `Der Server bewahrt das Archiv bis ${until} auf und löscht es nach dem ersten vollständigen Herunterladen.`,
+    download: 'Archiv herunterladen',
+    downloading:
+      'Das Herunterladen hat begonnen. Sobald das Archiv vollständig angekommen ist, löscht der Server es.',
+    downloaded:
+      'Heruntergeladen. Der Server hat das Archiv gelöscht. Bewahren Sie die Werte unten für den Empfänger auf; um erneut herunterzuladen, starten Sie einen neuen Export.',
+    downloaded_earlier:
+      'Dieser Export wurde bereits heruntergeladen, der Server hat ihn gelöscht. Starten Sie einen neuen Export, um erneut herunterzuladen.',
+    new_export: 'Neuen Export starten',
+    values: 'Werte für die Prüfung',
+    date_placeholder: 'JJJJ-MM-TT',
     manifest: 'SHA-256 des Manifests',
     anchor: 'Kopf-Anker',
     verify: 'Prüfen mit',
@@ -109,6 +126,6 @@ export const admin: Dict['admin'] = {
     expired: 'Dieser Export ist nicht mehr verfügbar. Starten Sie einen neuen.',
     failed: 'Der Export ist fehlgeschlagen. Starten Sie einen neuen.',
     start_failed: 'Der Export konnte nicht gestartet werden. Versuchen Sie es erneut.',
-    bad_date: 'Geben Sie ein Datum ein oder wählen Sie alle Datensätze.',
+    bad_date: 'Geben Sie das Datum als JJJJ-MM-TT ein oder wählen Sie alle Datensätze.',
   },
 };
