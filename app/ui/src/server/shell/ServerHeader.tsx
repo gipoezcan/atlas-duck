@@ -57,7 +57,12 @@ function UserMenu({ user, children }: { user: string; children: ReactNode }) {
       className="user-menu"
       ref={root}
       onBlur={(e) => {
-        if (open && !(e.relatedTarget instanceof Node && root.current?.contains(e.relatedTarget))) setOpen(false);
+        // Close only when focus moves to something outside. A null relatedTarget is a click on a
+        // control the browser does not focus (Safari buttons), e.g. Sign out right after the
+        // language select: closing then would unmount the button before its click lands.
+        // Clicks outside are handled by the mousedown listener.
+        const next = e.relatedTarget;
+        if (open && next instanceof Node && !root.current?.contains(next)) setOpen(false);
       }}
     >
       <button

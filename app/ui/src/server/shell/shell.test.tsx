@@ -188,6 +188,28 @@ describe('server shell', () => {
     expect(button.getAttribute('aria-expanded')).toBe('false');
   });
 
+  it('the_user_menu_stays_open_when_focus_leaves_to_nothing_and_closes_when_it_moves_out', async () => {
+    vi.mocked(loadSession).mockResolvedValue(session(['user']));
+    render(
+      <RequireSession>
+        <ServerHeader />
+        <a href="/elsewhere">elsewhere</a>
+      </RequireSession>,
+    );
+    await flush();
+    const button = screen.getByRole('button', { name: `alice, ${SHELL_TEXT.account}` });
+    fireEvent.click(button);
+    const signOut = screen.getByRole('button', { name: SHELL_TEXT.sign_out });
+    // Safari does not focus a clicked button: a menu control blurs with no related target, and the
+    // menu must survive so that the Sign out click still lands.
+    fireEvent.blur(signOut, { relatedTarget: null });
+    expect(button.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByRole('button', { name: SHELL_TEXT.sign_out })).toBeTruthy();
+    // Tabbing out to a real element outside closes it.
+    fireEvent.blur(signOut, { relatedTarget: screen.getByRole('link', { name: 'elsewhere' }) });
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+  });
+
   it('the_pending_count_is_on_approvals_and_in_the_title', async () => {
     // UX review A11/B17: one source for the badge and the tab title.
     window.history.replaceState(null, '', '/credentials');
