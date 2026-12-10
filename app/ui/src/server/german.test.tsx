@@ -58,10 +58,14 @@ describe('the server user pages in German (M15 T8)', () => {
       'Sie haben die Höchstzahl von 25 aktiven Schlüsseln erreicht. Widerrufen Sie zuerst einen.',
     );
     expect(createError(null, de)).toBe('Der Schlüssel konnte nicht erstellt werden. Versuchen Sie es erneut.');
-    expect(validateKey('', ['read'], '30', de)).toBe(
-      'Der Name muss 1 bis 64 Zeichen lang sein und darf keine Steuerzeichen enthalten.',
-    );
-    expect(validateKey('ok', [], '30', de)).toBe('Wählen Sie mindestens eine Berechtigung.');
+    expect(validateKey('', ['read'], '30', de)).toEqual({
+      field: 'name',
+      text: 'Der Name muss 1 bis 64 Zeichen lang sein und darf keine Steuerzeichen enthalten.',
+    });
+    expect(validateKey('ok', [], '30', de)).toEqual({
+      field: 'scopes',
+      text: 'Wählen Sie mindestens eine Berechtigung.',
+    });
     const view = {
       id: 'k1',
       name: 'laptop',
@@ -88,6 +92,67 @@ describe('the server user pages in German (M15 T8)', () => {
     expect(screen.getByRole('alert').textContent).toBe(
       'Sie haben die Höchstzahl von 25 aktiven Schlüsseln erreicht. Widerrufen Sie zuerst einen.',
     );
+  });
+
+  it('revoke_and_remove_dialogs_are_german', async () => {
+    const view = {
+      id: 'k1',
+      name: 'laptop',
+      prefix: 'adk_abc',
+      scopes: ['read'],
+      created_at: 0,
+      expires_at: 4_102_444_800,
+      last_used_at: 0,
+      revoked_at: null,
+    };
+    fetchMock.mockResolvedValueOnce(json(200, [view]));
+    const keys = german(<ApiKeys />);
+    await flush();
+    fireEvent.click(screen.getByRole('button', { name: de.server.api_keys.revoke }));
+    await flush();
+    let dialog = screen.getByRole('alertdialog');
+    expect(within(dialog).getByText(de.server.api_keys.revoke_title('laptop'))).toBeTruthy();
+    expect(within(dialog).getByRole('button', { name: de.common.cancel })).toBeTruthy();
+    expect(within(dialog).getByRole('button', { name: de.server.api_keys.revoke_button })).toBeTruthy();
+    expect(de.common.cancel).toBe('Abbrechen');
+    keys.unmount();
+
+    fetchMock.mockResolvedValueOnce(
+      json(200, [
+        { alias: 'wiki', product: 'confluence', base_url: 'https://wiki.example.test', is_default: true, pat: 'stored', identity: 'jdoe' },
+      ]),
+    );
+    const creds = german(<Credentials />);
+    await flush();
+    fireEvent.click(screen.getByRole('button', { name: de.server.credentials.remove }));
+    await flush();
+    dialog = screen.getByRole('alertdialog');
+    expect(within(dialog).getByText(de.server.credentials.remove_title('wiki'))).toBeTruthy();
+    expect(within(dialog).getByRole('button', { name: de.server.credentials.remove_button })).toBeTruthy();
+    creds.unmount();
+
+    fetchMock.mockResolvedValueOnce(
+      json(200, [
+        {
+          grant_id: 'g1',
+          client_id: 'c1',
+          client_name: 'Claude Code',
+          redirect_hosts: ['localhost'],
+          scopes: ['read'],
+          created_at: 0,
+          last_used_at: null,
+          expires_at: 4_102_444_800,
+          revoked_at: null,
+        },
+      ]),
+    );
+    german(<ConnectedApps />);
+    await flush();
+    fireEvent.click(screen.getByRole('button', { name: de.server.connected_apps.revoke }));
+    await flush();
+    dialog = screen.getByRole('alertdialog');
+    expect(within(dialog).getByText(de.server.connected_apps.revoke_title('Claude Code'))).toBeTruthy();
+    expect(within(dialog).getByRole('button', { name: de.server.connected_apps.revoke_button })).toBeTruthy();
   });
 
   it('credentials_in_german', async () => {

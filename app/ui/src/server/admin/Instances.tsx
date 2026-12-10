@@ -1,5 +1,7 @@
 import { type FormEvent, type ReactNode, useCallback, useEffect, useState } from 'react';
 
+import { useConfirm } from '../../shared/dialog/ConfirmDialog';
+import { useFocusLater } from '../../shared/dialog/useFocusLater';
 import type { Dict } from '../../shared/i18n';
 import { useText } from '../../shared/i18n/context';
 import { en } from '../../shared/i18n/dict';
@@ -22,11 +24,6 @@ export function adminError(code: string | null, t: Dict = en): string {
   }
 }
 
-/** The confirm dialog (replaced in tests). */
-export const dialogs = {
-  confirm: (text: string): boolean => window.confirm(text),
-};
-
 function AdminInstances() {
   const t = useText();
   const [list, setList] = useState<InstanceView[] | null>(null);
@@ -39,6 +36,8 @@ function AdminInstances() {
   const [proxy, setProxy] = useState('');
   const [orgCa, setOrgCa] = useState(false);
   const [isDefault, setIsDefault] = useState(false);
+  const [confirm, confirmDialog] = useConfirm();
+  const [noticeRef, focusNotice] = useFocusLater<HTMLParagraphElement>();
 
   const load = useCallback(() => {
     void api('GET', '/api/admin/instances', arrayOf(isInstanceView)).then((r) => {
@@ -76,22 +75,33 @@ function AdminInstances() {
   };
 
   const remove = async (a: string) => {
-    if (!dialogs.confirm(t.admin.instances.remove_confirm(a))) return;
+    const ok = await confirm({
+      title: t.admin.instances.remove_title(a),
+      body: <p>{t.admin.instances.remove_body}</p>,
+      confirmLabel: t.admin.instances.remove_button,
+    });
+    if (!ok) return;
     const r = await api('DELETE', `/api/admin/instances/${encodeURIComponent(a)}`, isNull);
     setNotice(r.ok ? t.admin.instances.removed(a) : adminError(r.ok ? null : r.code, t));
+    // The row and its button are gone after the reload: the notice takes the focus.
+    focusNotice();
     load();
   };
 
   return (
     <>
       <p className="page-lead">{t.admin.instances.intro}</p>
-      {notice !== null ? <p role="status" className="notice notice-info">{notice}</p> : null}
+      {notice !== null ? (
+        <p ref={noticeRef} tabIndex={-1} role="status" className="notice notice-info">
+          {notice}
+        </p>
+      ) : null}
       {failed ? <p role="alert" className="notice notice-danger">{t.admin.instances.load_failed}</p> : null}
       {list === null && !failed ? <p role="status" className="notice notice-info">{t.admin.instances.loading}</p> : null}
       {list !== null && list.length === 0 ? <p>{t.admin.instances.none}</p> : null}
       {list !== null && list.length > 0 ? (
         <div className="table-scroll">
-<table aria-label={t.admin.instances.title}>
+<table className="table-stack" aria-label={t.admin.instances.title}>
           <thead>
             <tr>
               <th scope="col">{t.admin.instances.alias}</th>
@@ -106,14 +116,14 @@ function AdminInstances() {
           <tbody>
             {list.map((i) => (
               <tr key={i.alias}>
-                <td>{i.alias}</td>
-                <td>{i.product}</td>
-                <td>{i.base_url}</td>
-                <td>{i.proxy ?? t.admin.instances.none_value}</td>
-                <td>{i.ca_ref === 'org' ? t.admin.instances.yes : t.admin.instances.no}</td>
-                <td>{i.is_default ? t.admin.instances.yes : t.admin.instances.no}</td>
-                <td>
-                  <button type="button" onClick={() => void remove(i.alias)}>
+                <td data-label={t.admin.instances.alias} className="cell-nowrap">{i.alias}</td>
+                <td data-label={t.admin.instances.product}>{i.product}</td>
+                <td data-label={t.admin.instances.col_url}>{i.base_url}</td>
+                <td data-label={t.admin.instances.col_proxy}>{i.proxy ?? t.admin.instances.none_value}</td>
+                <td data-label={t.admin.instances.col_org_ca}>{i.ca_ref === 'org' ? t.admin.instances.yes : t.admin.instances.no}</td>
+                <td data-label={t.admin.instances.col_default}>{i.is_default ? t.admin.instances.yes : t.admin.instances.no}</td>
+                <td className="cell-actions">
+                  <button type="button" className="danger-quiet" onClick={() => void remove(i.alias)}>
                     {t.admin.instances.remove}
                   </button>
                 </td>
@@ -154,6 +164,7 @@ function AdminInstances() {
         <button type="submit" className="primary">{t.admin.instances.add}</button>
         {error !== null ? <p role="alert" className="notice notice-danger">{error}</p> : null}
       </form>
+      {confirmDialog}
     </>
   );
 }

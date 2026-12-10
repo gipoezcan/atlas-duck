@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { isCreatedKey, isKeyView } from '../http';
@@ -62,8 +62,9 @@ describe('ApiKeys', () => {
     const [url, init] = fetchMock.mock.calls[1] as [string, RequestInit];
     expect([url, init.method]).toEqual(['/api/me/api-keys', 'POST']);
     expect(JSON.parse(init.body as string)).toEqual({ name: 'laptop agent', scopes: ['read'], expires_in_days: 30 });
-    expect(screen.getByText(KEY_TEXT.created)).toBeTruthy();
-    expect((screen.getByLabelText('laptop agent') as HTMLInputElement).value).toBe(KEY);
+    expect(screen.getByText(KEY_TEXT.created_title('laptop agent'))).toBeTruthy();
+    expect(screen.getByText(KEY_TEXT.created_warning)).toBeTruthy();
+    expect((screen.getByLabelText(KEY_TEXT.key_label('laptop agent')) as HTMLTextAreaElement).value).toBe(KEY);
     fireEvent.click(screen.getByRole('button', { name: KEY_TEXT.copy }));
     await flush();
     expect(copy).toHaveBeenCalledWith(KEY);
@@ -87,15 +88,27 @@ describe('ApiKeys', () => {
     await flush();
     const create = () => fireEvent.click(screen.getByRole('button', { name: KEY_TEXT.create }));
     create();
-    expect(screen.getByRole('alert').textContent).toBe(KEY_TEXT.errors.name);
-    fireEvent.change(screen.getByLabelText(KEY_TEXT.name), { target: { value: 'a' } });
-    fireEvent.click(screen.getByRole('checkbox', { name: KEY_TEXT.scope_label.read }));
+    const nameField = screen.getByLabelText(KEY_TEXT.name);
+    expect(screen.getByText(KEY_TEXT.errors.name)).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(nameField.getAttribute('aria-invalid')).toBe('true');
+    const describedBy = nameField.getAttribute('aria-describedby') ?? '';
+    expect(document.getElementById(describedBy)?.textContent).toBe(KEY_TEXT.errors.name);
+    expect(document.activeElement).toBe(nameField);
+    fireEvent.change(nameField, { target: { value: 'a' } });
+    const read = screen.getByRole('checkbox', { name: KEY_TEXT.scope_label.read });
+    fireEvent.click(read);
     create();
-    expect(screen.getByRole('alert').textContent).toBe(KEY_TEXT.errors.scopes);
-    fireEvent.click(screen.getByRole('checkbox', { name: KEY_TEXT.scope_label.read }));
-    fireEvent.change(screen.getByLabelText(KEY_TEXT.expiry), { target: { value: '91' } });
+    expect(screen.getByText(KEY_TEXT.errors.scopes)).toBeTruthy();
+    expect(nameField.getAttribute('aria-invalid')).toBeNull();
+    expect(document.activeElement).toBe(screen.getAllByRole('checkbox')[0]);
+    fireEvent.click(read);
+    const expiry = screen.getByLabelText(KEY_TEXT.expiry);
+    fireEvent.change(expiry, { target: { value: '91' } });
     create();
-    expect(screen.getByRole('alert').textContent).toBe(KEY_TEXT.errors.expiry);
+    expect(screen.getByText(KEY_TEXT.errors.expiry)).toBeTruthy();
+    expect(expiry.getAttribute('aria-invalid')).toBe('true');
+    expect(document.activeElement).toBe(expiry);
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
@@ -115,16 +128,106 @@ describe('ApiKeys', () => {
     fetchMock.mockResolvedValueOnce(json(200, [VIEW])).mockResolvedValueOnce(json(204, null)).mockResolvedValue(
       json(200, [{ ...VIEW, revoked_at: NOW }]),
     );
-    const confirm = vi.spyOn(browser, 'confirm').mockReturnValue(true);
     render(<ApiKeys />);
     await flush();
     fireEvent.click(screen.getByRole('button', { name: KEY_TEXT.revoke }));
     await flush();
-    expect(confirm).toHaveBeenCalledWith(KEY_TEXT.revoke_confirm('laptop agent'));
+    const dialog = screen.getByRole('alertdialog');
+    expect(within(dialog).getByText(KEY_TEXT.revoke_title('laptop agent'))).toBeTruthy();
+    expect(within(dialog).getByText(KEY_TEXT.revoke_body)).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    fireEvent.click(within(dialog).getByRole('button', { name: KEY_TEXT.revoke_button }));
+    await flush();
     const [url, init] = fetchMock.mock.calls[1] as [string, RequestInit];
     expect([url, init.method]).toEqual(['/api/me/api-keys/key_1', 'DELETE']);
-    expect(screen.getByText(KEY_TEXT.revoked)).toBeTruthy();
     expect(screen.queryByRole('button', { name: KEY_TEXT.revoke })).toBeNull();
+    const notice = screen.getByRole('status', { name: '' });
+    expect(notice.textContent).toBe(KEY_TEXT.revoked_notice('laptop agent'));
+    expect(document.activeElement).toBe(notice);
+    // The revoked key is hidden behind a toggle.
+    expect(screen.queryByText(KEY_TEXT.revoked)).toBeNull();
+    const toggle = screen.getByRole('button', { name: KEY_TEXT.show_revoked(1) });
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(toggle);
+    expect(screen.getByText(KEY_TEXT.revoked)).toBeTruthy();
+    expect(screen.getByRole('button', { name: KEY_TEXT.hide_revoked }).getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('a_declined_revoke_deletes_nothing', async () => {
+    fetchMock.mockResolvedValue(json(200, [VIEW]));
+    render(<ApiKeys />);
+    await flush();
+    const trigger = screen.getByRole('button', { name: KEY_TEXT.revoke });
+    trigger.focus();
+    fireEvent.click(trigger);
+    await flush();
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: en.common.cancel }));
+    await flush();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it('revoking_the_revealed_key_closes_the_reveal', async () => {
+    fetchMock
+      .mockResolvedValueOnce(json(200, []))
+      .mockResolvedValueOnce(json(201, { ...VIEW, key: KEY }))
+      .mockResolvedValueOnce(json(200, [VIEW]))
+      .mockResolvedValueOnce(json(204, null))
+      .mockResolvedValue(json(200, [{ ...VIEW, revoked_at: NOW }]));
+    render(<ApiKeys />);
+    await flush();
+    fireEvent.change(screen.getByLabelText(KEY_TEXT.name), { target: { value: 'laptop agent' } });
+    fireEvent.click(screen.getByRole('button', { name: KEY_TEXT.create }));
+    await flush();
+    expect(screen.getByDisplayValue(KEY)).toBeTruthy();
+    expect(screen.getByText(KEY_TEXT.new_badge)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: KEY_TEXT.revoke }));
+    await flush();
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: KEY_TEXT.revoke_button }));
+    await flush();
+    expect(screen.queryByDisplayValue(KEY)).toBeNull();
+    expect(screen.queryByText(KEY_TEXT.created_title('laptop agent'))).toBeNull();
+    expect(document.activeElement?.textContent).toBe(KEY_TEXT.revoked_notice('laptop agent'));
+  });
+
+  it('done_before_copying_asks_first', async () => {
+    fetchMock
+      .mockResolvedValueOnce(json(200, []))
+      .mockResolvedValueOnce(json(201, { ...VIEW, key: KEY }))
+      .mockResolvedValue(json(200, [VIEW]));
+    render(<ApiKeys />);
+    await flush();
+    fireEvent.change(screen.getByLabelText(KEY_TEXT.name), { target: { value: 'laptop agent' } });
+    fireEvent.click(screen.getByRole('button', { name: KEY_TEXT.create }));
+    await flush();
+    fireEvent.click(screen.getByRole('button', { name: KEY_TEXT.done }));
+    await flush();
+    const dialog = screen.getByRole('alertdialog');
+    expect(within(dialog).getByText(KEY_TEXT.done_unsaved_title)).toBeTruthy();
+    expect(within(dialog).getByText(KEY_TEXT.done_unsaved_body)).toBeTruthy();
+    // Cancel keeps the key.
+    fireEvent.click(within(dialog).getByRole('button', { name: en.common.cancel }));
+    await flush();
+    expect(screen.getByDisplayValue(KEY)).toBeTruthy();
+    // Confirm closes it.
+    fireEvent.click(screen.getByRole('button', { name: KEY_TEXT.done }));
+    await flush();
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: KEY_TEXT.done_unsaved_confirm }));
+    await flush();
+    expect(screen.queryByDisplayValue(KEY)).toBeNull();
+  });
+
+  it('the_limit_disables_create_with_its_reason', async () => {
+    const many = Array.from({ length: 25 }, (_, i) => ({ ...VIEW, id: `key_${i}`, name: `agent ${i}` }));
+    fetchMock.mockResolvedValue(json(200, many));
+    render(<ApiKeys />);
+    await flush();
+    expect(screen.getByText(KEY_TEXT.active_count(25, 25))).toBeTruthy();
+    const create = screen.getByRole('button', { name: KEY_TEXT.create }) as HTMLButtonElement;
+    expect(create.disabled).toBe(true);
+    expect(screen.getByText(KEY_TEXT.errors.limit)).toBeTruthy();
+    expect(document.getElementById(create.getAttribute('aria-describedby') ?? '')?.textContent).toBe(KEY_TEXT.errors.limit);
   });
 
   it('validators_reject_unexpected_shapes', () => {
@@ -134,9 +237,10 @@ describe('ApiKeys', () => {
     expect(isCreatedKey({ ...VIEW, key: KEY })).toBe(true);
     expect(isCreatedKey({ ...VIEW, key: 'not-a-key' })).toBe(false);
     expect(validateKey('ok', ['read'], '30')).toBeNull();
-    expect(validateKey('a\nb', ['read'], '30')).toBe(KEY_TEXT.errors.name);
-    expect(validateKey('x'.repeat(65), ['read'], '30')).toBe(KEY_TEXT.errors.name);
-    expect(validateKey('ok', ['read'], '0')).toBe(KEY_TEXT.errors.expiry);
-    expect(validateKey('ok', ['read'], '1.5')).toBe(KEY_TEXT.errors.expiry);
+    expect(validateKey('a\nb', ['read'], '30')).toEqual({ field: 'name', text: KEY_TEXT.errors.name });
+    expect(validateKey('x'.repeat(65), ['read'], '30')).toEqual({ field: 'name', text: KEY_TEXT.errors.name });
+    expect(validateKey('ok', [], '30')).toEqual({ field: 'scopes', text: KEY_TEXT.errors.scopes });
+    expect(validateKey('ok', ['read'], '0')).toEqual({ field: 'expiry', text: KEY_TEXT.errors.expiry });
+    expect(validateKey('ok', ['read'], '1.5')).toEqual({ field: 'expiry', text: KEY_TEXT.errors.expiry });
   });
 });

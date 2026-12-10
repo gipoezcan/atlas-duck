@@ -18,8 +18,9 @@ export const admin = {
     add: 'Add instance',
     added: (alias: string) => `Instance ${alias} added.`,
     remove: 'Remove',
-    remove_confirm: (alias: string) =>
-      `Remove the instance ${alias}? Every user's token for this instance will be deleted.`,
+    remove_title: (alias: string) => `Remove the instance ${alias}?`,
+    remove_body: "Every user's token for this instance will be deleted.",
+    remove_button: 'Remove instance',
     removed: (alias: string) => `Instance ${alias} removed.`,
     col_url: 'URL',
     col_proxy: 'Proxy',
@@ -50,8 +51,9 @@ export const admin = {
     add_title: 'Add a rule',
     added: 'The rule was added. It applies to every user now.',
     removed: 'The rule was removed. It no longer applies to anyone.',
-    remove_confirm: (target: string, instance: string) =>
-      `Remove the rule for ${target} on ${instance}? It stops applying to every user at once.`,
+    remove_title: (target: string, instance: string) => `Remove the rule for ${target} on ${instance}?`,
+    remove_body: 'It stops applying to every user at once.',
+    remove_button: 'Remove rule',
     errors: {
       invalid:
         'The rule is not valid: an administrator rule can only deny or always ask, the key must be valid and the instance must exist.',

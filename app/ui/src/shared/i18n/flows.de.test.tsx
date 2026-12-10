@@ -323,14 +323,20 @@ describe('German flows of the server pages', () => {
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(de.server.api_keys.title);
     // The form refuses an empty name in German before anything is sent.
     fireEvent.click(screen.getByRole('button', { name: de.server.api_keys.create }));
-    expect(screen.getByRole('alert').textContent).toBe(de.server.api_keys.errors.name);
+    expect(screen.getByText(de.server.api_keys.errors.name)).toBeTruthy();
     expect(fetchMock).toHaveBeenCalledTimes(1);
     fireEvent.change(screen.getByLabelText(de.server.api_keys.name), { target: { value: 'laptop' } });
     fireEvent.click(screen.getByRole('button', { name: de.server.api_keys.create }));
     await flush();
-    expect(screen.getByText(de.server.api_keys.created)).toBeTruthy();
-    expect((screen.getByLabelText('laptop') as HTMLInputElement).value).toBe(KEY);
+    expect(screen.getByText(de.server.api_keys.created_title('laptop'))).toBeTruthy();
+    expect((screen.getByLabelText(de.server.api_keys.key_label('laptop')) as HTMLTextAreaElement).value).toBe(KEY);
     fireEvent.click(screen.getByRole('button', { name: de.server.api_keys.done }));
+    await flush();
+    // Closing before a copy asks, in German.
+    const closing = screen.getByRole('alertdialog');
+    expect(within(closing).getByText(de.server.api_keys.done_unsaved_title)).toBeTruthy();
+    fireEvent.click(within(closing).getByRole('button', { name: de.server.api_keys.done_unsaved_confirm }));
+    await flush();
     fireEvent.change(screen.getByLabelText(de.server.api_keys.name), { target: { value: 'second' } });
     fireEvent.click(screen.getByRole('button', { name: de.server.api_keys.create }));
     await flush();

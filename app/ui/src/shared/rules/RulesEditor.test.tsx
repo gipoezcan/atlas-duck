@@ -84,11 +84,42 @@ describe('RulesEditor', () => {
     expect(screen.queryByRole('button', { name: 'Confirm the rules' })).toBeNull();
   });
 
-  it('removes a rule', async () => {
+  it('removes a rule after confirming in the dialog', async () => {
     const onSave = setup({ user: [row('a', ABC), row('b', DOC)] });
     fireEvent.click(screen.getByRole('button', { name: 'Remove the rule for jira_project:ABC on work' }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(within(dialog).getByText('Remove your rule for Jira project ABC on work?')).toBeTruthy();
+    expect(onSave).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove rule' }));
     await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
     expect(onSave).toHaveBeenCalledWith([DOC]);
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+  });
+
+  it('keeps the rule when the removal is cancelled', async () => {
+    const onSave = setup({ user: [row('a', ABC), row('b', DOC)] });
+    const trigger = screen.getByRole('button', { name: 'Remove the rule for jira_project:ABC on work' });
+    trigger.focus();
+    fireEvent.click(trigger);
+    const dialog = await screen.findByRole('alertdialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(onSave).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it('asks for the removal in German', async () => {
+    const onSave = vi.fn((_: Rule[]) => Promise.resolve());
+    render(
+      <LangProvider lang="de">
+        <RulesEditor admin={[]} user={[row('a', ABC)]} instances={INSTANCES} readOnly={false} onSave={onSave} />
+      </LangProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Regel für jira_project:ABC auf work entfernen' }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(within(dialog).getByText('Ihre Regel für Jira-Projekt ABC auf work entfernen?')).toBeTruthy();
+    expect(within(dialog).getByRole('button', { name: 'Abbrechen' })).toBeTruthy();
+    expect(within(dialog).getByRole('button', { name: 'Regel entfernen' })).toBeTruthy();
   });
 
   it('shows admin rules read-only', () => {

@@ -1,8 +1,8 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { isInstancePatRow } from '../http';
-import { Credentials, dialogs, patError } from './Credentials';
+import { Credentials, patError } from './Credentials';
 import { en } from '../../shared/i18n/dict';
 
 const CRED_TEXT = en.server.credentials;
@@ -93,17 +93,92 @@ describe('Credentials', () => {
 
   it('remove_asks_first', async () => {
     fetchMock.mockResolvedValueOnce(json(200, ROWS)).mockResolvedValueOnce(json(204, null)).mockResolvedValue(json(200, ROWS));
-    const confirm = vi.spyOn(dialogs, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
     render(<Credentials />);
     await flush();
     fireEvent.click(screen.getByRole('button', { name: CRED_TEXT.remove }));
     await flush();
+    const declined = screen.getByRole('alertdialog');
+    expect(within(declined).getByText(CRED_TEXT.remove_title('wiki'))).toBeTruthy();
+    expect(within(declined).getByText(CRED_TEXT.remove_body('wiki'))).toBeTruthy();
+    fireEvent.click(within(declined).getByRole('button', { name: en.common.cancel }));
+    await flush();
     expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('alertdialog')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: CRED_TEXT.remove }));
     await flush();
-    expect(confirm).toHaveBeenCalledWith(CRED_TEXT.remove_confirm('wiki'));
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: CRED_TEXT.remove_button }));
+    await flush();
     const [url, init] = fetchMock.mock.calls[1] as [string, RequestInit];
     expect([url, init.method]).toEqual(['/api/me/pats/wiki', 'DELETE']);
+    const notice = screen.getByRole('status');
+    expect(notice.textContent).toBe(CRED_TEXT.removed('wiki'));
+    expect(document.activeElement).toBe(notice);
+  });
+
+  it('the_form_opens_below_its_row_with_the_field_focused', async () => {
+    fetchMock.mockResolvedValue(json(200, ROWS));
+    render(<Credentials />);
+    await flush();
+    const trigger = screen.getByRole('button', { name: CRED_TEXT.add });
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(trigger);
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    const field = screen.getByLabelText(CRED_TEXT.token_label('work'));
+    expect(document.activeElement).toBe(field);
+    expect(field.closest('tr')?.previousElementSibling?.contains(trigger)).toBe(true);
+    expect(screen.getByText(CRED_TEXT.token_help)).toBeTruthy();
+    expect(screen.getByRole('link', { name: CRED_TEXT.token_help_link })).toBeTruthy();
+  });
+
+  it('escape_closes_the_form_and_focuses_the_trigger', async () => {
+    fetchMock.mockResolvedValue(json(200, ROWS));
+    render(<Credentials />);
+    await flush();
+    const trigger = screen.getByRole('button', { name: CRED_TEXT.add });
+    fireEvent.click(trigger);
+    fireEvent.keyDown(screen.getByLabelText(CRED_TEXT.token_label('work')), { key: 'Escape' });
+    expect(screen.queryByLabelText(CRED_TEXT.token_label('work'))).toBeNull();
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it('a_failed_save_refocuses_the_field_and_marks_it_invalid', async () => {
+    fetchMock
+      .mockResolvedValueOnce(json(200, ROWS))
+      .mockResolvedValueOnce(json(422, { error: { code: 'pat/check_failed', message: 'x', reason: 'unauthorized' } }));
+    render(<Credentials />);
+    await flush();
+    fireEvent.click(screen.getByRole('button', { name: CRED_TEXT.add }));
+    const field = screen.getByLabelText(CRED_TEXT.token_label('work')) as HTMLInputElement;
+    fireEvent.change(field, { target: { value: PAT } });
+    (screen.getByRole('button', { name: CRED_TEXT.save }) as HTMLButtonElement).focus();
+    fireEvent.click(screen.getByRole('button', { name: CRED_TEXT.save }));
+    await flush();
+    expect(screen.getByRole('alert').textContent).toBe(CRED_TEXT.errors.check_failed);
+    expect(field.getAttribute('aria-invalid')).toBe('true');
+    expect(document.activeElement).toBe(field);
+  });
+
+  it('the_submit_button_says_checking_while_busy', async () => {
+    let finish: (r: Response) => void = () => undefined;
+    fetchMock
+      .mockResolvedValueOnce(json(200, ROWS))
+      .mockReturnValueOnce(new Promise<Response>((resolve) => (finish = resolve)))
+      .mockResolvedValue(json(200, ROWS));
+    render(<Credentials />);
+    await flush();
+    fireEvent.click(screen.getByRole('button', { name: CRED_TEXT.add }));
+    fireEvent.change(screen.getByLabelText(CRED_TEXT.token_label('work')), { target: { value: PAT } });
+    fireEvent.click(screen.getByRole('button', { name: CRED_TEXT.save }));
+    await flush();
+    const busy = screen.getByRole('button', { name: CRED_TEXT.checking }) as HTMLButtonElement;
+    expect(busy.disabled).toBe(true);
+    await act(async () => {
+      finish(json(200, { alias: 'work', identity: 'jdoe' }));
+      await Promise.resolve();
+    });
+    await flush();
+    expect(screen.getByRole('status').textContent).toBe(CRED_TEXT.saved('work'));
   });
 
   it('an_unexpected_answer_is_a_load_failure', async () => {

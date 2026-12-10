@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { isGrantView } from '../http';
@@ -56,11 +56,49 @@ describe('ConnectedApps', () => {
     expect(fetchMock.mock.calls[0]?.[0]).toBe('/api/me/oauth/grants');
     expect(screen.getByText('<b>Claude Code</b>')).toBeTruthy();
     expect(container.querySelector('b')).toBeNull();
-    expect(screen.getAllByText('read, scripts')).toHaveLength(2);
+    expect(screen.getAllByText('read, scripts')).toHaveLength(1);
     expect(screen.getByText(APPS_TEXT.active)).toBeTruthy();
+    // The revoked grant stays hidden until asked for.
+    expect(screen.queryByText('Old')).toBeNull();
+    expect(screen.queryByText(APPS_TEXT.revoked)).toBeNull();
+    expect(screen.getAllByRole('button', { name: APPS_TEXT.revoke })).toHaveLength(1);
+  });
+
+  it('revoked_grants_sit_behind_a_toggle', async () => {
+    fetchMock.mockResolvedValueOnce(
+      json(200, [GRANT, { ...GRANT, grant_id: 'grt_0', client_name: 'Old', revoked_at: NOW - 10 }]),
+    );
+    render(<ConnectedApps />);
+    await flush();
+    const toggle = screen.getByRole('button', { name: APPS_TEXT.show_revoked(1) });
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(toggle);
+    expect(screen.getByText('Old')).toBeTruthy();
     expect(screen.getByText(APPS_TEXT.revoked)).toBeTruthy();
+    const hide = screen.getByRole('button', { name: APPS_TEXT.hide_revoked });
+    expect(hide.getAttribute('aria-expanded')).toBe('true');
     // Only the live grant has a Revoke button.
     expect(screen.getAllByRole('button', { name: APPS_TEXT.revoke })).toHaveLength(1);
+    fireEvent.click(hide);
+    expect(screen.queryByText('Old')).toBeNull();
+  });
+
+  it('an_app_name_is_marked_as_unverified', async () => {
+    fetchMock.mockResolvedValueOnce(json(200, [GRANT]));
+    render(<ConnectedApps />);
+    await flush();
+    const cell = screen.getByText('<b>Claude Code</b>').closest('td');
+    expect(cell?.textContent).toContain(`(${en.server.consent.unverified})`);
+  });
+
+  it('no_grants_shows_the_empty_state_with_links', async () => {
+    fetchMock.mockResolvedValueOnce(json(200, []));
+    render(<ConnectedApps />);
+    await flush();
+    expect(screen.getByText(APPS_TEXT.none)).toBeTruthy();
+    expect(screen.getByText(APPS_TEXT.none_hint)).toBeTruthy();
+    expect(screen.getByRole('link', { name: APPS_TEXT.none_docs })).toBeTruthy();
+    expect(screen.getByRole('link', { name: APPS_TEXT.none_keys }).getAttribute('href')).toBe('/api-keys');
   });
 
   it('revoke_asks_first_then_deletes_and_reloads', async () => {
@@ -68,19 +106,30 @@ describe('ConnectedApps', () => {
       .mockResolvedValueOnce(json(200, [GRANT]))
       .mockResolvedValueOnce(json(204, null))
       .mockResolvedValueOnce(json(200, [{ ...GRANT, revoked_at: NOW }]));
-    const confirm = vi.spyOn(browser, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
     render(<ConnectedApps />);
     await flush();
-    fireEvent.click(screen.getByRole('button', { name: APPS_TEXT.revoke }));
+    const trigger = screen.getByRole('button', { name: APPS_TEXT.revoke });
+    trigger.focus();
+    fireEvent.click(trigger);
+    await flush();
+    const declined = screen.getByRole('alertdialog');
+    expect(within(declined).getByText(APPS_TEXT.revoke_title('<b>Claude Code</b>'))).toBeTruthy();
+    expect(within(declined).getByText(APPS_TEXT.revoke_body)).toBeTruthy();
+    fireEvent.click(within(declined).getByRole('button', { name: en.common.cancel }));
     await flush();
     expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(trigger);
     fireEvent.click(screen.getByRole('button', { name: APPS_TEXT.revoke }));
     await flush();
-    expect(confirm).toHaveBeenLastCalledWith(APPS_TEXT.revoke_confirm('<b>Claude Code</b>'));
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: APPS_TEXT.revoke_button }));
+    await flush();
     const [url, init] = fetchMock.mock.calls[1] as [string, RequestInit];
     expect([url, init.method]).toEqual(['/api/me/oauth/grants/grt_1', 'DELETE']);
     expect((init.headers as Record<string, string>)['X-CSRF-Token']).toBe('csrf-1');
-    expect(screen.getByText(APPS_TEXT.revoked)).toBeTruthy();
+    const notice = screen.getByRole('status');
+    expect(notice.textContent).toBe(APPS_TEXT.revoked_notice('<b>Claude Code</b>'));
+    expect(document.activeElement).toBe(notice);
+    expect(screen.getByRole('button', { name: APPS_TEXT.show_revoked(1) })).toBeTruthy();
   });
 
   it('a_failed_revoke_and_a_failed_load_show_fixed_texts', async () => {
@@ -93,10 +142,11 @@ describe('ConnectedApps', () => {
       .mockResolvedValueOnce(json(200, [GRANT]))
       .mockResolvedValueOnce(json(404, { error: { code: 'oauth/grant_unknown', message: 'x' } }))
       .mockResolvedValueOnce(json(200, [GRANT]));
-    vi.spyOn(browser, 'confirm').mockReturnValue(true);
     render(<ConnectedApps />);
     await flush();
     fireEvent.click(screen.getByRole('button', { name: APPS_TEXT.revoke }));
+    await flush();
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: APPS_TEXT.revoke_button }));
     await flush();
     expect(screen.getByRole('alert').textContent).toBe(APPS_TEXT.revoke_failed);
   });

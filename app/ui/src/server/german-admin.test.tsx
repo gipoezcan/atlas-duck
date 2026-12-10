@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { header } from '../audit/testing';
@@ -6,7 +6,7 @@ import { LangProvider } from '../shared/i18n/context';
 import { de, en } from '../shared/i18n/dict';
 import { setPageTransport } from '../shared/ipc/transport';
 import { loadSession, type SessionInfo } from '../shared/ipc/transport-http';
-import { adminError, dialogs, Instances } from './admin/Instances';
+import { adminError, Instances } from './admin/Instances';
 import { AuditorPage } from './auditor/Users';
 import { ExportPanel, exportBrowser } from './export/ExportPanel';
 import { RequireSession } from './shell/RequireSession';
@@ -165,7 +165,6 @@ describe('the server admin, auditor and export pages in German (M15 T9)', () => 
         { alias: 'work', product: 'jira', base_url: 'https://jira.example.test', proxy: null, ca_ref: null, is_default: false },
       ]),
     );
-    const confirm = vi.spyOn(dialogs, 'confirm').mockReturnValue(false);
     german(
       <RequireSession>
         <Instances />
@@ -173,9 +172,12 @@ describe('the server admin, auditor and export pages in German (M15 T9)', () => 
     );
     await flush();
     fireEvent.click(screen.getByRole('button', { name: 'Entfernen' }));
-    expect(confirm).toHaveBeenCalledWith(
-      'Die Instanz work entfernen? Die Tokens aller Benutzer für diese Instanz werden gelöscht.',
-    );
+    await flush();
+    const dialog = screen.getByRole('alertdialog');
+    expect(within(dialog).getByText('Die Instanz work entfernen?')).toBeTruthy();
+    expect(within(dialog).getByText(de.admin.instances.remove_body)).toBeTruthy();
+    expect(within(dialog).getByRole('button', { name: de.common.cancel })).toBeTruthy();
+    expect(within(dialog).getByRole('button', { name: 'Instanz entfernen' })).toBeTruthy();
   });
 
   it('the_instance_error_for_invalid_input_reads_as_sentences', () => {

@@ -1,9 +1,12 @@
-import { type FormEvent, useCallback, useEffect, useState } from 'react';
+import { type FormEvent, Fragment, type KeyboardEvent, useCallback, useEffect, useId, useRef, useState } from 'react';
 
 import type { Dict } from '../../shared/i18n';
-import { useText } from '../../shared/i18n/context';
+import { useConfirm } from '../../shared/dialog/ConfirmDialog';
+import { useFocusLater } from '../../shared/dialog/useFocusLater';
+import { useLang, useText } from '../../shared/i18n/context';
 import { en } from '../../shared/i18n/dict';
 import { api, arrayOf, type InstancePatRow, isInstancePatRow, isNull, isPatStored } from '../http';
+import { docsHref } from '../shell/ServerHelp';
 
 /** The text for a failed `PUT /api/me/pats/{alias}`. */
 export function patError(code: string | null, reason: string | null, t: Dict = en): string {
@@ -24,26 +27,31 @@ export function patError(code: string | null, reason: string | null, t: Dict = e
   }
 }
 
-/** The confirm dialog (replaced in tests). */
-export const dialogs = {
-  confirm: (text: string): boolean => window.confirm(text),
-};
+/** Where the user guide explains creating a personal access token. */
+const PAT_HELP = 'instances-and-tokens#tokens';
 
 function TokenForm({
   alias,
+  id,
   onDone,
   onCancel,
 }: {
   alias: string;
+  id: string;
   onDone: (message: string) => void;
   onCancel: () => void;
 }) {
   const t = useText();
+  const lang = useLang();
+  const input = useRef<HTMLInputElement>(null);
   const [token, setToken] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // The form opens with the focus in its field (the button that opened it stays above).
+  useEffect(() => input.current?.focus(), []);
   const submit = async (e: FormEvent) => {
     e.preventDefault();
+    if (busy) return;
     setBusy(true);
     setError(null);
     const pat = token;
@@ -51,31 +59,54 @@ function TokenForm({
     setToken('');
     const r = await api('PUT', `/api/me/pats/${encodeURIComponent(alias)}`, isPatStored, { pat });
     setBusy(false);
-    if (r.ok) onDone(t.server.credentials.saved(alias));
-    else setError(patError(r.code, r.reason, t));
+    if (r.ok) {
+      onDone(t.server.credentials.saved(alias));
+    } else {
+      setError(patError(r.code, r.reason, t));
+      input.current?.focus();
+    }
+  };
+  const keyDown = (e: KeyboardEvent) => {
+    if (e.key === 'Escape' && !busy) {
+      e.preventDefault();
+      onCancel();
+    }
   };
   return (
-    <form className="server-form" onSubmit={(e) => void submit(e)}>
+    <form id={id} className="server-form token-form" onSubmit={(e) => void submit(e)} onKeyDown={keyDown} aria-busy={busy}>
       <label>
         {t.server.credentials.token_label(alias)}
         <input
+          ref={input}
           type="password"
           autoComplete="off"
           spellCheck={false}
           value={token}
           onChange={(e) => setToken(e.target.value)}
+          aria-describedby={`${id}-help${error !== null ? ` ${id}-error` : ''}`}
+          aria-invalid={error !== null}
           required
         />
       </label>
-      <div>
+      <p id={`${id}-help`} className="field-hint">
+        {t.server.credentials.token_help}{' '}
+        <a href={docsHref(lang, PAT_HELP)} target="_blank" rel="noreferrer">
+          {t.server.credentials.token_help_link}
+        </a>
+      </p>
+      {error !== null ? (
+        <p id={`${id}-error`} role="alert" className="notice notice-danger">
+          {error}
+        </p>
+      ) : null}
+      <div className="actions">
         <button type="submit" className="primary" disabled={busy}>
-          {t.server.credentials.save}
-        </button>{' '}
-        <button type="button" onClick={onCancel}>
+          {busy ? t.server.credentials.checking : t.server.credentials.save}
+        </button>
+        <button type="button" onClick={onCancel} disabled={busy}>
           {t.server.credentials.cancel}
         </button>
       </div>
-      {error !== null ? <p role="alert" className="notice notice-danger">{error}</p> : null}
     </form>
   );
 }
@@ -83,10 +114,15 @@ function TokenForm({
 /** The credentials page (SM-4.2): one row per admin instance with this user's PAT state. */
 export function Credentials() {
   const t = useText();
+  const c = t.server.credentials;
+  const formId = useId();
   const [rows, setRows] = useState<InstancePatRow[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
+  const [confirm, confirmDialog] = useConfirm();
+  const [noticeRef, focusNotice] = useFocusLater<HTMLParagraphElement>();
+  const triggers = useRef(new Map<string, HTMLButtonElement>());
 
   const load = useCallback(() => {
     void api('GET', '/api/instances', arrayOf(isInstancePatRow)).then((r) => {
@@ -100,76 +136,118 @@ export function Credentials() {
   }, []);
   useEffect(load, [load]);
 
+  const closeForm = (alias: string) => {
+    setEditing(null);
+    triggers.current.get(alias)?.focus();
+  };
+
   const remove = async (alias: string) => {
-    if (!dialogs.confirm(t.server.credentials.remove_confirm(alias))) return;
+    const ok = await confirm({
+      title: c.remove_title(alias),
+      body: <p>{c.remove_body(alias)}</p>,
+      confirmLabel: c.remove_button,
+    });
+    if (!ok) return;
     const r = await api('DELETE', `/api/me/pats/${encodeURIComponent(alias)}`, isNull);
-    setNotice(r.ok ? t.server.credentials.removed(alias) : patError(r.ok ? null : r.code, null, t));
+    setNotice(r.ok ? { text: c.removed(alias), error: false } : { text: patError(r.code, null, t), error: true });
+    // The Remove button is gone once the list is read again: the notice takes the focus.
+    if (r.ok) focusNotice();
     load();
   };
 
   return (
     <main id="main" tabIndex={-1} className="window window-credentials">
-      <h1>{t.server.credentials.title}</h1>
-      <p className="page-lead">{t.server.credentials.intro}</p>
-      {notice !== null ? <p role="status" className="notice notice-info">{notice}</p> : null}
-      {failed ? <p role="alert" className="notice notice-danger">{t.server.credentials.load_failed}</p> : null}
-      {rows === null && !failed ? <p role="status" className="notice notice-info">{t.server.credentials.loading}</p> : null}
-      {rows !== null && rows.length === 0 ? <p>{t.server.credentials.none_configured}</p> : null}
+      <h1>{c.title}</h1>
+      <p className="page-lead">{c.intro}</p>
+      {notice !== null ? (
+        <p
+          ref={noticeRef}
+          tabIndex={-1}
+          role={notice.error ? 'alert' : 'status'}
+          className={`notice ${notice.error ? 'notice-danger' : 'notice-info'}`}
+        >
+          {notice.text}
+        </p>
+      ) : null}
+      {failed ? <p role="alert" className="notice notice-danger">{c.load_failed}</p> : null}
+      {rows === null && !failed ? <p role="status" className="notice notice-info">{c.loading}</p> : null}
+      {rows !== null && rows.length === 0 ? <p>{c.none_configured}</p> : null}
       {rows !== null && rows.length > 0 ? (
         <div className="table-scroll">
-<table aria-label={t.server.credentials.title}>
-          <thead>
-            <tr>
-              <th scope="col">{t.server.credentials.col_instance}</th>
-              <th scope="col">{t.server.credentials.col_product}</th>
-              <th scope="col">{t.server.credentials.col_url}</th>
-              <th scope="col">{t.server.credentials.col_token}</th>
-              <th scope="col">{t.server.credentials.col_actions}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row) => (
-              <tr key={row.alias}>
-                <td>{row.alias}</td>
-                <td>{row.product}</td>
-                <td>{row.base_url}</td>
-                <td>
-                  {t.server.credentials.state[row.pat]}
-                  {row.identity !== null ? ` (${t.server.credentials.as_user(row.identity)})` : ''}
-                </td>
-                <td>
-                  {editing === row.alias ? (
-                    <TokenForm
-                      alias={row.alias}
-                      onCancel={() => setEditing(null)}
-                      onDone={(m) => {
-                        setEditing(null);
-                        setNotice(m);
-                        load();
-                      }}
-                    />
-                  ) : (
-                    <>
-                      <button type="button" onClick={() => setEditing(row.alias)}>
-                        {row.pat === 'none' ? t.server.credentials.add : t.server.credentials.replace}
-                      </button>
-                      {row.pat !== 'none' ? (
-                        <>
-                          {' '}
-                          <button type="button" onClick={() => void remove(row.alias)}>
-                            {t.server.credentials.remove}
-                          </button>
-                        </>
-                      ) : null}
-                    </>
-                  )}
-                </td>
+          <table className="table-stack" aria-label={c.title}>
+            <thead>
+              <tr>
+                <th scope="col">{c.col_instance}</th>
+                <th scope="col">{c.col_product}</th>
+                <th scope="col">{c.col_url}</th>
+                <th scope="col">{c.col_token}</th>
+                <th scope="col">{c.col_actions}</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-</div>
+            </thead>
+            <tbody>
+              {rows.map((row, i) => {
+                const open = editing === row.alias;
+                const id = `${formId}-${i}`;
+                return (
+                  <Fragment key={row.alias}>
+                    <tr>
+                      <td data-label={c.col_instance} className="cell-nowrap">
+                        {row.alias}
+                      </td>
+                      <td data-label={c.col_product}>{row.product}</td>
+                      <td data-label={c.col_url}>{row.base_url}</td>
+                      <td data-label={c.col_token}>
+                        {c.state[row.pat]}
+                        {row.identity !== null ? ` (${c.as_user(row.identity)})` : ''}
+                      </td>
+                      <td className="cell-actions">
+                        <button
+                          type="button"
+                          ref={(el) => {
+                            if (el === null) triggers.current.delete(row.alias);
+                            else triggers.current.set(row.alias, el);
+                          }}
+                          aria-expanded={open}
+                          aria-controls={open ? id : undefined}
+                          onClick={() => {
+                            setNotice(null);
+                            setEditing(open ? null : row.alias);
+                          }}
+                        >
+                          {row.pat === 'none' ? c.add : c.replace}
+                        </button>
+                        {row.pat !== 'none' ? (
+                          <button type="button" className="danger-quiet" onClick={() => void remove(row.alias)}>
+                            {c.remove}
+                          </button>
+                        ) : null}
+                      </td>
+                    </tr>
+                    {open ? (
+                      <tr className="row-form">
+                        <td colSpan={5}>
+                          <TokenForm
+                            alias={row.alias}
+                            id={id}
+                            onCancel={() => closeForm(row.alias)}
+                            onDone={(m) => {
+                              setEditing(null);
+                              setNotice({ text: m, error: false });
+                              focusNotice();
+                              load();
+                            }}
+                          />
+                        </td>
+                      </tr>
+                    ) : null}
+                  </Fragment>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
       ) : null}
+      {confirmDialog}
     </main>
   );
 }
