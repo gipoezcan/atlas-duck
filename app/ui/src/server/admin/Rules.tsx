@@ -1,5 +1,7 @@
 import { type FormEvent, useCallback, useEffect, useId, useState } from 'react';
 
+import { useConfirm } from '../../shared/dialog/ConfirmDialog';
+import { useFocusLater } from '../../shared/dialog/useFocusLater';
 import type { Dict } from '../../shared/i18n';
 import { useText } from '../../shared/i18n/context';
 import { en } from '../../shared/i18n/dict';
@@ -9,7 +11,6 @@ import { asciiUpper, type Kind, KEY_OK, PREFIX, splitTarget } from '../../shared
 import { Badge } from '../../shared/text/Badge';
 import { api, arrayOf, isInstanceView, isNull } from '../http';
 import { useSession } from '../shell/RequireSession';
-import { dialogs } from './Instances';
 
 /** The fixed sentence for a refused change of an administrator rule. */
 export function rulesAdminError(code: string | null, t: Dict = en): string {
@@ -47,6 +48,8 @@ function AdminRules() {
   const [key, setKey] = useState('');
   const [applies, setApplies] = useState<Rule['applies']>('read');
   const [effect, setEffect] = useState<Rule['effect']>('deny');
+  const [confirm, confirmDialog] = useConfirm();
+  const [noticeRef, focusNotice] = useFocusLater<HTMLParagraphElement>();
 
   const load = useCallback(() => {
     void Promise.all([
@@ -96,11 +99,21 @@ function AdminRules() {
   };
 
   const remove = async (row: RuleRow) => {
-    if (!dialogs.confirm(t.admin.rules.remove_confirm(row.rule.target, row.rule.instance))) return;
+    const { kind, key: target } = splitTarget(row.rule.target);
+    const ok = await confirm({
+      title: t.admin.rules.remove_title(`${r.kind[kind]} ${target}`, row.rule.instance),
+      body: <p>{t.admin.rules.remove_body}</p>,
+      confirmLabel: t.admin.rules.remove_button,
+    });
+    if (!ok) return;
+    // Where the focus is now (back on the button): the notice takes it only if it is still there.
+    const from = document.activeElement;
     setError(null);
     const res = await api('DELETE', `/api/admin/rules/${encodeURIComponent(row.id)}`, isNull);
     if (res.ok) {
       setNotice(t.admin.rules.removed);
+      // The row and its button are gone after the reload: the notice takes the focus.
+      focusNotice(from);
     } else {
       setNotice(null);
       setError(rulesAdminError(res.code, t));
@@ -111,29 +124,33 @@ function AdminRules() {
   return (
     <>
       <p className="page-lead">{t.admin.rules.intro}</p>
-      {notice !== null ? <p role="status" className="notice notice-info">{notice}</p> : null}
+      {notice !== null ? (
+        <p ref={noticeRef} tabIndex={-1} role="status" className="notice notice-info">
+          {notice}
+        </p>
+      ) : null}
       {failed ? <p role="alert" className="notice notice-danger">{t.admin.rules.load_failed}</p> : null}
       {rows === null && !failed ? <p role="status" className="notice notice-info">{t.admin.rules.loading}</p> : null}
       {rows !== null && rows.length === 0 ? <p>{t.admin.rules.none}</p> : null}
       {rows !== null && rows.length > 0 ? (
         <div className="table-scroll">
-          <table className="rules">
+          <table role="table" className="rules table-stack">
             <caption>{t.admin.rules.list_label}</caption>
-            <thead>
-              <tr>
-                <th scope="col">{r.col_instance}</th>
-                <th scope="col">{r.col_target}</th>
-                <th scope="col">{r.col_applies}</th>
-                <th scope="col">{r.col_effect}</th>
-                <th scope="col">{r.col_actions}</th>
+            <thead role="rowgroup">
+              <tr role="row">
+                <th scope="col" role="columnheader">{r.col_instance}</th>
+                <th scope="col" role="columnheader">{r.col_target}</th>
+                <th scope="col" role="columnheader">{r.col_applies}</th>
+                <th scope="col" role="columnheader">{r.col_effect}</th>
+                <th scope="col" role="columnheader">{r.col_actions}</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody role="rowgroup">
               {rows.map((row) => {
                 const { kind, key: target } = splitTarget(row.rule.target);
                 return (
-                  <tr key={row.id}>
-                    <th scope="row">
+                  <tr role="row" key={row.id}>
+                    <th scope="row" role="rowheader" data-label={r.col_instance}>
                       <bdi>{row.rule.instance}</bdi>
                       {row.instance_known ? null : (
                         <>
@@ -142,14 +159,15 @@ function AdminRules() {
                         </>
                       )}
                     </th>
-                    <td>
+                    <td role="cell" data-label={r.col_target}>
                       {r.kind[kind]} <bdi>{target}</bdi>
                     </td>
-                    <td>{r.applies[row.rule.applies]}</td>
-                    <td>{r.effect[row.rule.effect]}</td>
-                    <td>
+                    <td role="cell" data-label={r.col_applies}>{r.applies[row.rule.applies]}</td>
+                    <td role="cell" data-label={r.col_effect}>{r.effect[row.rule.effect]}</td>
+                    <td role="cell" className="cell-actions">
                       <button
                         type="button"
+                        className="danger-quiet"
                         aria-label={r.remove_label(row.rule.target, row.rule.instance)}
                         onClick={() => void remove(row)}
                       >
@@ -213,6 +231,7 @@ function AdminRules() {
         </form>
       )}
       {error !== null ? <p role="alert" className="notice notice-danger">{error}</p> : null}
+      {confirmDialog}
     </>
   );
 }

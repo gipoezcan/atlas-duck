@@ -1,5 +1,7 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 
+import { useConfirm } from '../dialog/ConfirmDialog';
+import { useFocusLater } from '../dialog/useFocusLater';
 import { useText } from '../i18n/context';
 import type { Rule, RuleRow } from '../ipc/types';
 import { Badge } from '../text/Badge';
@@ -68,6 +70,15 @@ export function RulesEditor({
   const [local, setLocal] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [confirm, confirmDialog] = useConfirm();
+  const [userHeading, focusUserHeading] = useFocusLater<HTMLHeadingElement>();
+  // The list as it is now: the page may read it again while a removal is being confirmed.
+  const latestUser = useRef(user);
+  const latestReadOnly = useRef(readOnly);
+  useEffect(() => {
+    latestUser.current = user;
+    latestReadOnly.current = readOnly;
+  }, [user, readOnly]);
 
   const chosen = instances.find((i) => i.alias === instance) ?? instances[0];
   const off = readOnly || pending;
@@ -113,9 +124,19 @@ export function RulesEditor({
     if (await save([...user.map((r) => r.rule), rule])) setKey('');
   };
 
-  const remove = (row: RuleRow) => {
+  const remove = async (row: RuleRow) => {
+    const { kind, key: target } = splitTarget(row.rule.target);
+    const ok = await confirm({
+      title: t.remove_title(`${t.kind[kind]} ${target}`, row.rule.instance),
+      body: <p>{t.remove_body}</p>,
+      confirmLabel: t.remove_button,
+    });
+    // The rules may have become read-only while the dialog was open.
+    if (!ok || latestReadOnly.current) return;
     setLocal(null);
-    void save(user.filter((r) => r.id !== row.id).map((r) => r.rule));
+    // The button is off during the save and gone after it: the list's heading takes the focus.
+    await save(latestUser.current.filter((r) => r.id !== row.id).map((r) => r.rule));
+    focusUserHeading();
   };
 
   const shownError = local ?? error ?? (failed ? t.save_failed : null);
@@ -142,11 +163,13 @@ export function RulesEditor({
           <RuleTable rows={admin} label={t.admin_list_label} />
         </>
       )}
-      <h3>{t.user_heading}</h3>
+      <h3 ref={userHeading} tabIndex={-1}>
+        {t.user_heading}
+      </h3>
       {user.length === 0 ? (
         <p>{t.none}</p>
       ) : (
-        <RuleTable rows={user} label={t.user_list_label} onRemove={remove} disabled={off} />
+        <RuleTable rows={user} label={t.user_list_label} onRemove={(row) => void remove(row)} disabled={off} />
       )}
       <h3>{t.add_heading}</h3>
       {chosen === undefined ? (
@@ -224,6 +247,7 @@ export function RulesEditor({
       )}
       {shownError === null ? null : <p role="alert">{shownError}</p>}
       {notice === undefined || notice === null ? null : <p role="status">{notice}</p>}
+      {confirmDialog}
     </div>
   );
 }
@@ -243,23 +267,23 @@ function RuleTable({
   const t = useText().rules;
   return (
     <div className="table-scroll">
-      <table className="rules">
+      <table role="table" className="rules table-stack">
         <caption>{label}</caption>
-        <thead>
-          <tr>
-            <th scope="col">{t.col_instance}</th>
-            <th scope="col">{t.col_target}</th>
-            <th scope="col">{t.col_applies}</th>
-            <th scope="col">{t.col_effect}</th>
-            {onRemove === undefined ? null : <th scope="col">{t.col_actions}</th>}
+        <thead role="rowgroup">
+          <tr role="row">
+            <th scope="col" role="columnheader">{t.col_instance}</th>
+            <th scope="col" role="columnheader">{t.col_target}</th>
+            <th scope="col" role="columnheader">{t.col_applies}</th>
+            <th scope="col" role="columnheader">{t.col_effect}</th>
+            {onRemove === undefined ? null : <th scope="col" role="columnheader">{t.col_actions}</th>}
           </tr>
         </thead>
-        <tbody>
+        <tbody role="rowgroup">
           {rows.map((row) => {
             const { kind, key } = splitTarget(row.rule.target);
             return (
-              <tr key={row.id}>
-                <th scope="row">
+              <tr role="row" key={row.id}>
+                <th scope="row" role="rowheader" data-label={t.col_instance}>
                   <bdi>{row.rule.instance}</bdi>
                   {row.instance_known ? null : (
                     <>
@@ -269,15 +293,16 @@ function RuleTable({
                     </>
                   )}
                 </th>
-                <td>
+                <td role="cell" data-label={t.col_target}>
                   {t.kind[kind]} <bdi>{key}</bdi>
                 </td>
-                <td>{t.applies[row.rule.applies]}</td>
-                <td>{t.effect[row.rule.effect]}</td>
+                <td role="cell" data-label={t.col_applies}>{t.applies[row.rule.applies]}</td>
+                <td role="cell" data-label={t.col_effect}>{t.effect[row.rule.effect]}</td>
                 {onRemove === undefined ? null : (
-                  <td>
+                  <td role="cell" className="cell-actions">
                     <button
                       type="button"
+                      className="danger-quiet"
                       disabled={disabled}
                       aria-label={t.remove_label(row.rule.target, row.rule.instance)}
                       onClick={() => onRemove(row)}

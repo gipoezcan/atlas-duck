@@ -84,11 +84,52 @@ describe('RulesEditor', () => {
     expect(screen.queryByRole('button', { name: 'Confirm the rules' })).toBeNull();
   });
 
-  it('removes a rule', async () => {
+  it('removes a rule after confirming in the dialog', async () => {
     const onSave = setup({ user: [row('a', ABC), row('b', DOC)] });
     fireEvent.click(screen.getByRole('button', { name: 'Remove the rule for jira_project:ABC on work' }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(within(dialog).getByText('Remove your rule for Jira project ABC on work?')).toBeTruthy();
+    expect(onSave).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove rule' }));
     await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
     expect(onSave).toHaveBeenCalledWith([DOC]);
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+  });
+
+  it('moves the focus to the heading when a confirmed removal fails to save', async () => {
+    const onSave = vi.fn((_: Rule[]) => Promise.reject(new Error('no')));
+    setup({ user: [row('a', ABC), row('b', DOC)], onSave });
+    fireEvent.click(screen.getByRole('button', { name: 'Remove the rule for jira_project:ABC on work' }));
+    const dialog = await screen.findByRole('alertdialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove rule' }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Your rules' })));
+  });
+
+  it('keeps the rule when the removal is cancelled', async () => {
+    const onSave = setup({ user: [row('a', ABC), row('b', DOC)] });
+    const trigger = screen.getByRole('button', { name: 'Remove the rule for jira_project:ABC on work' });
+    trigger.focus();
+    fireEvent.click(trigger);
+    const dialog = await screen.findByRole('alertdialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(onSave).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it('asks for the removal in German', async () => {
+    const onSave = vi.fn((_: Rule[]) => Promise.resolve());
+    render(
+      <LangProvider lang="de">
+        <RulesEditor admin={[]} user={[row('a', ABC)]} instances={INSTANCES} readOnly={false} onSave={onSave} />
+      </LangProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Regel für jira_project:ABC auf work entfernen' }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(within(dialog).getByText('Ihre Regel für Jira-Projekt ABC auf work entfernen?')).toBeTruthy();
+    expect(within(dialog).getByRole('button', { name: 'Abbrechen' })).toBeTruthy();
+    expect(within(dialog).getByRole('button', { name: 'Regel entfernen' })).toBeTruthy();
   });
 
   it('shows admin rules read-only', () => {
@@ -185,5 +226,51 @@ describe('RulesEditor', () => {
     expect(screen.getByText('Unbekannte Instanz')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Regel hinzufügen' })).toBeTruthy();
     expect(screen.getByLabelText('Projektschlüssel')).toBeTruthy();
+  });
+
+  it('keeps_table_semantics_with_explicit_roles', () => {
+    const { container } = render(
+      <RulesEditor admin={[row('x', DOC)]} user={[row('a', ABC)]} instances={INSTANCES} readOnly={false} onSave={vi.fn()} />,
+    );
+    expect(screen.getAllByRole('columnheader').length).toBeGreaterThanOrEqual(8);
+    expect(screen.getAllByRole('rowheader')).toHaveLength(2);
+    expect(screen.getAllByRole('cell').length).toBe(container.querySelectorAll('td').length);
+    expect(container.querySelectorAll('td:not([role="cell"])')).toHaveLength(0);
+  });
+
+  it('removes_from_the_latest_list_when_the_rules_change_while_the_dialog_is_open', async () => {
+    const onSave = vi.fn((_: Rule[]) => Promise.resolve());
+    const props: RulesEditorProps = {
+      admin: [],
+      user: [row('a', ABC), row('b', DOC)],
+      instances: INSTANCES,
+      readOnly: false,
+      onSave,
+    };
+    const { rerender } = render(<RulesEditor {...props} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Remove the rule for jira_project:ABC on work' }));
+    const dialog = await screen.findByRole('alertdialog');
+    rerender(<RulesEditor {...props} user={[row('a', ABC), row('b', DOC), row('c', SEC)]} />);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove rule' }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(onSave).toHaveBeenCalledWith([DOC, SEC]);
+  });
+
+  it('does_not_save_a_removal_confirmed_after_the_rules_became_read_only', async () => {
+    const onSave = vi.fn((_: Rule[]) => Promise.resolve());
+    const props: RulesEditorProps = {
+      admin: [],
+      user: [row('a', ABC), row('b', DOC)],
+      instances: INSTANCES,
+      readOnly: false,
+      onSave,
+    };
+    const { rerender } = render(<RulesEditor {...props} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Remove the rule for jira_project:ABC on work' }));
+    const dialog = await screen.findByRole('alertdialog');
+    rerender(<RulesEditor {...props} readOnly />);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove rule' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(onSave).not.toHaveBeenCalled();
   });
 });

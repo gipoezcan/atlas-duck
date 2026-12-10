@@ -1,5 +1,7 @@
 import { type FormEvent, type ReactNode, useCallback, useEffect, useState } from 'react';
 
+import { useConfirm } from '../../shared/dialog/ConfirmDialog';
+import { useFocusLater } from '../../shared/dialog/useFocusLater';
 import type { Dict } from '../../shared/i18n';
 import { useText } from '../../shared/i18n/context';
 import { en } from '../../shared/i18n/dict';
@@ -22,16 +24,12 @@ export function adminError(code: string | null, t: Dict = en): string {
   }
 }
 
-/** The confirm dialog (replaced in tests). */
-export const dialogs = {
-  confirm: (text: string): boolean => window.confirm(text),
-};
-
 function AdminInstances() {
   const t = useText();
   const [list, setList] = useState<InstanceView[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [noticeFailed, setNoticeFailed] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [alias, setAlias] = useState('');
   const [product, setProduct] = useState<'jira' | 'confluence'>('jira');
@@ -39,6 +37,8 @@ function AdminInstances() {
   const [proxy, setProxy] = useState('');
   const [orgCa, setOrgCa] = useState(false);
   const [isDefault, setIsDefault] = useState(false);
+  const [confirm, confirmDialog] = useConfirm();
+  const [noticeRef, focusNotice] = useFocusLater<HTMLParagraphElement>();
 
   const load = useCallback(() => {
     void api('GET', '/api/admin/instances', arrayOf(isInstanceView)).then((r) => {
@@ -66,6 +66,7 @@ function AdminInstances() {
     const r = await api('POST', '/api/admin/instances', isInstanceView, body);
     if (r.ok) {
       setNotice(t.admin.instances.added(r.value.alias));
+      setNoticeFailed(false);
       setAlias('');
       setBaseUrl('');
       setProxy('');
@@ -76,44 +77,68 @@ function AdminInstances() {
   };
 
   const remove = async (a: string) => {
-    if (!dialogs.confirm(t.admin.instances.remove_confirm(a))) return;
+    const ok = await confirm({
+      title: t.admin.instances.remove_title(a),
+      body: <p>{t.admin.instances.remove_body}</p>,
+      confirmLabel: t.admin.instances.remove_button,
+    });
+    if (!ok) return;
+    // Where the focus is now (back on the button): the notice takes it only if it is still there.
+    const from = document.activeElement;
     const r = await api('DELETE', `/api/admin/instances/${encodeURIComponent(a)}`, isNull);
     setNotice(r.ok ? t.admin.instances.removed(a) : adminError(r.ok ? null : r.code, t));
+    setNoticeFailed(!r.ok);
+    // The row and its button are gone after the reload: the notice takes the focus.
+    focusNotice(from);
     load();
   };
 
   return (
     <>
       <p className="page-lead">{t.admin.instances.intro}</p>
-      {notice !== null ? <p role="status" className="notice notice-info">{notice}</p> : null}
+      {notice !== null ? (
+        <p
+          ref={noticeRef}
+          tabIndex={-1}
+          role={noticeFailed ? 'alert' : 'status'}
+          className={`notice ${noticeFailed ? 'notice-danger' : 'notice-info'}`}
+        >
+          {notice}
+        </p>
+      ) : null}
       {failed ? <p role="alert" className="notice notice-danger">{t.admin.instances.load_failed}</p> : null}
       {list === null && !failed ? <p role="status" className="notice notice-info">{t.admin.instances.loading}</p> : null}
       {list !== null && list.length === 0 ? <p>{t.admin.instances.none}</p> : null}
       {list !== null && list.length > 0 ? (
         <div className="table-scroll">
-<table aria-label={t.admin.instances.title}>
-          <thead>
-            <tr>
-              <th scope="col">{t.admin.instances.alias}</th>
-              <th scope="col">{t.admin.instances.product}</th>
-              <th scope="col">{t.admin.instances.col_url}</th>
-              <th scope="col">{t.admin.instances.col_proxy}</th>
-              <th scope="col">{t.admin.instances.col_org_ca}</th>
-              <th scope="col">{t.admin.instances.col_default}</th>
-              <th scope="col">{t.admin.instances.col_actions}</th>
+<table role="table" className="table-stack" aria-label={t.admin.instances.title}>
+          <thead role="rowgroup">
+            <tr role="row">
+              <th scope="col" role="columnheader">{t.admin.instances.alias}</th>
+              <th scope="col" role="columnheader">{t.admin.instances.product}</th>
+              <th scope="col" role="columnheader">{t.admin.instances.col_url}</th>
+              <th scope="col" role="columnheader">{t.admin.instances.col_proxy}</th>
+              <th scope="col" role="columnheader">{t.admin.instances.col_org_ca}</th>
+              <th scope="col" role="columnheader">{t.admin.instances.col_default}</th>
+              <th scope="col" role="columnheader">{t.admin.instances.col_actions}</th>
             </tr>
           </thead>
-          <tbody>
+          <tbody role="rowgroup">
             {list.map((i) => (
-              <tr key={i.alias}>
-                <td>{i.alias}</td>
-                <td>{i.product}</td>
-                <td>{i.base_url}</td>
-                <td>{i.proxy ?? t.admin.instances.none_value}</td>
-                <td>{i.ca_ref === 'org' ? t.admin.instances.yes : t.admin.instances.no}</td>
-                <td>{i.is_default ? t.admin.instances.yes : t.admin.instances.no}</td>
-                <td>
-                  <button type="button" onClick={() => void remove(i.alias)}>
+              <tr role="row" key={i.alias}>
+                <td role="cell" data-label={t.admin.instances.alias} className="cell-nowrap">{i.alias}</td>
+                <td role="cell" data-label={t.admin.instances.product}>{i.product}</td>
+                <td role="cell" data-label={t.admin.instances.col_url}>{i.base_url}</td>
+                <td role="cell" data-label={t.admin.instances.col_proxy}>{i.proxy ?? t.admin.instances.none_value}</td>
+                <td role="cell" data-label={t.admin.instances.col_org_ca}>{i.ca_ref === 'org' ? t.admin.instances.yes : t.admin.instances.no}</td>
+                <td role="cell" data-label={t.admin.instances.col_default}>{i.is_default ? t.admin.instances.yes : t.admin.instances.no}</td>
+                <td role="cell" className="cell-actions">
+                  <button
+                    type="button"
+                    className="danger-quiet"
+                    aria-label={t.admin.instances.remove_label(i.alias)}
+                    onClick={() => void remove(i.alias)}
+                  >
                     {t.admin.instances.remove}
                   </button>
                 </td>
@@ -154,6 +179,7 @@ function AdminInstances() {
         <button type="submit" className="primary">{t.admin.instances.add}</button>
         {error !== null ? <p role="alert" className="notice notice-danger">{error}</p> : null}
       </form>
+      {confirmDialog}
     </>
   );
 }

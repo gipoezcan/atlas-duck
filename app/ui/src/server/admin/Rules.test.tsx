@@ -1,10 +1,9 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { en } from '../../shared/i18n/dict';
 import { loadSession } from '../../shared/ipc/transport-http';
 import { RequireSession } from '../shell/RequireSession';
-import { dialogs } from './Instances';
 import { Rules, rulesAdminError } from './Rules';
 
 const T = en.admin.rules;
@@ -190,12 +189,15 @@ describe('Rules (admin)', () => {
       if (url === '/api/admin/rules') return Promise.resolve(json(200, removed ? [] : [DENY]));
       return Promise.resolve(json(200, [WORK]));
     });
-    const confirm = vi.spyOn(dialogs, 'confirm').mockReturnValue(true);
     signedIn(['admin']);
     await flush();
     fireEvent.click(screen.getByRole('button', { name: R.remove_label('jira_project:ABC', 'work') }));
     await flush();
-    expect(confirm).toHaveBeenCalledWith(T.remove_confirm('jira_project:ABC', 'work'));
+    const dialog = screen.getByRole('alertdialog');
+    expect(within(dialog).getByText('Remove the rule for Jira project ABC on work?')).toBeTruthy();
+    expect(within(dialog).getByText(T.remove_body)).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: T.remove_button }));
+    await flush();
     expect(calls(fetchMock)).toContain('DELETE /api/admin/rules/0123456789abcdef');
     expect(screen.getByRole('status').textContent).toBe(T.removed);
     expect(screen.getByText(T.none)).toBeTruthy();
@@ -205,11 +207,25 @@ describe('Rules (admin)', () => {
     fetchMock.mockImplementation((url: string) =>
       Promise.resolve(url === '/api/admin/rules' ? json(200, [DENY]) : json(200, [WORK])),
     );
-    vi.spyOn(dialogs, 'confirm').mockReturnValue(false);
     signedIn(['admin']);
     await flush();
     fireEvent.click(screen.getByRole('button', { name: R.remove_label('jira_project:ABC', 'work') }));
     await flush();
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: en.common.cancel }));
+    await flush();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(calls(fetchMock).some((c) => c.startsWith('DELETE'))).toBe(false);
+  });
+
+  it('keeps_table_semantics_with_explicit_roles', async () => {
+    fetchMock.mockImplementation((url: string) =>
+      Promise.resolve(url === '/api/admin/rules' ? json(200, [DENY]) : json(200, [WORK, WIKI])),
+    );
+    const { container } = signedIn(['admin']);
+    await flush();
+    expect(screen.getAllByRole('columnheader')).toHaveLength(5);
+    expect(screen.getAllByRole('rowheader')).toHaveLength(1);
+    expect(screen.getAllByRole('cell').length).toBe(container.querySelectorAll('td').length);
+    expect(container.querySelectorAll('td:not([role="cell"])')).toHaveLength(0);
   });
 });

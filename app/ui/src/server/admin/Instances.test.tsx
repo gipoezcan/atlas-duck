@@ -1,10 +1,10 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { loadSession } from '../../shared/ipc/transport-http';
 import { RequireSession } from '../shell/RequireSession';
 import { en } from '../../shared/i18n/dict';
-import { adminError, dialogs, Instances } from './Instances';
+import { adminError, Instances } from './Instances';
 
 const ADMIN_TEXT = en.admin.instances;
 
@@ -106,16 +106,75 @@ describe('Instances', () => {
 
   it('remove_states_that_every_token_goes', async () => {
     fetchMock.mockResolvedValueOnce(json(200, [WORK])).mockResolvedValueOnce(json(204, null)).mockResolvedValue(json(200, []));
-    const confirm = vi.spyOn(dialogs, 'confirm').mockReturnValue(true);
     signedIn(['admin']);
     await flush();
-    fireEvent.click(screen.getByRole('button', { name: ADMIN_TEXT.remove }));
+    fireEvent.click(screen.getByRole('button', { name: ADMIN_TEXT.remove_label('work') }));
     await flush();
-    expect(confirm).toHaveBeenCalledWith(
-      "Remove the instance work? Every user's token for this instance will be deleted.",
-    );
+    const dialog = screen.getByRole('alertdialog');
+    expect(dialog.getAttribute('aria-labelledby')).not.toBeNull();
+    expect(within(dialog).getByText(ADMIN_TEXT.remove_title('work'))).toBeTruthy();
+    expect(within(dialog).getByText(ADMIN_TEXT.remove_body)).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    fireEvent.click(within(dialog).getByRole('button', { name: ADMIN_TEXT.remove_button }));
+    await flush();
     const [url, init] = fetchMock.mock.calls[1] as [string, RequestInit];
     expect([url, init.method]).toEqual(['/api/admin/instances/work', 'DELETE']);
     expect(screen.getByRole('status').textContent).toBe(ADMIN_TEXT.removed('work'));
+  });
+
+  it('a_declined_remove_deletes_nothing', async () => {
+    fetchMock.mockResolvedValue(json(200, [WORK]));
+    signedIn(['admin']);
+    await flush();
+    fireEvent.click(screen.getByRole('button', { name: ADMIN_TEXT.remove_label('work') }));
+    await flush();
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: en.common.cancel }));
+    await flush();
+    expect(fetchMock.mock.calls.some((c) => (c[1] as RequestInit | undefined)?.method === 'DELETE')).toBe(false);
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+
+  it('keeps_table_semantics_with_explicit_roles', async () => {
+    fetchMock.mockResolvedValue(json(200, [WORK]));
+    const { container } = signedIn(['admin']);
+    await flush();
+    expect(screen.getAllByRole('columnheader')).toHaveLength(7);
+    expect(screen.getAllByRole('cell').length).toBe(container.querySelectorAll('td').length);
+    expect(container.querySelectorAll('td:not([role="cell"])')).toHaveLength(0);
+  });
+
+  it('a_failed_remove_is_an_alert_and_a_successful_one_a_status', async () => {
+    fetchMock
+      .mockResolvedValueOnce(json(200, [WORK]))
+      .mockResolvedValueOnce(json(500, { error: { code: 'internal', message: 'x' } }))
+      .mockResolvedValueOnce(json(200, [WORK]))
+      .mockResolvedValueOnce(json(204, null))
+      .mockResolvedValue(json(200, []));
+    signedIn(['admin']);
+    await flush();
+    const remove = async () => {
+      fireEvent.click(screen.getByRole('button', { name: ADMIN_TEXT.remove_label('work') }));
+      await flush();
+      fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: ADMIN_TEXT.remove_button }));
+      await flush();
+    };
+    await remove();
+    const failed = screen.getByRole('alert');
+    expect(failed.className).toContain('notice-danger');
+    expect(screen.queryByRole('status')).toBeNull();
+    await remove();
+    const ok = screen.getByRole('status');
+    expect(ok.textContent).toBe(ADMIN_TEXT.removed('work'));
+    expect(ok.className).not.toContain('notice-danger');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('the_remove_button_names_its_instance_and_contains_its_visible_text', async () => {
+    fetchMock.mockResolvedValue(json(200, [WORK]));
+    signedIn(['admin']);
+    await flush();
+    const button = screen.getByRole('button', { name: ADMIN_TEXT.remove_label('work') });
+    expect(button.textContent).toBe(ADMIN_TEXT.remove);
+    expect(button.getAttribute('aria-label')).toContain(ADMIN_TEXT.remove);
   });
 });

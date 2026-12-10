@@ -44,6 +44,9 @@ export const rules = {
   remove: 'Remove',
   /** The accessible name of a row's remove button. */
   remove_label: (target: string, instance: string) => `Remove the rule for ${target} on ${instance}`,
+  remove_title: (target: string, instance: string) => `Remove your rule for ${target} on ${instance}?`,
+  remove_body: 'Requests this rule decided are decided by your other rules again, or ask you.',
+  remove_button: 'Remove rule',
   add_heading: 'Add a rule',
   no_instances: 'Add an instance first: a rule needs one.',
   field_instance: 'Instance',

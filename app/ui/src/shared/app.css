@@ -9,6 +9,8 @@
 @import './styles/audit.css';
 @import './styles/misc-windows.css';
 @import './styles/help.css';
+@import './styles/dialog.css';
+@import './styles/table-stack.css';
 
 /* The Tauri isolation iframe is hidden by the inline <style> that isolation.js
    injects, which both policies admit by its sha256 hash (spec 6.4, ruling B1);

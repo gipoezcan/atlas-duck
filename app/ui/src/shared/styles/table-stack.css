@@ -1,0 +1,112 @@
+/* Responsive tables (UX review C1/D8): a `table.table-stack` in a `.table-scroll` box shows one card
+   per row when the box is narrower than 40rem. Each cell carries `data-label` (its column header),
+   shown before the value; the actions cell (`.cell-actions`) sits at the bottom of the card. A row
+   that holds a whole-width form (`.row-form`, one cell with colSpan) stays a plain block. */
+.table-scroll:has(> table.table-stack) {
+  container-type: inline-size;
+}
+/* A short identifier (an alias) does not break at its hyphen in a narrow column. */
+.cell-nowrap {
+  white-space: nowrap;
+}
+.row-form > td {
+  background: var(--surface-sunken);
+}
+/* Several buttons in one actions cell are spaced apart. */
+td.cell-actions > * + * {
+  margin-inline-start: var(--space-2);
+}
+@container (max-width: 40rem) {
+  .table-scroll > table.table-stack {
+    min-width: 0;
+  }
+  .table-stack,
+  .table-stack > tbody,
+  .table-stack > caption {
+    display: block;
+  }
+  .table-stack > caption {
+    text-align: start;
+    padding: var(--space-3) var(--space-4) 0;
+  }
+  /* The headers stay for screen readers; each cell shows its own label. */
+  .table-stack > thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  .table-stack > tbody > tr {
+    display: block;
+    padding: var(--space-3) var(--space-4);
+    border-bottom: 1px solid var(--border);
+  }
+  .table-stack > tbody > tr:last-child {
+    border-bottom: 0;
+  }
+  .table-stack > tbody > tr > :is(th, td) {
+    display: block;
+    padding: var(--space-1) 0;
+    border: 0;
+    overflow-wrap: anywhere;
+  }
+  /* Label in a fixed column at the start, the value beside it; flow-root keeps a long label inside. */
+  .table-stack > tbody > tr > :is(th, td)[data-label] {
+    display: flow-root;
+    padding-inline-start: 8.5rem;
+  }
+  .table-stack > tbody > tr > :is(th, td)[data-label]::before {
+    content: attr(data-label);
+    float: left;
+    width: 8rem;
+    margin-left: -8.5rem;
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+    font-weight: var(--weight-medium);
+    overflow-wrap: anywhere;
+  }
+  .table-stack > tbody > tr > td.cell-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    padding-top: var(--space-3);
+  }
+  .table-stack > tbody > tr > td.cell-actions > * + * {
+    margin-inline-start: 0;
+  }
+  .table-stack > tbody > tr > td.cell-actions:empty {
+    display: none;
+  }
+  .table-stack .cell-nowrap {
+    white-space: normal;
+  }
+  .table-stack > tbody > tr.row-new {
+    background: var(--accent-subtle);
+  }
+  .table-stack > tbody > tr.row-form {
+    padding: 0;
+  }
+  .table-stack > tbody > tr.row-form > td {
+    padding: var(--space-3) var(--space-4);
+  }
+}
+
+/* A destructive action inside a list: danger-coloured outline, so the row stays calm; the filled
+   .danger is kept for the confirming button in the dialog. */
+.danger-quiet {
+  color: var(--danger);
+  border-color: var(--danger);
+  background: transparent;
+}
+.danger-quiet:hover {
+  background: var(--danger-subtle);
+}
+.danger-quiet:disabled:hover {
+  background: transparent;
+}
+/* A row the user just created, or the row of the reveal box. */
+.row-new > :is(th, td) {
+  background: var(--accent-subtle);
+}

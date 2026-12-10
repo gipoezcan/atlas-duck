@@ -93,3 +93,74 @@
 .server-notify:empty {
   display: none;
 }
+
+/* UX review C4: the one-time key reveal, next to the form that made it. */
+.window .key-reveal {
+  margin: var(--space-4) 0 var(--space-5);
+  padding: var(--space-4);
+  max-width: 40rem;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-inline-start: 4px solid var(--warning-border);
+  border-radius: var(--radius-lg);
+}
+.key-reveal:focus-visible {
+  outline-offset: 2px;
+}
+.key-reveal h3 {
+  margin: 0 0 var(--space-2);
+}
+.key-reveal .key-reveal-warning {
+  margin: 0 0 var(--space-3);
+  font-weight: var(--weight-semibold);
+}
+.key-reveal .key-value {
+  display: block;
+  width: 100%;
+  min-height: 0;
+  resize: none;
+  font-family: var(--font-mono);
+  word-break: break-all;
+}
+.key-reveal .actions {
+  margin-top: var(--space-3);
+}
+/* The copy result in the action row: its line is reserved so nothing below moves. */
+.copy-status {
+  min-height: 1.5em;
+  min-width: 6rem;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+}
+.copy-status-failed {
+  color: var(--danger);
+}
+/* A list heading with its count beside it. */
+.list-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+  margin: var(--space-6) 0 var(--space-3);
+}
+.list-heading > h2 {
+  margin: 0;
+}
+.empty-state {
+  max-width: 68ch;
+  margin: 0 0 var(--space-4);
+}
+.empty-state > p {
+  margin: 0 0 var(--space-2);
+}
+/* The token form opens in its own row below the instance (UX review C1/C7). */
+.token-form {
+  max-width: 32rem;
+}
+.token-form .field-hint {
+  margin: 0;
+}
+.token-form .actions {
+  margin-top: var(--space-1);
+}

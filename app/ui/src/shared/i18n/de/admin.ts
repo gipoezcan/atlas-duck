@@ -19,8 +19,10 @@ export const admin: Dict['admin'] = {
     add: 'Instanz hinzufügen',
     added: (alias) => `Instanz ${alias} hinzugefügt.`,
     remove: 'Entfernen',
-    remove_confirm: (alias) =>
-      `Die Instanz ${alias} entfernen? Die Tokens aller Benutzer für diese Instanz werden gelöscht.`,
+    remove_title: (alias) => `Die Instanz ${alias} entfernen?`,
+    remove_body: 'Die Tokens aller Benutzer für diese Instanz werden gelöscht.',
+    remove_button: 'Instanz entfernen',
+    remove_label: (alias) => `Entfernen (Instanz ${alias})`,
     removed: (alias) => `Instanz ${alias} entfernt.`,
     col_url: 'URL',
     col_proxy: 'Proxy',
@@ -50,8 +52,9 @@ export const admin: Dict['admin'] = {
     add_title: 'Regel hinzufügen',
     added: 'Die Regel wurde hinzugefügt. Sie gilt jetzt für alle Benutzer.',
     removed: 'Die Regel wurde entfernt. Sie gilt für niemanden mehr.',
-    remove_confirm: (target, instance) =>
-      `Die Regel für ${target} auf ${instance} entfernen? Sie gilt dann sofort für keinen Benutzer mehr.`,
+    remove_title: (target, instance) => `Die Regel für ${target} auf ${instance} entfernen?`,
+    remove_body: 'Sie gilt dann sofort für keinen Benutzer mehr.',
+    remove_button: 'Regel entfernen',
     errors: {
       invalid:
         'Die Regel ist nicht gültig: Eine Administrator-Regel kann nur ablehnen oder immer nachfragen, der Schlüssel muss gültig sein und die Instanz muss es geben.',
