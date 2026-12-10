@@ -306,6 +306,12 @@
 .tree-value-full .agent-text-value { max-width: none; white-space: pre-wrap; overflow-wrap: anywhere; overflow: visible; }
 .unaddressable { margin: 0; }
 
+/* The sticky Batch bar must not cover a focused control (WCAG 2.4.11). Focus scrolled into view keeps
+   clear of the bar: its collapsed height (heading, count, actions; wraps on a phone) by default, and
+   its full max-height (60vh, below) while a confirm or deny panel, or the excluded/blocked lists, are open. */
+html:has(.window-approvals > section.batch) { scroll-padding-bottom: 10rem; }
+html:has(.window-approvals > section.batch :is(.batch-confirm, .deny-dialog, .batch-excluded, .batch-blocked)) { scroll-padding-bottom: 60vh; }
+
 /* Batch (the card look comes from layout.css): last in the page and sticky at the bottom of the
    viewport (B13), so ticking a row never moves the detail; it scrolls inside when it grows. */
 .window-approvals > section.batch {

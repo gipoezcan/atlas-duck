@@ -408,8 +408,11 @@ export function Detail({ item, openToken = 0, gone = false, renderStructured, re
         setBusy(false);
         const text = blockedText(e);
         const refused = isEdit ? editRejection(e) : null;
-        if (text !== null) setState({ kind: 'blocked', text });
-        else if (refused !== null) setRejection(refused);
+        if (text !== null) {
+          setState({ kind: 'blocked', text });
+          // The blocked state removes the pressed positive button: focus goes to the heading, as on success (B7).
+          heading.current?.focus();
+        } else if (refused !== null) setRejection(refused);
         else setActionFailed(true);
       },
     );
