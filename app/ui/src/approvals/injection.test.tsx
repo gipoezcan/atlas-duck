@@ -693,7 +693,19 @@ async function run(scenario: Scenario): Promise<string[]> {
   view?.unmount();
   stop();
   document.body.replaceChildren();
+  forgetClosedFrames();
   return found;
+}
+
+/**
+ * jsdom registers the window of every same-origin iframe (the preview's `srcdoc` frame) in the page's
+ * `windowsInSameOrigin` and never removes it when the frame is closed, so each run would keep its
+ * frames' whole V8 contexts for the rest of the file (about 2.5 MB per approvals run). Only the
+ * page's own window (the first entry) stays.
+ */
+function forgetClosedFrames(): void {
+  const origin = (window as unknown as { _currentOriginData?: { windowsInSameOrigin?: unknown[] } })._currentOriginData;
+  if (origin?.windowsInSameOrigin !== undefined) origin.windowsInSameOrigin.length = Math.min(origin.windowsInSameOrigin.length, 1);
 }
 
 type Reach = 'cheap' | 'core' | 'wide';

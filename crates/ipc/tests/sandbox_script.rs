@@ -394,8 +394,10 @@ fn result_text_with_a_serde_json_token_key_is_refused() {
         r#"{"$serde_json::private::Number":"1"}"#,
         r#"[{"$serde_json::private::RawValue":"1"}]"#,
     ] {
-        let raw = RawJsonText::from_string(text.to_owned()).unwrap();
-        assert!(!raw.reads_as_value(), "{text}");
+        // serde_json 1.0.157 (RUSTSEC-2026-0649) already refuses some of these when it parses the text.
+        if let Ok(raw) = RawJsonText::from_string(text.to_owned()) {
+            assert!(!raw.reads_as_value(), "{text}");
+        }
     }
     let later =
         RawJsonText::from_string(r#"{"a":1,"$serde_json::private::RawValue":"[1]"}"#.to_owned())
@@ -525,4 +527,34 @@ fn exit_codes_are_shared_with_the_host() {
         ],
         [0, 1, 3, 101, 102, 103]
     );
+}
+
+/// serde_json 1.0.157 refuses to hold an object keyed by its private token as raw text: a
+/// well-formed `script.result` with such a value is an unreadable result, not a malformed frame;
+/// any other frame with it stays malformed.
+#[test]
+fn result_with_a_private_token_key_is_an_unreadable_result() {
+    for text in [
+        r#"{"jsonrpc":"2.0","method":"script.result","params":{"value":{"$serde_json::private::RawValue":"[1]"}}}"#,
+        r#"{"jsonrpc":"2.0","method":"script.result","params":{"value":[{"$serde_json::private::RawValue":5}]}}"#,
+    ] {
+        let frame = decode_worker_frame(text.as_bytes()).map_err(|e| format!("{e:?}"));
+        if let Ok(f) = &frame {
+            assert!(
+                matches!(f, WorkerFrame::UnreadableResult)
+                    || matches!(f, WorkerFrame::Result { value } if !value.reads_as_value()),
+                "{text}: {f:?}"
+            );
+        } else {
+            panic!("{text}: {frame:?}");
+        }
+    }
+    for text in [
+        // A second `params` member, an extra member, an id, another method.
+        r#"{"jsonrpc":"2.0","method":"script.result","params":{"value":{"$serde_json::private::RawValue":"1"},"x":1}}"#,
+        r#"{"jsonrpc":"2.0","method":"script.result","id":1,"params":{"value":{"$serde_json::private::RawValue":"1"}}}"#,
+        r#"{"jsonrpc":"2.0","method":"host.log","params":{"line":{"$serde_json::private::RawValue":"1"}}}"#,
+    ] {
+        assert!(decode_worker_frame(text.as_bytes()).is_err(), "{text}");
+    }
 }

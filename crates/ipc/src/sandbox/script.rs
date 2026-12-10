@@ -295,6 +295,11 @@ pub enum WorkerFrame {
         column: u32,
         message: String,
     },
+    /// A well-formed `script.result` whose value serde_json refuses to keep as raw text: an object
+    /// keyed by one of its private tokens (`$serde_json::private::...`), refused while parsing since
+    /// serde_json 1.0.157 (RUSTSEC-2026-0649). The value is one the core cannot read, like a result
+    /// [`RawJsonText::reads_as_value`] refuses, not a protocol violation.
+    UnreadableResult,
 }
 
 /// Why [`decode_worker_frame`] rejected a frame payload. Every variant is a protocol violation.
@@ -410,6 +415,32 @@ pub fn encode_response(id: u64, result: &HostCallResult) -> Vec<u8> {
     serde_json::to_vec(&msg).expect("serializing a host call response cannot fail")
 }
 
+/// Whether `bytes` is a well-formed `script.result` notification (exactly `jsonrpc` `"2.0"`,
+/// `method` and `params` with only `value`, no key twice) whose text names one of serde_json's
+/// private tokens: the frames [`Members`] cannot hold since serde_json 1.0.157. `IgnoredAny` skips
+/// the value without the token check.
+fn is_result_with_private_token(bytes: &[u8]) -> bool {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Peek {
+        jsonrpc: String,
+        method: String,
+        // Read only to check its shape.
+        #[allow(dead_code)]
+        params: PeekParams,
+    }
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct PeekParams {
+        #[allow(dead_code)]
+        value: IgnoredAny,
+    }
+    const TOKEN: &[u8] = b"$serde_json::private::";
+    bytes.windows(TOKEN.len()).any(|w| w == TOKEN)
+        && serde_json::from_slice::<Peek>(bytes)
+            .is_ok_and(|p| p.jsonrpc == "2.0" && p.method == M_SCRIPT_RESULT)
+}
+
 /// The members of the top-level object, each value kept as raw text, in order.
 struct Members<'a>(Vec<(String, &'a RawValue)>);
 
@@ -459,7 +490,11 @@ pub fn decode_worker_frame(bytes: &[u8]) -> Result<WorkerFrame, DecodeError> {
             Err(e) => Err(DecodeError::Json(e)),
         };
     }
-    let Members(members) = serde_json::from_slice(bytes).map_err(DecodeError::Json)?;
+    let Members(members) = match serde_json::from_slice(bytes) {
+        Ok(members) => members,
+        Err(_) if is_result_with_private_token(bytes) => return Ok(WorkerFrame::UnreadableResult),
+        Err(e) => return Err(DecodeError::Json(e)),
+    };
 
     let mut seen = HashSet::new();
     let mut jsonrpc = None;

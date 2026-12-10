@@ -245,6 +245,7 @@ impl Run {
                         WorkerFrame::Call { id, .. } => format!("call {id}"),
                         WorkerFrame::Log { line } => format!("log {line}"),
                         WorkerFrame::Result { value } => format!("result {}", value.get()),
+                        WorkerFrame::UnreadableResult => "result (unreadable)".to_owned(),
                         WorkerFrame::Error { class, .. } => format!("error {class}"),
                         WorkerFrame::Compiled => "compiled".to_owned(),
                         WorkerFrame::Syntax { .. } => "syntax".to_owned(),
@@ -261,9 +262,22 @@ impl Run {
         let last = frames.last().cloned().ok_or("no frame after ready")?;
         let terminals = frames
             .iter()
-            .filter(|f| matches!(f, WorkerFrame::Result { .. } | WorkerFrame::Error { .. }))
+            .filter(|f| {
+                matches!(
+                    f,
+                    WorkerFrame::Result { .. }
+                        | WorkerFrame::UnreadableResult
+                        | WorkerFrame::Error { .. }
+                )
+            })
             .count();
-        if terminals != 1 || !matches!(last, WorkerFrame::Result { .. } | WorkerFrame::Error { .. })
+        if terminals != 1
+            || !matches!(
+                last,
+                WorkerFrame::Result { .. }
+                    | WorkerFrame::UnreadableResult
+                    | WorkerFrame::Error { .. }
+            )
         {
             return Err(format!(
                 "expected one terminal frame at the end: {frames:?}"

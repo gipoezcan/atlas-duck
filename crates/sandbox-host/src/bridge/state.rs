@@ -108,11 +108,13 @@ impl From<WorkerFrame> for Incoming {
             WorkerFrame::Result { value } if value.reads_as_value() => {
                 Incoming::Terminal(WorkerEnd::Result { value_json: value })
             }
-            WorkerFrame::Result { .. } => Incoming::Terminal(WorkerEnd::Error {
-                class: "TypeError".to_owned(),
-                message: RESULT_NOT_REPRESENTABLE.to_owned(),
-                stack: String::new(),
-            }),
+            WorkerFrame::Result { .. } | WorkerFrame::UnreadableResult => {
+                Incoming::Terminal(WorkerEnd::Error {
+                    class: "TypeError".to_owned(),
+                    message: RESULT_NOT_REPRESENTABLE.to_owned(),
+                    stack: String::new(),
+                })
+            }
             WorkerFrame::Error {
                 class,
                 message,
