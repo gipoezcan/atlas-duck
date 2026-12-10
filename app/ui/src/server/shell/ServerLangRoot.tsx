@@ -24,7 +24,8 @@ export function browserLocale(): string | undefined {
 
 /**
  * The language of a server page (M15 T4, PD-291, PD-295): `auto` until `RequireSession` hands it
- * the user's stored preference (`/api/session`), resolved against the browser's language. Pages
+ * the user's explicit stored preference (`/api/session`; `auto` keeps the sign-in card's choice),
+ * resolved against the browser's language. Pages
  * without a session (login, the consent error page) follow the language chosen on the sign-in card
  * (`login/localLang.ts`, the only thing kept in browser storage), else the browser.
  */

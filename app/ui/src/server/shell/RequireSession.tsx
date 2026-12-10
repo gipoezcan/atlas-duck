@@ -2,6 +2,7 @@ import { createContext, type ReactNode, useContext, useEffect, useState } from '
 
 import { useText } from '../../shared/i18n/context';
 import { loadSession, type SessionInfo } from '../../shared/ipc/transport-http';
+import { applyStoredLangPref } from '../login/localLang';
 import { useServerLangPref } from './ServerLangRoot';
 
 const SessionContext = createContext<SessionInfo | null>(null);
@@ -39,8 +40,8 @@ export function RequireSession({ children }: { children: ReactNode }) {
         if (s === null) {
           nav.assign(loginUrl(window.location.pathname + window.location.search));
         } else {
-          // M15 T4: the stored language preference (`auto` from an older server).
-          setPref?.(s.lang_pref ?? 'auto');
+          // M15 T4: the stored language preference; `auto` keeps the sign-in card's choice.
+          applyStoredLangPref(setPref, s.lang_pref);
           setSession(s);
         }
       },
@@ -70,7 +71,7 @@ export function MaybeSession({ signedIn, signedOut }: { signedIn: ReactNode; sig
     void loadSession().then(
       (s) => {
         if (!live) return;
-        if (s !== null) setPref?.(s.lang_pref ?? 'auto');
+        if (s !== null) applyStoredLangPref(setPref, s.lang_pref);
         setState(s);
       },
       () => {

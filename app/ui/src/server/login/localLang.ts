@@ -1,6 +1,6 @@
 import { useLayoutEffect } from 'react';
 
-import type { Lang } from '../../shared/i18n';
+import type { Lang, LangPref } from '../../shared/i18n';
 import { useServerLangPref } from '../shell/ServerLangRoot';
 
 /**
@@ -29,7 +29,7 @@ export function writeLocalLang(lang: Lang): void {
 
 /**
  * Applies the locally remembered language before the first paint (inside `ServerLangRoot`). A
- * session's stored preference, loaded later, still wins.
+ * session's explicit stored preference (`en`/`de`), loaded later, still wins (`applyStoredLangPref`).
  */
 export function useLocalLang(): void {
   const setPref = useServerLangPref()?.setPref;
@@ -37,6 +37,15 @@ export function useLocalLang(): void {
     const local = readLocalLang();
     if (local !== null) setPref?.(local);
   }, [setPref]);
+}
+
+/**
+ * Hands a session's stored preference to the page. Only an explicit `en`/`de` overrides the
+ * language chosen on the sign-in card; `auto` (the default of a user who never chose) or a missing
+ * value (older server) leaves the local choice, or the browser language, in place.
+ */
+export function applyStoredLangPref(setPref: ((pref: LangPref) => void) | undefined, stored: string | null | undefined): void {
+  if (stored === 'en' || stored === 'de') setPref?.(stored);
 }
 
 /** `useLocalLang` as an element, for page roots. */
