@@ -69,7 +69,8 @@ describe('the server admin, auditor and export pages in German (M15 T9)', () => 
       </RequireSession>,
     );
     await flush();
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Instanzen');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Administration');
+    expect(screen.getByRole('heading', { level: 2, name: 'Instanzen' })).toBeTruthy();
     expect(screen.getByRole('columnheader', { name: 'Organisations-CA' })).toBeTruthy();
     expect(screen.getByRole('columnheader', { name: 'Aktionen' })).toBeTruthy();
     expect(screen.getAllByText('ja')).toHaveLength(2);
@@ -90,7 +91,9 @@ describe('the server admin, auditor and export pages in German (M15 T9)', () => 
       </RequireSession>,
     );
     await flush();
-    expect(screen.getByRole('alert').textContent).toBe('Nur für Administratoren.');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Administration');
+    expect(screen.getByText('Diese Seite ist für Administratoren. Ihr Konto hat die Rolle Administrator nicht.')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Zu den Freigaben' })).toBeTruthy();
   });
 
   it('auditor_users_in_german: list, filter, banner over the picked chain', async () => {
@@ -196,7 +199,8 @@ describe('the server admin, auditor and export pages in German (M15 T9)', () => 
       </RequireSession>,
     );
     await flush();
-    expect(screen.getByRole('alert').textContent).toBe('Nur für Auditoren.');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Auditor');
+    expect(screen.getByText('Diese Seite ist für Auditoren. Ihr Konto hat die Rolle Auditor nicht.')).toBeTruthy();
   });
 
   it('the_auditor_list_says_load_failed_and_none_in_german', async () => {

@@ -5,8 +5,9 @@ import { defineConfig } from 'vite';
 // output in `dist-server/` (`index.html`, `login.html`, ... and flat `assets/<name>`), which
 // `atlas-duck-server` serves from `ATLAS_DUCK_WEB_DIR`. No credential chunk rule: server mode has
 // no credential window. Everything is bundled locally: no CDN, no remote module loads.
-// `static_files::PAGES` in crates/server lists the same pages.
-const PAGES = ['index', 'login', 'approvals', 'credentials', 'api-keys', 'admin', 'oauth-consent', 'connected-apps', 'audit', 'auditor', 'rules'];
+// `static_files::PAGES` in crates/server lists the same pages; `not-found` is the 404 page the
+// server answers a browser with (`static_files::NOT_FOUND_PAGE`), never routed by name.
+const PAGES = ['index', 'login', 'approvals', 'credentials', 'api-keys', 'admin', 'oauth-consent', 'connected-apps', 'audit', 'auditor', 'rules', 'not-found'];
 
 export default defineConfig({
   root: 'web',

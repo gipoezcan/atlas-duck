@@ -145,7 +145,8 @@ function checkTarget(name, set, k, target, inp, errors) {
 /** Resolves an href of a generated page to [lang, page id, anchor] or null when it is not internal. */
 function resolveHref(set, lang, id, href) {
   // `#content` is the skip link's target (`<main id="content">`), not a heading anchor.
-  if (/^https?:\/\//.test(href) || href.startsWith("assets/") || href === "#content") return "skip";
+  // `/favicon.svg`: the server's tab icon (the server set's <link rel="icon">), not a guide page.
+  if (/^https?:\/\//.test(href) || href.startsWith("assets/") || href === "#content" || href === "/favicon.svg") return "skip";
   const [path, anchor = null] = href.split("#");
   if (path === "") return [lang, id, anchor];
   if (set === "desktop") {

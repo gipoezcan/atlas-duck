@@ -7,6 +7,7 @@ import { useText } from '../../shared/i18n/context';
 import { en } from '../../shared/i18n/dict';
 import { api, arrayOf, type InstanceView, isInstanceView, isNull } from '../http';
 import { useSession } from '../shell/RequireSession';
+import { RoleRequired } from '../shell/RoleRequired';
 
 export function adminError(code: string | null, t: Dict = en): string {
   const errors = t.admin.instances.errors;
@@ -148,7 +149,7 @@ function AdminInstances() {
         </table>
 </div>
       ) : null}
-      <h2>{t.admin.instances.add_title}</h2>
+      <h3>{t.admin.instances.add_title}</h3>
       <form className="server-form" onSubmit={(e) => void add(e)}>
         <label>
           {t.admin.instances.alias}
@@ -194,14 +195,18 @@ export function Instances({ children }: { children?: ReactNode }) {
   const admin = session?.roles.includes('admin') ?? false;
   return (
     <main id="main" tabIndex={-1} className="window window-admin">
-      <h1>{t.admin.instances.title}</h1>
+      {/* UX review A3: the page is named as in the navigation; the instances are one section. */}
+      <h1>{t.server.header.admin}</h1>
       {admin ? (
         <>
-          <AdminInstances />
+          <section aria-labelledby="admin-instances-heading">
+            <h2 id="admin-instances-heading">{t.admin.instances.title}</h2>
+            <AdminInstances />
+          </section>
           {children}
         </>
       ) : (
-        <p role="alert" className="notice notice-danger">{t.admin.instances.admins_only}</p>
+        <RoleRequired role="admin" />
       )}
     </main>
   );

@@ -24,7 +24,12 @@ vi.mock('../../shared/ipc/invoke', () => ({
   quit: vi.fn(),
 }));
 vi.mock('../../shared/ipc/events', () => ({ on: vi.fn() }));
-vi.mock('../../shared/ipc/transport-http', () => ({ loadSession: vi.fn(), csrf: () => 't' }));
+vi.mock('../../shared/ipc/transport-http', () => ({
+  loadSession: vi.fn(),
+  csrf: () => 't',
+  // The header's pending count (server/shell/pending.ts): none in this test.
+  httpTransport: { kind: 'http', invoke: () => Promise.reject(new Error('none')), listen: () => Promise.resolve(() => undefined) },
+}));
 
 const items: QueueItem[] = queueFixture satisfies QueueItem[];
 const [, SECOND] = items as [QueueItem, QueueItem];

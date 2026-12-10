@@ -4,6 +4,7 @@ import { type LangPref, resolveLang } from '../../shared/i18n';
 import { HelpMode } from '../../shared/HelpLink';
 import { LangProvider } from '../../shared/i18n/context';
 import { csrf } from '../../shared/ipc/transport-http';
+import { loginUrl, nav } from './RequireSession';
 
 /** The page's language preference and its setter (inside `ServerLangRoot` only). */
 export interface ServerLangPref {
@@ -39,8 +40,14 @@ export function ServerLangRoot({ children }: { children: ReactNode }) {
   );
 }
 
-/** `PUT /api/me/preferences` (cookie + CSRF + Origin); true on 204. */
-export async function saveLangPref(pref: LangPref): Promise<boolean> {
+/** The answer to a preference save: stored, failed, or the session is gone. */
+export type SaveResult = 'saved' | 'failed' | 'signed_out';
+
+/**
+ * `PUT /api/me/preferences` (cookie + CSRF + Origin). A 401 (the session expired while the page
+ * was open) sends the browser to the login page and back here, like a command's 401.
+ */
+export async function saveLangPref(pref: LangPref): Promise<SaveResult> {
   try {
     const res = await fetch('/api/me/preferences', {
       method: 'PUT',
@@ -48,8 +55,12 @@ export async function saveLangPref(pref: LangPref): Promise<boolean> {
       headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf() },
       body: JSON.stringify({ lang_pref: pref }),
     });
-    return res.ok;
+    if (res.status === 401) {
+      nav.assign(loginUrl(window.location.pathname + window.location.search));
+      return 'signed_out';
+    }
+    return res.ok ? 'saved' : 'failed';
   } catch {
-    return false;
+    return 'failed';
   }
 }

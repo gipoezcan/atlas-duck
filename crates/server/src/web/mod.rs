@@ -90,6 +90,8 @@ pub const ROUTES: &[(&str, &str, Access)] = &[
     ("GET", "/healthz", Access::Public),
     ("GET", "/readyz", Access::Public),
     ("GET", "/assets/{name}", Access::Public),
+    // The tab icon of the pages and the guide.
+    ("GET", "/favicon.svg", Access::Public),
     ("POST", "/api/login", Access::Public),
     ("POST", "/api/logout", Access::Session),
     ("GET", "/api/session", Access::Session),
@@ -183,6 +185,7 @@ pub(crate) fn handler(method: &str, path: &str) -> Option<MethodRouter<AppState>
         ("GET", "/healthz") => get(healthz),
         ("GET", "/readyz") => get(readyz),
         ("GET", "/assets/{name}") => get(asset),
+        ("GET", "/favicon.svg") => get(favicon),
         ("POST", "/api/login") => post(auth_routes::login),
         ("POST", "/api/logout") => post(auth_routes::logout),
         ("GET", "/api/session") => get(auth_routes::session),
@@ -235,7 +238,7 @@ pub(crate) fn handler(method: &str, path: &str) -> Option<MethodRouter<AppState>
 
 /// Every route group: health, static pages and assets, auth, commands and SSE, PATs, API keys,
 /// admin instances (all from [`ROUTES`]) and `/mcp` (bearer only, its own guard). An unrouted
-/// path is 404.
+/// path is 404 ([`fallback`]).
 pub fn router(state: AppState) -> Router {
     let mut by_path: std::collections::BTreeMap<&str, MethodRouter<AppState>> =
         std::collections::BTreeMap::new();
@@ -266,7 +269,7 @@ pub fn router(state: AppState) -> Router {
         .route("/docs/{lang}/assets/{name}", get(docs_asset))
         .route("/docs/{lang}/{page}/{*rest}", get(docs_miss));
     r.merge(crate::mcp::routes(&state))
-        .fallback(|| async { ApiError::NOT_FOUND })
+        .fallback(fallback)
         .layer(middleware::from_fn_with_state(state.clone(), api_guard))
         .layer(middleware::from_fn_with_state(
             state.clone(),
@@ -337,33 +340,74 @@ async fn page(State(st): State<AppState>, uri: axum::http::Uri) -> Response {
     static_files::page(&st.web, uri.path()).await
 }
 
+/// An unrouted path. A page's URL with a trailing slash or `.html` goes to the page; a browser
+/// asking for any other page outside `/api/` gets the app's HTML 404 (brand, links back, its own
+/// language); everything else (`/api/*`, API clients, other methods) the JSON `api/not_found`.
+async fn fallback(
+    State(st): State<AppState>,
+    method: Method,
+    uri: axum::http::Uri,
+    headers: HeaderMap,
+) -> Response {
+    let path = uri.path();
+    if path.starts_with("/api/") || path == "/api" {
+        return ApiError::NOT_FOUND.into_response();
+    }
+    if method == Method::GET || method == Method::HEAD {
+        if let Some(r) = static_files::page_redirect(path, uri.query()) {
+            return r;
+        }
+    }
+    if static_files::wants_html(&method, &headers) {
+        if let Some(r) = static_files::not_found_page(&st.web).await {
+            return r;
+        }
+    }
+    ApiError::NOT_FOUND.into_response()
+}
+
+async fn favicon(State(st): State<AppState>) -> Response {
+    static_files::favicon(&st.web).await
+}
+
 async fn docs_root(headers: HeaderMap) -> Response {
     static_files::docs_redirect(pref_routes::accept_language(&headers))
 }
 
-async fn docs_miss() -> Response {
-    static_files::not_found()
+async fn docs_miss(
+    State(st): State<AppState>,
+    axum::extract::Path((lang, _page, _rest)): axum::extract::Path<(String, String, String)>,
+    method: Method,
+    headers: HeaderMap,
+) -> Response {
+    static_files::docs_not_found(&st.web, Some(&lang), &method, &headers)
 }
 
 async fn docs_add_slash(
     State(st): State<AppState>,
     axum::extract::Path(lang): axum::extract::Path<String>,
+    method: Method,
+    headers: HeaderMap,
 ) -> Response {
-    static_files::docs_add_slash(&st.web, &lang)
+    static_files::docs_add_slash(&st.web, &lang, &method, &headers)
 }
 
 async fn docs_lang_root(
     State(st): State<AppState>,
     axum::extract::Path(lang): axum::extract::Path<String>,
+    method: Method,
+    headers: HeaderMap,
 ) -> Response {
-    static_files::docs_page(&st.web, &lang, None).await
+    static_files::docs_page(&st.web, &lang, None, &method, &headers).await
 }
 
 async fn docs_page(
     State(st): State<AppState>,
     axum::extract::Path((lang, page)): axum::extract::Path<(String, String)>,
+    method: Method,
+    headers: HeaderMap,
 ) -> Response {
-    static_files::docs_page(&st.web, &lang, Some(&page)).await
+    static_files::docs_page(&st.web, &lang, Some(&page), &method, &headers).await
 }
 
 async fn docs_asset(

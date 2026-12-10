@@ -31,7 +31,32 @@ export function ServerHelpLink({ path, label }: { path: ServerPath; label: strin
   );
 }
 
-/** The guide's index ("Help" in the header and on the login page). */
+/**
+ * The header's one help entry (UX review A11): "?" and "Help", to the guide section of this page
+ * (its name in the accessible name: "Help: Credentials"), or the guide's index on a page the
+ * guide has no section for. In a new tab.
+ */
+export function ServerHelp({ path, label }: { path: ServerPath | undefined; label: string | undefined }) {
+  const t = useText();
+  const lang = useLang();
+  const target = path === undefined ? undefined : serverTarget(path);
+  return (
+    <a
+      className="server-help"
+      href={docsHref(lang, target)}
+      target="_blank"
+      rel="noreferrer"
+      aria-label={target === undefined || label === undefined ? undefined : t.common.help_for(label)}
+    >
+      <span className="server-help-mark" aria-hidden="true">
+        ?
+      </span>
+      {t.server.header.help}
+    </a>
+  );
+}
+
+/** The guide's index ("Help" on the login page). */
 export function ServerHelpIndex() {
   const t = useText();
   const lang = useLang();

@@ -34,7 +34,11 @@ type Result = keyof typeof en.audit.results | 'refused';
  */
 export type AuditMode = 'desktop' | 'server';
 
-export function Audit({ mode = 'desktop', exportPanel = null }: { mode?: AuditMode; exportPanel?: ReactNode } = {}) {
+export function Audit({
+  mode = 'desktop',
+  exportPanel = null,
+  heading,
+}: { mode?: AuditMode; exportPanel?: ReactNode; heading?: string } = {}) {
   const t = useText();
   const desktop = mode === 'desktop';
   const [running, setRunning] = useState(false);
@@ -153,7 +157,8 @@ export function Audit({ mode = 'desktop', exportPanel = null }: { mode?: AuditMo
 
   return (
     <main id="main" tabIndex={-1} className="audit window window-audit">
-      <h1>{t.approvals.window_titles.audit}</h1>
+      {/* Server mode: the page is named as in the navigation ("My audit"). */}
+      <h1>{heading ?? (desktop ? t.approvals.window_titles.audit : t.server.header.my_audit)}</h1>
       <HelpButton window="audit" />
       {desktop ? (
         <Incidents status={status} failed={statusFailed} onRetry={readStatus} onChanged={readStatus} />

@@ -60,7 +60,12 @@ describe('Instances', () => {
   it('a_non_admin_sees_admins_only_and_sends_no_request', async () => {
     signedIn(['user']);
     await flush();
-    expect(screen.getByRole('alert').textContent).toBe(ADMIN_TEXT.admins_only);
+    // UX review A5: a neutral page message naming the role and the way back, not an error.
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(en.server.header.admin);
+    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe(en.server.forbidden.title);
+    expect(screen.getByText(en.server.forbidden.admin)).toBeTruthy();
+    expect(screen.getByRole('link', { name: en.server.forbidden.back }).getAttribute('href')).toBe('/approvals');
     expect(fetchMock).not.toHaveBeenCalled();
   });
 

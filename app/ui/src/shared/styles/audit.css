@@ -2,12 +2,6 @@
    one-line rows (2rem each) plus the .windowed-row border: ROW_REM 4.25 in
    EventList.tsx. The row contract applies (check-css.mjs): no padding, margin
    or border on .audit-line / .audit-row. */
-@media (min-width: 64rem) {
-  .window-audit {
-    max-width: 80rem;
-  }
-}
-
 /* Filters. */
 .audit-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); gap: var(--space-3) var(--space-4); }
 .audit-field { display: flex; flex-direction: column; gap: 0.2rem; }

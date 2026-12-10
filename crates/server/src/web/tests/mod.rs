@@ -193,6 +193,11 @@ impl H {
             "<!doctype html><title>login</title>",
         );
         let _ = std::fs::write(web.join("assets").join("app-1a2b.js"), "console.log(1)");
+        let _ = std::fs::write(
+            web.join("not-found.html"),
+            "<!doctype html><title>not found page</title>",
+        );
+        let _ = std::fs::write(web.join("favicon.svg"), "<svg></svg>");
         let _ = std::fs::write(dir.path().join("secret.txt"), "not served");
         // M16: a two-page guide in each language, as docgen writes it.
         for lang in ["en", "de"] {
@@ -989,6 +994,183 @@ async fn static_routes_never_escape_the_web_dir() {
     }
 }
 
+// ---- UX review A1/A2/A10: HTML 404, page redirects, favicon --------------------------------------
+
+const BROWSER_ACCEPT: &str =
+    "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8";
+
+#[tokio::test]
+async fn unknown_page_is_html_for_a_browser_and_json_otherwise() {
+    let h = H::new();
+    for uri in [
+        "/nothing-here",
+        "/credentials/x",
+        "/.well-known/nope",
+        "/assets",
+    ] {
+        let res = get_with(&h, uri, &[("accept", BROWSER_ACCEPT)]).await;
+        assert_eq!(res.status(), StatusCode::NOT_FOUND, "{uri}");
+        let hd = res.headers();
+        assert!(
+            hd[header::CONTENT_TYPE]
+                .to_str()
+                .unwrap()
+                .starts_with("text/html"),
+            "{uri}"
+        );
+        assert_eq!(
+            hd[header::CONTENT_SECURITY_POLICY],
+            crate::static_files::CSP,
+            "{uri}"
+        );
+        assert_eq!(hd[header::CACHE_CONTROL], "no-store", "{uri}");
+        assert!(text_body(res).await.contains("not found page"), "{uri}");
+    }
+    // /api/* stays JSON for a browser too; without `Accept: text/html` (curl, fetch) and for
+    // other methods the JSON stays as well.
+    for (method, uri, accept) in [
+        (Method::GET, "/api/nothing", BROWSER_ACCEPT),
+        (Method::GET, "/api", BROWSER_ACCEPT),
+        (Method::GET, "/nothing-here", "*/*"),
+        (Method::GET, "/nothing-here", "application/json"),
+        (Method::DELETE, "/nothing-here", BROWSER_ACCEPT),
+    ] {
+        let res = h
+            .send(
+                Request::builder()
+                    .method(method.clone())
+                    .uri(uri)
+                    .header(header::ACCEPT, accept)
+                    .header(header::ORIGIN, ORIGIN)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await;
+        let (status, code) = code(res).await;
+        assert_eq!(
+            (status, code.as_str()),
+            (StatusCode::NOT_FOUND, "api/not_found"),
+            "{method} {uri} {accept}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn unknown_page_without_the_404_file_is_json() {
+    let h = H::new();
+    std::fs::remove_file(h.dir.path().join("web").join("not-found.html")).unwrap();
+    let res = get_with(&h, "/nothing-here", &[("accept", BROWSER_ACCEPT)]).await;
+    let (status, code) = code(res).await;
+    assert_eq!(
+        (status, code.as_str()),
+        (StatusCode::NOT_FOUND, "api/not_found")
+    );
+}
+
+#[tokio::test]
+async fn trailing_slash_and_html_suffix_go_to_the_page() {
+    let h = H::new();
+    for (uri, want) in [
+        ("/credentials/", "/credentials"),
+        ("/credentials//", "/credentials"),
+        ("/approvals.html", "/approvals"),
+        ("/approvals/?x=1&y=2", "/approvals?x=1&y=2"),
+        ("/oauth/consent/?req=abc", "/oauth/consent?req=abc"),
+        ("/login.html", "/login"),
+    ] {
+        let res = get(&h, uri).await;
+        assert_eq!(res.status(), StatusCode::MOVED_PERMANENTLY, "{uri}");
+        assert_eq!(res.headers()[header::LOCATION], want, "{uri}");
+    }
+    // Not pages: no redirect (the 404 instead), and `/` and the API never redirect.
+    for uri in [
+        "/index.html",
+        "/nothing/",
+        "/api/session/",
+        "/credentials.htm",
+        "//",
+    ] {
+        assert_eq!(get(&h, uri).await.status(), StatusCode::NOT_FOUND, "{uri}");
+    }
+    // A state-changing method never redirects.
+    let res = h
+        .send(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/credentials/")
+                .header(header::ORIGIN, ORIGIN)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(res.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn favicon_is_served() {
+    let h = H::new();
+    let res = get(&h, "/favicon.svg").await;
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(res.headers()[header::CONTENT_TYPE], "image/svg+xml");
+    assert_eq!(
+        res.headers()[header::CONTENT_SECURITY_POLICY],
+        crate::static_files::CSP
+    );
+}
+
+#[tokio::test]
+async fn docs_miss_is_a_guide_page_for_a_browser() {
+    let h = H::new();
+    for (uri, lang, accept_lang, title) in [
+        ("/docs/en/nope", "en", "de", "Page not found"),
+        ("/docs/de/nope", "de", "en", "Seite nicht gefunden"),
+        ("/docs/de/ghost", "de", "en", "Seite nicht gefunden"),
+        ("/docs/en/a/b/c", "en", "de", "Page not found"),
+        // An unknown guide language follows the browser.
+        (
+            "/docs/fr/index",
+            "de",
+            "de-DE,de;q=0.9",
+            "Seite nicht gefunden",
+        ),
+        ("/docs/fr", "en", "en-US", "Page not found"),
+    ] {
+        let res = get_with(
+            &h,
+            uri,
+            &[("accept", BROWSER_ACCEPT), ("accept-language", accept_lang)],
+        )
+        .await;
+        assert_eq!(res.status(), StatusCode::NOT_FOUND, "{uri}");
+        let hd = res.headers();
+        assert!(
+            hd[header::CONTENT_TYPE]
+                .to_str()
+                .unwrap()
+                .starts_with("text/html"),
+            "{uri}"
+        );
+        assert_eq!(
+            hd[header::CONTENT_SECURITY_POLICY],
+            crate::static_files::CSP,
+            "{uri}"
+        );
+        let body = text_body(res).await;
+        assert!(
+            body.contains(&format!("<html lang=\"{lang}\">")),
+            "{uri}: {body}"
+        );
+        assert!(
+            body.contains(&format!("href=\"/docs/{lang}/assets/help.css\"")),
+            "{uri}"
+        );
+        assert!(body.contains(title), "{uri}");
+        assert!(body.contains("href=\"/approvals\""), "{uri}");
+        // The policy has no inline styles or scripts.
+        assert!(!body.contains("<style") && !body.contains("<script") && !body.contains("style="));
+    }
+}
+
 // ---- M16 T6: the user guide under /docs -----------------------------------------------------------
 
 async fn get_with(h: &H, uri: &str, headers: &[(&str, &str)]) -> Response {
@@ -1217,7 +1399,13 @@ fn docs_index_without_a_docs_dir_is_empty() {
     let res = tokio::runtime::Builder::new_current_thread()
         .build()
         .unwrap()
-        .block_on(crate::static_files::docs_page(&web, "en", None));
+        .block_on(crate::static_files::docs_page(
+            &web,
+            "en",
+            None,
+            &Method::GET,
+            &axum::http::HeaderMap::new(),
+        ));
     assert_eq!(res.status(), StatusCode::NOT_FOUND);
 }
 

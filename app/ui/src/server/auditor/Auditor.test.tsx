@@ -72,7 +72,10 @@ describe('Auditor page', () => {
       vi.mocked(loadSession).mockResolvedValue(session(roles));
       const { unmount } = page();
       await flush();
-      expect(screen.getByRole('alert').textContent).toBe(AUDITOR_TEXT.only);
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(en.server.header.auditor);
+      expect(screen.getByText(en.server.forbidden.auditor)).toBeTruthy();
+      expect(screen.getByRole('link', { name: en.server.forbidden.back }).getAttribute('href')).toBe('/approvals');
       expect(fetchMock).not.toHaveBeenCalled();
       unmount();
     }
@@ -111,5 +114,16 @@ describe('Auditor page', () => {
     const last = fetchMock.mock.calls.at(-1) ?? [];
     expect([last[0], (last[1] as RequestInit | undefined)?.method]).toEqual([`/api/auditor/users/${ALICE}/exports`, 'POST']);
     expect(localStorage.length + sessionStorage.length).toBe(0);
+  });
+  // R1-F1: the picked user's chain must not carry the own-audit heading "My audit".
+  it('r1_f1_picked_user_chain_h1_is_not_my_audit', async () => {
+    vi.mocked(loadSession).mockResolvedValue(session(['user', 'auditor']));
+    page();
+    fireEvent.click(await screen.findByRole('button', { name: 'alice' }));
+    await flush();
+    await screen.findByRole('note', { name: 'Recorded view' });
+    const h1 = screen.getByRole('heading', { level: 1 }).textContent;
+    expect(h1).not.toBe(en.server.header.my_audit);
+    expect(h1).toBe(en.server.header.auditor);
   });
 });

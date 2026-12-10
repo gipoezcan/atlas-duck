@@ -28,6 +28,22 @@ export const server: Dict['server'] = {
     sign_out: 'Abmelden',
     sign_out_failed: 'Das Abmelden ist fehlgeschlagen. Versuchen Sie es erneut.',
     help: 'Hilfe',
+    account: 'Konto und Sprache',
+    signed_in_as: 'Angemeldet als',
+    pending: (n) => `${n} ${n === 1 ? 'Anfrage wartet' : 'Anfragen warten'} auf Ihre Entscheidung`,
+  },
+  forbidden: {
+    title: 'Sie haben keinen Zugriff auf diese Seite',
+    admin: 'Diese Seite ist für Administratoren. Ihr Konto hat die Rolle Administrator nicht.',
+    auditor: 'Diese Seite ist für Auditoren. Ihr Konto hat die Rolle Auditor nicht.',
+    ask: 'Wenn Sie Zugriff brauchen, bitten Sie die Betreiber von atlas-duck in Ihrer Organisation, Ihr Konto in die passende Gruppe im Verzeichnis aufzunehmen.',
+    back: 'Zu den Freigaben',
+  },
+  not_found: {
+    title: 'Seite nicht gefunden',
+    body: 'Unter dieser Adresse gibt es keine Seite. Prüfen Sie die Adresse oder öffnen Sie eine dieser Seiten:',
+    approvals: 'Freigaben',
+    guide: 'Benutzerhandbuch',
   },
   api_keys: {
     title: 'API-Schlüssel',
