@@ -5,6 +5,13 @@ import { LangProvider } from '../../shared/i18n/context';
 import { de, en } from '../../shared/i18n/dict';
 import { RulesPage, rulesErrorText } from './RulesPage';
 
+/** The message the editor or page just showed: field errors and notices are focused, no live region. */
+function shown(): HTMLElement {
+  const el = document.querySelector<HTMLElement>('.field-error, .notice-danger, .notice-success');
+  if (el === null) throw new Error('no message shown');
+  return el;
+}
+
 vi.mock('../../shared/ipc/transport-http', () => ({ csrf: () => 'csrf-1' }));
 
 const T = en.rules;
@@ -72,7 +79,7 @@ describe('RulesPage', () => {
     expect((init.headers as Record<string, string>)['X-CSRF-Token']).toBe('csrf-1');
     expect(JSON.parse(init.body as string)).toEqual({ rules: [ABC, ZED] });
     // The answer is the new list.
-    expect(screen.getByText(T.saved)).toBeTruthy();
+    expect(screen.getByText(T.added)).toBeTruthy();
     expect(screen.getByRole('button', { name: T.remove_label('jira_project:ZED', 'work') })).toBeTruthy();
   });
 
@@ -102,7 +109,7 @@ describe('RulesPage', () => {
     );
     fireEvent.change(screen.getByLabelText(T.field_key.jira), { target: { value: 'zed' } });
     fireEvent.click(screen.getByRole('button', { name: T.add }));
-    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(en.errors.server['rules/read_only']));
+    await waitFor(() => expect(shown().textContent).toBe(en.errors.server['rules/read_only']));
     expect((screen.getByLabelText(T.field_key.jira) as HTMLInputElement).value).toBe('zed');
     // The page read the rules again after the refusal (it shows what is stored).
     const calls = fetchMock.mock.calls.map(([u, init]) => `${(init as RequestInit | undefined)?.method ?? 'GET'} ${u as string}`);
@@ -124,7 +131,7 @@ describe('RulesPage', () => {
     fireEvent.change(screen.getByLabelText(T.field_key.jira), { target: { value: 'zed' } });
     fireEvent.click(screen.getByRole('button', { name: T.add }));
     await flush();
-    expect(screen.getByRole('alert').textContent).toBe(en.errors.server['rules/not_recorded']);
+    expect(shown().textContent).toBe(en.errors.server['rules/not_recorded']);
     expect(gets).toBe(1);
     expect(screen.getByRole('button', { name: T.remove_label('jira_project:ZED', 'work') })).toBeTruthy();
   });
@@ -146,7 +153,7 @@ describe('RulesPage', () => {
     expect(JSON.parse((puts[0] as [string, RequestInit])[1].body as string)).toEqual({ rules: [ABC] });
     // The answer says the list is recorded now: the warning is gone.
     expect(screen.queryByText(T.unconfirmed)).toBeNull();
-    expect(screen.getByText(T.saved)).toBeTruthy();
+    expect(screen.getByText(T.confirmed)).toBeTruthy();
   });
 
   it('says so when the rules in config.toml could not be read', async () => {

@@ -4,7 +4,8 @@ import { HelpLink } from '../shared/HelpLink';
 import { useText } from '../shared/i18n/context';
 import { rulesGet, rulesSet } from '../shared/ipc/invoke';
 import type { InstanceView, Rule, RulesView } from '../shared/ipc/types';
-import { RulesEditor } from '../shared/rules/RulesEditor';
+import { type RulesChange, RulesEditor } from '../shared/rules/RulesEditor';
+import { rulesNoticeText } from '../shared/rules/target';
 import { errorText } from './text';
 import { useAction } from './useAction';
 
@@ -39,7 +40,7 @@ export function Rules({ instances, reloadKey, readOnly }: RulesProps) {
   const [view, setView] = useState<RulesView | null>(null);
   const [failed, setFailed] = useState(false);
   const [nonce, setNonce] = useState(0);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<RulesChange | null>(null);
   const [error, setError] = useState<string | null>(null);
   const action = useAction();
 
@@ -61,7 +62,7 @@ export function Rules({ instances, reloadKey, readOnly }: RulesProps) {
     };
   }, [reloadKey, nonce]);
 
-  const save = async (rules: Rule[]): Promise<void> => {
+  const save = async (rules: Rule[], change: RulesChange): Promise<void> => {
     setError(null);
     setNotice(null);
     let applied = false;
@@ -80,7 +81,7 @@ export function Rules({ instances, reloadKey, readOnly }: RulesProps) {
     );
     if (v !== undefined) {
       setView(v);
-      setNotice(t.rules.saved);
+      setNotice(change);
     } else if (!applied) {
       throw new Error('refused');
     }
@@ -109,7 +110,7 @@ export function Rules({ instances, reloadKey, readOnly }: RulesProps) {
           readOnly={readOnly}
           onSave={save}
           error={error ?? undefined}
-          notice={notice}
+          notice={notice === null ? null : rulesNoticeText(t, notice)}
           unconfirmedAllows={view.unconfirmed_allows}
           unreadable={view.unreadable}
         />

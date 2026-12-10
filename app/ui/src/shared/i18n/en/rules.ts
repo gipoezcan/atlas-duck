@@ -17,6 +17,8 @@ export const rules = {
   admin_note: 'These rules are read-only here.',
   user_heading: 'Your rules',
   none: 'You have no rules yet.',
+  none_hint:
+    'For example, allow reads of one Confluence space so its pages reach your agent without a question each time. Use the form below.',
   admin_list_label: 'Rules set by your administrator',
   user_list_label: 'Your rules',
   col_instance: 'Instance',
@@ -41,6 +43,8 @@ export const rules = {
   unknown_instance: 'Unknown instance',
   unknown_instance_hint:
     'No instance has this alias, so the rule has no effect until one is added. You can still remove it.',
+  /** The same for a read-only (administrator) rule: the user cannot remove it. */
+  unknown_instance_hint_read_only: 'No instance has this alias, so the rule has no effect until one is added.',
   remove: 'Remove',
   /** The accessible name of a row's remove button. */
   remove_label: (target: string, instance: string) => `Remove the rule for ${target} on ${instance}`,
@@ -64,8 +68,15 @@ export const rules = {
       'A Confluence space key has only letters, digits and underscores; a personal space starts with ~ and may also contain dots, dashes and @.',
   },
   duplicate: 'This rule exists already.',
+  /** D7: an allow rule that covers writes; shown before it is saved. */
+  write_allow_warning: (target: string, instance: string) =>
+    `Agents will change ${target} on ${instance} without asking you: every write there is approved at once.`,
+  write_allow_confirm: 'Allow writes without asking',
+  write_allow_cancel: 'Cancel',
+  added: 'The rule was added.',
+  removed: 'The rule was removed.',
+  confirmed: 'The rules were confirmed.',
   save_failed: 'The rules could not be saved.',
-  saved: 'The rules were saved.',
   /** The fixed text of a refused `rules_set`, keyed by Rust's error kind. */
   errors: {
     invalid: 'The rules were refused: a key, an effect or a repeated rule is not allowed.',

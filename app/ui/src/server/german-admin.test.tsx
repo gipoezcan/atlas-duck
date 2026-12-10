@@ -70,7 +70,7 @@ describe('the server admin, auditor and export pages in German (M15 T9)', () => 
     );
     await flush();
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Administration');
-    expect(screen.getByRole('heading', { level: 2, name: 'Instanzen' })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 2, name: de.admin.instances.section_title })).toBeTruthy();
     expect(screen.getByRole('columnheader', { name: 'Organisations-CA' })).toBeTruthy();
     expect(screen.getByRole('columnheader', { name: 'Aktionen' })).toBeTruthy();
     expect(screen.getAllByText('ja')).toHaveLength(2);

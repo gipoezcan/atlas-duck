@@ -133,6 +133,7 @@ impl TestServer {
                 sse_capacity: SSE_CAPACITY,
                 scripts,
                 journal: atlas_duck_audit::JournalMode::Delete,
+                pii: None,
             },
             50,
         ));

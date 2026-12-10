@@ -8,6 +8,13 @@ import rulesFixtures from '../shared/ipc/fixtures/rules_view.json';
 import { LangProvider } from '../shared/i18n/context';
 import { Rules } from './Rules';
 
+/** The message the editor or page just showed: field errors and notices are focused, no live region. */
+function shown(): HTMLElement {
+  const el = document.querySelector<HTMLElement>('.field-error, .notice-danger, .notice-success');
+  if (el === null) throw new Error('no message shown');
+  return el;
+}
+
 vi.mock('../shared/ipc/invoke', () => ({
   rulesGet: vi.fn(),
   rulesSet: vi.fn(),
@@ -55,7 +62,7 @@ describe('Settings > Rules', () => {
       { instance: alias, target: 'jira_project:ABC', applies: 'read', effect: 'allow' },
     ]);
     expect(await screen.findByRole('status')).toBeTruthy();
-    expect(screen.getByText('The rules were saved.')).toBeTruthy();
+    expect(screen.getByText('The rule was added.')).toBeTruthy();
     expect(screen.getByRole('table', { name: 'Your rules' })).toBeTruthy();
   });
 
@@ -65,7 +72,7 @@ describe('Settings > Rules', () => {
     show();
     fireEvent.change(await screen.findByLabelText('Project key'), { target: { value: 'abc' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add rule' }));
-    expect((await screen.findByRole('alert')).textContent).toBe(
+    expect((await waitFor(() => shown())).textContent).toBe(
       'config.toml is read-only, so the rules cannot be changed.',
     );
     expect((screen.getByLabelText('Project key') as HTMLInputElement).value).toBe('abc');
@@ -77,7 +84,7 @@ describe('Settings > Rules', () => {
     show();
     fireEvent.change(await screen.findByLabelText('Project key'), { target: { value: 'abc' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add rule' }));
-    expect((await screen.findByRole('alert')).textContent).toMatch(/audit log could not record the new rule set/);
+    expect((await waitFor(() => shown())).textContent).toMatch(/audit log could not record the new rule set/);
     // The change is in force: the form is cleared and the list is read again.
     await waitFor(() => expect(rulesGet).toHaveBeenCalledTimes(2));
     expect((screen.getByLabelText('Project key') as HTMLInputElement).value).toBe('');
@@ -93,7 +100,7 @@ describe('Settings > Rules', () => {
     await waitFor(() => expect(rulesSet).toHaveBeenCalledTimes(1));
     // The file's own list goes back unchanged: that save is what records it as the user's.
     expect(vi.mocked(rulesSet).mock.calls[0]?.[0]).toEqual(VIEW.user.map((r) => r.rule));
-    expect(await screen.findByText('The rules were saved.')).toBeTruthy();
+    expect(await screen.findByText('The rules were confirmed.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Confirm the rules' })).toBeNull();
   });
 

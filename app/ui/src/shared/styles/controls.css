@@ -57,18 +57,18 @@
   opacity: 0.55;
   cursor: not-allowed;
 }
-:where(button, input[type="button"], input[type="submit"], input[type="reset"]):disabled:hover {
+:where(button, input[type="button"], input[type="submit"], input[type="reset"]):is(:disabled, [aria-disabled="true"]):hover {
   background: var(--surface);
 }
-.primary:disabled:hover {
+.primary:is(:disabled, [aria-disabled="true"]):hover {
   background: var(--accent);
   border-color: var(--accent);
 }
-.danger:disabled:hover {
+.danger:is(:disabled, [aria-disabled="true"]):hover {
   background: var(--danger);
   border-color: var(--danger);
 }
-.ghost:disabled:hover {
+.ghost:is(:disabled, [aria-disabled="true"]):hover {
   background: transparent;
 }
 /* Buttons inside the fixed-height rows must fit the 2rem lines (control height is 2.25rem). */

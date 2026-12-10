@@ -454,6 +454,9 @@ pub trait ServerStore: Send + Sync {
     fn instance_put(&self, i: &InstanceRecord) -> StoreResult<()>;
     fn instance_list(&self) -> StoreResult<Vec<InstanceRecord>>;
     fn instance_delete(&self, alias: &str) -> StoreResult<bool>;
+    /// Makes `alias` the default of its product and clears the flag on every other instance of
+    /// that product, atomically; false (and no change) when the alias is unknown.
+    fn instance_set_default(&self, alias: &str) -> StoreResult<bool>;
 
     // ---- rules (M18 T14) ----
     /// The admin rules in id order.

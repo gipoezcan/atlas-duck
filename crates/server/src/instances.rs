@@ -155,9 +155,14 @@ pub fn validate(
     }
     let mut all = list.to_vec();
     all.push(candidate.clone());
+    validate_list(&all)
+}
+
+/// Core's parser over a whole instance list (alias shape, product, proxy, one default per product).
+pub fn validate_list(all: &[InstanceRecord]) -> Result<(), ApiError> {
     // Final review C1: parsed in memory (the image's root, /tmp included, is read-only). Only a
     // config at this binary's head counts, and every instance must come back.
-    let cfg = atlas_duck_core::config::parse_config(config_toml(&all, None, &[], &[]).as_bytes());
+    let cfg = atlas_duck_core::config::parse_config(config_toml(all, None, &[], &[]).as_bytes());
     if !matches!(cfg, atlas_duck_core::config::ConfigState::Writable(_)) {
         return Err(ApiError::INSTANCE_INVALID);
     }
@@ -204,6 +209,65 @@ pub async fn add(
         Err(e) => return Err(store_err(e)),
     }
     operational(store, registry, crate::anchor::KIND_INSTANCE_ADDED, &rec);
+    registry.instances_changed().await;
+    Ok(InstanceView::from(&rec))
+}
+
+/// Makes `alias` the default of its product (idempotent: already the default changes nothing and
+/// writes no anchor row). PATs are not touched; every open runtime gets the new list.
+pub async fn set_default(
+    store: &dyn ServerStore,
+    registry: &Registry,
+    alias: &str,
+) -> Result<InstanceView, ApiError> {
+    let current = store.instance_list().map_err(store_err)?;
+    let Some(rec) = current.iter().find(|i| i.alias == alias) else {
+        return Err(ApiError::INSTANCE_UNKNOWN);
+    };
+    if rec.is_default {
+        return Ok(InstanceView::from(rec));
+    }
+    let previous = current
+        .iter()
+        .find(|i| i.product == rec.product && i.is_default)
+        .map(|i| i.alias.clone());
+    let after: Vec<InstanceRecord> = current
+        .iter()
+        .map(|i| {
+            let mut i = i.clone();
+            if i.product == rec.product {
+                i.is_default = i.alias == alias;
+            }
+            i
+        })
+        .collect();
+    validate_list(&after)?;
+    if !store.instance_set_default(alias).map_err(store_err)? {
+        return Err(ApiError::INSTANCE_UNKNOWN);
+    }
+    let mut rec = rec.clone();
+    rec.is_default = true;
+    let body = serde_json::json!({
+        "alias": rec.alias,
+        "instance_id": instance_id_for(&rec.alias),
+        "product": rec.product,
+        "base_url": rec.base_url,
+        "previous_default": previous,
+    });
+    let now = registry.deps().clock.now();
+    if crate::anchor::append_operational(
+        store,
+        now,
+        crate::anchor::KIND_INSTANCE_DEFAULT_SET,
+        &body,
+    )
+    .is_err()
+    {
+        tracing::error!(
+            event = "anchor_append_failed",
+            kind = "INSTANCE_DEFAULT_SET"
+        );
+    }
     registry.instances_changed().await;
     Ok(InstanceView::from(&rec))
 }

@@ -22,6 +22,7 @@ pub const USAGE: &str = "usage: atlas-duck-server admin <command>
   instances list
   instances add --alias A --product jira|confluence --url U [--default] [--ca-org] [--proxy P]
   instances remove --alias A
+  instances default --alias A   (make A the default of its product; PATs are kept)
   rules list
   rules add --instance A --target jira_project:KEY|confluence_space:KEY
             --applies read|write|read_write --effect deny|always_ask
@@ -58,6 +59,11 @@ pub fn parse(args: &[String]) -> Option<Parsed> {
         ["instances", "list"] => Some(Parsed::Run(Request::InstancesList(NoArgs {}))),
         ["instances", "remove", "--alias", alias] => {
             Some(Parsed::Run(Request::InstancesRemove(AliasArg {
+                alias: (*alias).to_owned(),
+            })))
+        }
+        ["instances", "default", "--alias", alias] => {
+            Some(Parsed::Run(Request::InstancesDefault(AliasArg {
                 alias: (*alias).to_owned(),
             })))
         }

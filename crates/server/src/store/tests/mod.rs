@@ -291,6 +291,46 @@ fn instances_crud() {
 }
 
 #[test]
+fn instance_set_default_switches_within_the_product() {
+    let rec = |alias: &str, product: &str, d: bool| InstanceRecord {
+        alias: alias.into(),
+        product: product.into(),
+        base_url: format!("https://{alias}.example.test"),
+        proxy: None,
+        ca_ref: None,
+        is_default: d,
+    };
+    for (name, s) in stores() {
+        let s = s.as_ref();
+        for r in [
+            rec("a", "jira", true),
+            rec("b", "jira", false),
+            rec("w", "confluence", true),
+        ] {
+            s.instance_put(&r).unwrap();
+        }
+        let flags = |s: &dyn ServerStore| -> Vec<(String, bool)> {
+            s.instance_list()
+                .unwrap()
+                .into_iter()
+                .map(|i| (i.alias, i.is_default))
+                .collect()
+        };
+        let before = flags(s);
+        assert!(!s.instance_set_default("nope").unwrap(), "{name}");
+        assert_eq!(flags(s), before, "{name}: unknown alias changes nothing");
+        assert!(s.instance_set_default("b").unwrap(), "{name}");
+        assert_eq!(
+            flags(s),
+            vec![("a".into(), false), ("b".into(), true), ("w".into(), true)],
+            "{name}: other product untouched"
+        );
+        assert!(s.instance_set_default("b").unwrap(), "{name}: idempotent");
+        assert_eq!(flags(s).iter().filter(|(_, d)| *d).count(), 2, "{name}");
+    }
+}
+
+#[test]
 fn anchor_append_links_rows_and_heads() {
     for (name, s) in stores() {
         let s = s.as_ref();

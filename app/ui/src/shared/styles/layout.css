@@ -187,3 +187,63 @@
 }
 /* Text for screen readers only (the setup wizard's step announcement). */
 .visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+/* The rules editor (M18, shared by Settings and the server's rules page) and the admin page's
+   forms: an intro at reading width, messages right under the form's button. */
+.rules-intro {
+  max-width: 60ch;
+}
+.rules-editor .rules-message, .admin-form .notice {
+  margin-top: var(--space-3);
+  max-width: var(--form-max);
+}
+.rules-confirm {
+  max-width: var(--form-max);
+}
+.rules-confirm > p {
+  margin: 0;
+}
+.rules-confirm .actions {
+  margin-top: var(--space-3);
+}
+.admin-form {
+  max-width: var(--form-max);
+}
+.admin-form > .field-hint {
+  margin: 0 0 var(--space-3);
+}
+.admin-form .field-check {
+  margin: 0 0 var(--space-3);
+}
+.admin-form .field-check > label {
+  margin-bottom: var(--space-1);
+}
+.admin-form .actions {
+  margin-top: var(--space-2);
+}
+.empty-hint > p {
+  margin: 0 0 var(--space-1);
+}
+.empty-hint {
+  max-width: 60ch;
+  margin: 0 0 var(--space-4);
+}
+/* Long aliases and URLs wrap inside their cell instead of widening the table. */
+:is(.admin-instances-table, table.rules) .wrap-anywhere {
+  overflow-wrap: anywhere;
+  min-width: 8rem;
+}
+.admin-instances-table td.wrap-anywhere:nth-child(3) {
+  min-width: 14rem;
+}
+.admin-instances-table .instance-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.admin-instances-table .instance-actions button {
+  white-space: nowrap;
+}
+.admin-form .field > :is(.field-hint, .field-error), .rules-add .field > .field-error {
+  margin: 0;
+}
