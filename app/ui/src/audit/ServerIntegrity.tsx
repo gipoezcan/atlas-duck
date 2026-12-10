@@ -3,10 +3,9 @@ import { useEffect, useState } from 'react';
 import { useLang, useText } from '../shared/i18n/context';
 import { formatTimestamp } from '../shared/i18n/format';
 import { auditQuery, auditStatus } from '../shared/ipc/invoke';
-import type { AuditCursor, AuditPage, EventHeader } from '../shared/ipc/types';
-import { FOLLOW_LIMIT } from './EventList';
+import type { AuditPage, EventHeader } from '../shared/ipc/types';
 
-/** What the newest `VERIFY` search found: a record, none in the whole chain, or none within the calls it may make. */
+/** What the newest `VERIFY` search found: a record, none in the whole chain, or none within the one call it makes. */
 type LastVerify = { kind: 'found'; header: EventHeader } | { kind: 'none' } | { kind: 'unknown' };
 
 interface Summary {
@@ -14,18 +13,12 @@ interface Summary {
   last: LastVerify;
 }
 
-/** The newest `VERIFY` record, following `next` over empty pages at most `FOLLOW_LIMIT` calls. */
+/** The newest `VERIFY` record within one call: the server writes none, so a longer search only costs reads. */
 async function lastVerify(): Promise<LastVerify> {
-  const filter = { event_types: ['VERIFY'] };
-  let cursor: AuditCursor | null = null;
-  for (let call = 0; call < FOLLOW_LIMIT; call++) {
-    const page: AuditPage = await (cursor === null ? auditQuery(filter) : auditQuery(filter, cursor));
-    const first = page.rows[0];
-    if (first !== undefined) return { kind: 'found', header: first };
-    if (page.next === null) return { kind: 'none' };
-    cursor = page.next;
-  }
-  return { kind: 'unknown' };
+  const page: AuditPage = await auditQuery({ event_types: ['VERIFY'] });
+  const first = page.rows[0];
+  if (first !== undefined) return { kind: 'found', header: first };
+  return page.next === null ? { kind: 'none' } : { kind: 'unknown' };
 }
 
 /**

@@ -140,6 +140,9 @@ function Values({ job }: { job: ExportJob }) {
   );
 }
 
+/** Consecutive failed status reads (not 404/410) after which the job is given up as failed. */
+const MAX_READ_FAILURES = 5;
+
 export function ExportPanel({ base }: { base: string }) {
   const t = useText();
   const lang = useLang();
@@ -153,6 +156,8 @@ export function ExportPanel({ base }: { base: string }) {
   const timer = useRef<number | null>(null);
   const unblock = useRef<number | null>(null);
   const downloadPolls = useRef(0);
+  /** Status reads that failed in a row without the job being gone. */
+  const readFailures = useRef(0);
   /** A download was started from this page for the shown job; the last ready job (kept for "downloaded"). */
   const downloading = useRef(false);
   const ready = useRef<ExportJob | null>(null);
@@ -170,6 +175,7 @@ export function ExportPanel({ base }: { base: string }) {
   /** The job ended without an archive to offer: back to the form with its sentence. */
   const end = useCallback((text: string | null) => {
     pageHash.set(HASH_KEY, null);
+    readFailures.current = 0;
     downloading.current = false;
     ready.current = null;
     setView({ kind: 'idle' });
@@ -186,9 +192,17 @@ export function ExportPanel({ base }: { base: string }) {
         void api('GET', `${base}/${jobId}`, isExportJob).then((r) => {
           if (!live.current) return;
           if (!r.ok) {
-            end(quiet && r.status === 404 ? null : r.status === 410 || r.status === 404 ? t.admin.export.expired : t.admin.export.failed);
+            const gone = r.status === 404 || r.status === 410;
+            if (!gone && readFailures.current < MAX_READ_FAILURES) {
+              // A transient failure (network, 5xx): the job lives on; read it again.
+              readFailures.current += 1;
+              poll(jobId, exportBrowser.pollMs, quiet);
+              return;
+            }
+            end(quiet && r.status === 404 ? null : gone ? t.admin.export.expired : t.admin.export.failed);
             return;
           }
+          readFailures.current = 0;
           const job = r.value;
           if (job.state === 'running') {
             setView({ kind: 'running', job });
@@ -254,6 +268,7 @@ export function ExportPanel({ base }: { base: string }) {
     setDateError(null);
     // A new run, or a refused one, never leaves the previous result on the page.
     stop();
+    readFailures.current = 0;
     downloading.current = false;
     ready.current = null;
     setView({ kind: 'idle' });

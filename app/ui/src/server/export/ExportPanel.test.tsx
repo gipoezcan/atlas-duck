@@ -199,3 +199,24 @@ describe('ExportPanel', () => {
     expect(screen.queryByText(MANIFEST)).toBeNull();
   });
 });
+
+describe('ExportPanel transient poll errors (R2-F1)', () => {
+  for (const [name, bad] of [
+    ['network error', () => Promise.reject(new TypeError('network'))],
+    ['503', () => Promise.resolve(json(503, { error: { code: 'store/unavailable', message: 'x' } }))],
+  ] as const) {
+    it(`r2_f1 keeps following the job after a ${name}`, async () => {
+      fetchMock
+        .mockResolvedValueOnce(json(202, running))
+        .mockImplementationOnce(bad)
+        .mockResolvedValue(json(200, done));
+      render(<ExportPanel base={BASE} />);
+      fireEvent.click(screen.getByRole('button', { name: EXPORT_TEXT.start }));
+      await waitFor(() => expect(fetchMock.mock.calls.length).toBeGreaterThanOrEqual(2));
+      expect(screen.queryByText(EXPORT_TEXT.failed)).toBeNull();
+      expect(window.location.hash).toBe(`#export=${JOB}`);
+      await screen.findByText(EXPORT_TEXT.done);
+      expect(screen.queryByText(EXPORT_TEXT.failed)).toBeNull();
+    });
+  }
+});
