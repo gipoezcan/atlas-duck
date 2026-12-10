@@ -82,6 +82,9 @@ td.cell-actions > * + * {
   .table-stack .cell-nowrap {
     white-space: normal;
   }
+  .table-stack > tbody > tr.row-new {
+    background: var(--accent-subtle);
+  }
   .table-stack > tbody > tr.row-form {
     padding: 0;
   }

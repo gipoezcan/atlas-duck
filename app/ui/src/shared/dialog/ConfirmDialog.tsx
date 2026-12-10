@@ -1,4 +1,14 @@
-import { type KeyboardEvent, type ReactNode, type SyntheticEvent, useCallback, useEffect, useId, useRef, useState } from 'react';
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  type SyntheticEvent,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 
 import { useText } from '../i18n/context';
 
@@ -57,7 +67,8 @@ export function ConfirmDialog({
   const titleId = useId();
   const bodyId = useId();
 
-  useEffect(() => {
+  // A layout effect: the dialog closes in the same frame its content goes, never an empty card.
+  useLayoutEffect(() => {
     const d = ref.current;
     if (!open || d === null) return;
     const opener = document.activeElement;
@@ -117,12 +128,21 @@ export function ConfirmDialog({
  */
 export function useConfirm(): [(options: ConfirmOptions) => Promise<boolean>, ReactNode] {
   const [asked, setAsked] = useState<{ options: ConfirmOptions; resolve: (ok: boolean) => void } | null>(null);
+  // The open question's resolver: a newer question or leaving the page answers it with false.
+  const pending = useRef<((ok: boolean) => void) | null>(null);
+  useEffect(() => () => pending.current?.(false), []);
   const confirm = useCallback(
-    (options: ConfirmOptions) => new Promise<boolean>((resolve) => setAsked({ options, resolve })),
+    (options: ConfirmOptions) =>
+      new Promise<boolean>((resolve) => {
+        pending.current?.(false);
+        pending.current = resolve;
+        setAsked({ options, resolve });
+      }),
     [],
   );
   const finish = (ok: boolean) => {
     setAsked(null);
+    if (asked !== null && pending.current === asked.resolve) pending.current = null;
     asked?.resolve(ok);
   };
   const dialog = (

@@ -229,6 +229,8 @@ export function ApiKeys() {
     load();
   };
 
+  /** A field's error goes once the user changes that field; the next submit checks again. */
+  const clearInvalid = (f: KeyField) => setInvalid((cur) => (cur?.field === f ? null : cur));
   const errId = (f: KeyField) => `${formId}-${f}-error`;
   const fieldError = (f: KeyField) =>
     invalid?.field === f ? (
@@ -264,7 +266,10 @@ export function ApiKeys() {
           <input
             ref={nameRef}
             value={name}
-            onChange={(e) => setName(e.target.value)}
+            onChange={(e) => {
+              setName(e.target.value);
+              clearInvalid('name');
+            }}
             maxLength={NAME_MAX * 2}
             {...invalidProps('name')}
           />
@@ -278,7 +283,10 @@ export function ApiKeys() {
                 ref={i === 0 ? scopeRef : undefined}
                 type="checkbox"
                 checked={scopes.includes(s)}
-                onChange={() => toggle(s)}
+                onChange={() => {
+                  toggle(s);
+                  clearInvalid('scopes');
+                }}
               />{' '}
               {k.scope_label[s]}
             </label>
@@ -291,7 +299,10 @@ export function ApiKeys() {
             ref={daysRef}
             inputMode="numeric"
             value={days}
-            onChange={(e) => setDays(e.target.value)}
+            onChange={(e) => {
+              setDays(e.target.value);
+              clearInvalid('expiry');
+            }}
             {...invalidProps('expiry')}
           />
         </label>
@@ -344,22 +355,22 @@ export function ApiKeys() {
       {keys !== null && keys.length > 0 && shown.length === 0 ? <p>{k.none_active}</p> : null}
       {shown.length > 0 ? (
         <div className="table-scroll">
-          <table className="table-stack" aria-label={k.title}>
-            <thead>
-              <tr>
-                <th scope="col">{k.col_name}</th>
-                <th scope="col">{k.col_prefix}</th>
-                <th scope="col">{k.col_scopes}</th>
-                <th scope="col">{k.col_expires}</th>
-                <th scope="col">{k.col_last_used}</th>
-                <th scope="col">{k.col_state}</th>
-                <th scope="col">{k.col_actions}</th>
+          <table role="table" className="table-stack" aria-label={k.title}>
+            <thead role="rowgroup">
+              <tr role="row">
+                <th scope="col" role="columnheader">{k.col_name}</th>
+                <th scope="col" role="columnheader">{k.col_prefix}</th>
+                <th scope="col" role="columnheader">{k.col_scopes}</th>
+                <th scope="col" role="columnheader">{k.col_expires}</th>
+                <th scope="col" role="columnheader">{k.col_last_used}</th>
+                <th scope="col" role="columnheader">{k.col_state}</th>
+                <th scope="col" role="columnheader">{k.col_actions}</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody role="rowgroup">
               {shown.map((key) => (
-                <tr key={key.id} className={key.id === newId ? 'row-new' : undefined}>
-                  <td data-label={k.col_name}>
+                <tr role="row" key={key.id} className={key.id === newId ? 'row-new' : undefined}>
+                  <td role="cell" data-label={k.col_name}>
                     {key.name}
                     {key.id === newId ? (
                       <>
@@ -368,16 +379,16 @@ export function ApiKeys() {
                       </>
                     ) : null}
                   </td>
-                  <td data-label={k.col_prefix}>
+                  <td role="cell" data-label={k.col_prefix}>
                     <code>{key.prefix}</code>
                   </td>
-                  <td data-label={k.col_scopes}>{key.scopes.join(', ')}</td>
-                  <td data-label={k.col_expires}>{when(key.expires_at, lang)}</td>
-                  <td data-label={k.col_last_used}>
+                  <td role="cell" data-label={k.col_scopes}>{key.scopes.join(', ')}</td>
+                  <td role="cell" data-label={k.col_expires}>{when(key.expires_at, lang)}</td>
+                  <td role="cell" data-label={k.col_last_used}>
                     {key.last_used_at === null ? k.never : when(key.last_used_at, lang)}
                   </td>
-                  <td data-label={k.col_state}>{stateOf(key, t)}</td>
-                  <td className="cell-actions">
+                  <td role="cell" data-label={k.col_state}>{stateOf(key, t)}</td>
+                  <td role="cell" className="cell-actions">
                     {key.revoked_at === null ? (
                       <button type="button" className="danger-quiet" onClick={() => void revoke(key)}>
                         {k.revoke}

@@ -29,6 +29,7 @@ function AdminInstances() {
   const [list, setList] = useState<InstanceView[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [noticeFailed, setNoticeFailed] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [alias, setAlias] = useState('');
   const [product, setProduct] = useState<'jira' | 'confluence'>('jira');
@@ -65,6 +66,7 @@ function AdminInstances() {
     const r = await api('POST', '/api/admin/instances', isInstanceView, body);
     if (r.ok) {
       setNotice(t.admin.instances.added(r.value.alias));
+      setNoticeFailed(false);
       setAlias('');
       setBaseUrl('');
       setProxy('');
@@ -83,6 +85,7 @@ function AdminInstances() {
     if (!ok) return;
     const r = await api('DELETE', `/api/admin/instances/${encodeURIComponent(a)}`, isNull);
     setNotice(r.ok ? t.admin.instances.removed(a) : adminError(r.ok ? null : r.code, t));
+    setNoticeFailed(!r.ok);
     // The row and its button are gone after the reload: the notice takes the focus.
     focusNotice();
     load();
@@ -92,7 +95,12 @@ function AdminInstances() {
     <>
       <p className="page-lead">{t.admin.instances.intro}</p>
       {notice !== null ? (
-        <p ref={noticeRef} tabIndex={-1} role="status" className="notice notice-info">
+        <p
+          ref={noticeRef}
+          tabIndex={-1}
+          role={noticeFailed ? 'alert' : 'status'}
+          className={`notice ${noticeFailed ? 'notice-danger' : 'notice-info'}`}
+        >
           {notice}
         </p>
       ) : null}
@@ -101,28 +109,28 @@ function AdminInstances() {
       {list !== null && list.length === 0 ? <p>{t.admin.instances.none}</p> : null}
       {list !== null && list.length > 0 ? (
         <div className="table-scroll">
-<table className="table-stack" aria-label={t.admin.instances.title}>
-          <thead>
-            <tr>
-              <th scope="col">{t.admin.instances.alias}</th>
-              <th scope="col">{t.admin.instances.product}</th>
-              <th scope="col">{t.admin.instances.col_url}</th>
-              <th scope="col">{t.admin.instances.col_proxy}</th>
-              <th scope="col">{t.admin.instances.col_org_ca}</th>
-              <th scope="col">{t.admin.instances.col_default}</th>
-              <th scope="col">{t.admin.instances.col_actions}</th>
+<table role="table" className="table-stack" aria-label={t.admin.instances.title}>
+          <thead role="rowgroup">
+            <tr role="row">
+              <th scope="col" role="columnheader">{t.admin.instances.alias}</th>
+              <th scope="col" role="columnheader">{t.admin.instances.product}</th>
+              <th scope="col" role="columnheader">{t.admin.instances.col_url}</th>
+              <th scope="col" role="columnheader">{t.admin.instances.col_proxy}</th>
+              <th scope="col" role="columnheader">{t.admin.instances.col_org_ca}</th>
+              <th scope="col" role="columnheader">{t.admin.instances.col_default}</th>
+              <th scope="col" role="columnheader">{t.admin.instances.col_actions}</th>
             </tr>
           </thead>
-          <tbody>
+          <tbody role="rowgroup">
             {list.map((i) => (
-              <tr key={i.alias}>
-                <td data-label={t.admin.instances.alias} className="cell-nowrap">{i.alias}</td>
-                <td data-label={t.admin.instances.product}>{i.product}</td>
-                <td data-label={t.admin.instances.col_url}>{i.base_url}</td>
-                <td data-label={t.admin.instances.col_proxy}>{i.proxy ?? t.admin.instances.none_value}</td>
-                <td data-label={t.admin.instances.col_org_ca}>{i.ca_ref === 'org' ? t.admin.instances.yes : t.admin.instances.no}</td>
-                <td data-label={t.admin.instances.col_default}>{i.is_default ? t.admin.instances.yes : t.admin.instances.no}</td>
-                <td className="cell-actions">
+              <tr role="row" key={i.alias}>
+                <td role="cell" data-label={t.admin.instances.alias} className="cell-nowrap">{i.alias}</td>
+                <td role="cell" data-label={t.admin.instances.product}>{i.product}</td>
+                <td role="cell" data-label={t.admin.instances.col_url}>{i.base_url}</td>
+                <td role="cell" data-label={t.admin.instances.col_proxy}>{i.proxy ?? t.admin.instances.none_value}</td>
+                <td role="cell" data-label={t.admin.instances.col_org_ca}>{i.ca_ref === 'org' ? t.admin.instances.yes : t.admin.instances.no}</td>
+                <td role="cell" data-label={t.admin.instances.col_default}>{i.is_default ? t.admin.instances.yes : t.admin.instances.no}</td>
+                <td role="cell" className="cell-actions">
                   <button type="button" className="danger-quiet" onClick={() => void remove(i.alias)}>
                     {t.admin.instances.remove}
                   </button>

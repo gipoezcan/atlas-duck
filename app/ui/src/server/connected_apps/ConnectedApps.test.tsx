@@ -158,4 +158,31 @@ describe('ConnectedApps', () => {
     const { grant_id: _, ...rest } = GRANT;
     expect(isGrantView(rest)).toBe(false);
   });
+
+  it('keeps_table_semantics_with_explicit_roles', async () => {
+    fetchMock.mockResolvedValueOnce(json(200, [GRANT]));
+    const { container } = render(<ConnectedApps />);
+    await flush();
+    expect(screen.getAllByRole('columnheader')).toHaveLength(8);
+    expect(screen.getAllByRole('cell').length).toBe(container.querySelectorAll('td').length);
+    expect(container.querySelectorAll('td:not([role="cell"])')).toHaveLength(0);
+  });
+
+  it('when_every_grant_is_revoked_the_page_says_none_is_active_not_the_empty_state', async () => {
+    fetchMock.mockResolvedValueOnce(json(200, [{ ...GRANT, revoked_at: NOW - 10 }]));
+    render(<ConnectedApps />);
+    await flush();
+    expect(screen.getByText(APPS_TEXT.none_active)).toBeTruthy();
+    expect(screen.queryByText(APPS_TEXT.none_hint)).toBeNull();
+    expect(screen.queryByText(APPS_TEXT.none)).toBeNull();
+  });
+
+  it('with_no_grants_at_all_the_page_shows_none_and_its_hint', async () => {
+    fetchMock.mockResolvedValueOnce(json(200, []));
+    render(<ConnectedApps />);
+    await flush();
+    expect(screen.getByText(APPS_TEXT.none)).toBeTruthy();
+    expect(screen.getByText(APPS_TEXT.none_hint)).toBeTruthy();
+    expect(screen.queryByText(APPS_TEXT.none_active)).toBeNull();
+  });
 });

@@ -143,6 +143,7 @@ export const server = {
     none_keys: 'API keys',
     show_revoked: (n: number) => `Show revoked apps (${n})`,
     hide_revoked: 'Hide revoked apps',
+    none_active: 'No app has access at the moment.',
     revoke: 'Revoke',
     revoke_title: (name: string) => `Revoke access for "${name}"?`,
     revoke_body: 'The app loses access at once. To use it again, you have to allow it again.',

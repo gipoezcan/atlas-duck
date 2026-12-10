@@ -146,6 +146,7 @@ export const server: Dict['server'] = {
     none_keys: 'API-Schlüssel',
     show_revoked: (n) => `Widerrufene Apps anzeigen (${n})`,
     hide_revoked: 'Widerrufene Apps ausblenden',
+    none_active: 'Derzeit hat keine App Zugriff.',
     revoke: 'Widerrufen',
     revoke_title: (name) => `Den Zugriff von „${name}“ widerrufen?`,
     revoke_body:

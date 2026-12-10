@@ -132,23 +132,23 @@ function AdminRules() {
       {rows !== null && rows.length === 0 ? <p>{t.admin.rules.none}</p> : null}
       {rows !== null && rows.length > 0 ? (
         <div className="table-scroll">
-          <table className="rules table-stack">
+          <table role="table" className="rules table-stack">
             <caption>{t.admin.rules.list_label}</caption>
-            <thead>
-              <tr>
-                <th scope="col">{r.col_instance}</th>
-                <th scope="col">{r.col_target}</th>
-                <th scope="col">{r.col_applies}</th>
-                <th scope="col">{r.col_effect}</th>
-                <th scope="col">{r.col_actions}</th>
+            <thead role="rowgroup">
+              <tr role="row">
+                <th scope="col" role="columnheader">{r.col_instance}</th>
+                <th scope="col" role="columnheader">{r.col_target}</th>
+                <th scope="col" role="columnheader">{r.col_applies}</th>
+                <th scope="col" role="columnheader">{r.col_effect}</th>
+                <th scope="col" role="columnheader">{r.col_actions}</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody role="rowgroup">
               {rows.map((row) => {
                 const { kind, key: target } = splitTarget(row.rule.target);
                 return (
-                  <tr key={row.id}>
-                    <th scope="row" data-label={r.col_instance}>
+                  <tr role="row" key={row.id}>
+                    <th scope="row" role="rowheader" data-label={r.col_instance}>
                       <bdi>{row.rule.instance}</bdi>
                       {row.instance_known ? null : (
                         <>
@@ -157,12 +157,12 @@ function AdminRules() {
                         </>
                       )}
                     </th>
-                    <td data-label={r.col_target}>
+                    <td role="cell" data-label={r.col_target}>
                       {r.kind[kind]} <bdi>{target}</bdi>
                     </td>
-                    <td data-label={r.col_applies}>{r.applies[row.rule.applies]}</td>
-                    <td data-label={r.col_effect}>{r.effect[row.rule.effect]}</td>
-                    <td className="cell-actions">
+                    <td role="cell" data-label={r.col_applies}>{r.applies[row.rule.applies]}</td>
+                    <td role="cell" data-label={r.col_effect}>{r.effect[row.rule.effect]}</td>
+                    <td role="cell" className="cell-actions">
                       <button
                         type="button"
                         className="danger-quiet"

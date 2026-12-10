@@ -196,4 +196,42 @@ describe('Credentials', () => {
     expect(patError('pat/instance_unreachable', 'network')).toBe(CRED_TEXT.errors.unreachable);
     expect(patError(null, null)).toBe(CRED_TEXT.errors.failed);
   });
+
+  it('keeps_table_semantics_with_explicit_roles', async () => {
+    fetchMock.mockResolvedValue(json(200, ROWS));
+    const { container } = render(<Credentials />);
+    await flush();
+    expect(screen.getAllByRole('columnheader')).toHaveLength(5);
+    expect(screen.getAllByRole('cell').length).toBe(container.querySelectorAll('td').length);
+    expect(container.querySelectorAll('td:not([role="cell"])')).toHaveLength(0);
+    expect(container.querySelectorAll('tr:not([role="row"])')).toHaveLength(0);
+  });
+
+  it('a_late_save_for_one_alias_leaves_the_form_of_another_open_and_focused', async () => {
+    let finish: (r: Response) => void = () => undefined;
+    const late = new Promise<Response>((resolve) => {
+      finish = resolve;
+    });
+    fetchMock
+      .mockResolvedValueOnce(json(200, ROWS))
+      .mockReturnValueOnce(late)
+      .mockResolvedValue(json(200, ROWS));
+    render(<Credentials />);
+    await flush();
+    fireEvent.click(screen.getByRole('button', { name: CRED_TEXT.add }));
+    fireEvent.change(screen.getByLabelText(CRED_TEXT.token_label('work')), { target: { value: PAT } });
+    fireEvent.click(screen.getByRole('button', { name: CRED_TEXT.save }));
+    await flush();
+    fireEvent.click(screen.getByRole('button', { name: CRED_TEXT.replace }));
+    await flush();
+    const other = screen.getByLabelText(CRED_TEXT.token_label('wiki'));
+    expect(document.activeElement).toBe(other);
+    await act(async () => {
+      finish(json(200, { alias: 'work', identity: 'jdoe' }));
+    });
+    await flush();
+    expect(screen.getByRole('status').textContent).toBe(CRED_TEXT.saved('work'));
+    expect(screen.getByLabelText(CRED_TEXT.token_label('wiki'))).toBe(other);
+    expect(document.activeElement).toBe(other);
+  });
 });

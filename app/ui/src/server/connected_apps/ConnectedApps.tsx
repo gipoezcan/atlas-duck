@@ -88,7 +88,8 @@ export function ConnectedApps() {
           {a.loading}
         </p>
       ) : null}
-      {grants !== null && shown.length === 0 ? (
+      {grants !== null && grants.length > 0 && shown.length === 0 ? <p>{a.none_active}</p> : null}
+      {grants !== null && grants.length === 0 ? (
         <div className="empty-state">
           <p>{a.none}</p>
           <p className="muted">{a.none_hint}</p>
@@ -103,33 +104,33 @@ export function ConnectedApps() {
       ) : null}
       {shown.length > 0 ? (
         <div className="table-scroll">
-          <table className="table-stack" aria-label={a.title}>
-            <thead>
-              <tr>
-                <th scope="col">{a.col_app}</th>
-                <th scope="col">{a.col_returns_to}</th>
-                <th scope="col">{a.col_scopes}</th>
-                <th scope="col">{a.col_allowed}</th>
-                <th scope="col">{a.col_last_used}</th>
-                <th scope="col">{a.col_expires}</th>
-                <th scope="col">{a.col_state}</th>
-                <th scope="col">{a.col_actions}</th>
+          <table role="table" className="table-stack" aria-label={a.title}>
+            <thead role="rowgroup">
+              <tr role="row">
+                <th scope="col" role="columnheader">{a.col_app}</th>
+                <th scope="col" role="columnheader">{a.col_returns_to}</th>
+                <th scope="col" role="columnheader">{a.col_scopes}</th>
+                <th scope="col" role="columnheader">{a.col_allowed}</th>
+                <th scope="col" role="columnheader">{a.col_last_used}</th>
+                <th scope="col" role="columnheader">{a.col_expires}</th>
+                <th scope="col" role="columnheader">{a.col_state}</th>
+                <th scope="col" role="columnheader">{a.col_actions}</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody role="rowgroup">
               {shown.map((g) => (
-                <tr key={g.grant_id}>
-                  <td data-label={a.col_app}>
+                <tr role="row" key={g.grant_id}>
+                  <td role="cell" data-label={a.col_app}>
                     {/* The app chose this name itself: marked as on the consent page. */}
                     <bdi>{g.client_name}</bdi> <span className="muted">({t.server.consent.unverified})</span>
                   </td>
-                  <td data-label={a.col_returns_to}>{g.redirect_hosts.join(', ')}</td>
-                  <td data-label={a.col_scopes}>{g.scopes.join(', ')}</td>
-                  <td data-label={a.col_allowed}>{when(g.created_at, lang)}</td>
-                  <td data-label={a.col_last_used}>{g.last_used_at === null ? a.never : when(g.last_used_at, lang)}</td>
-                  <td data-label={a.col_expires}>{when(g.expires_at, lang)}</td>
-                  <td data-label={a.col_state}>{a[stateOf(g)]}</td>
-                  <td className="cell-actions">
+                  <td role="cell" data-label={a.col_returns_to}>{g.redirect_hosts.join(', ')}</td>
+                  <td role="cell" data-label={a.col_scopes}>{g.scopes.join(', ')}</td>
+                  <td role="cell" data-label={a.col_allowed}>{when(g.created_at, lang)}</td>
+                  <td role="cell" data-label={a.col_last_used}>{g.last_used_at === null ? a.never : when(g.last_used_at, lang)}</td>
+                  <td role="cell" data-label={a.col_expires}>{when(g.expires_at, lang)}</td>
+                  <td role="cell" data-label={a.col_state}>{a[stateOf(g)]}</td>
+                  <td role="cell" className="cell-actions">
                     {stateOf(g) === 'active' ? (
                       <button type="button" className="danger-quiet" onClick={() => void revoke(g)}>
                         {a.revoke}

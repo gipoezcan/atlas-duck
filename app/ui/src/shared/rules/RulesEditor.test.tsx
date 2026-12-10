@@ -217,4 +217,32 @@ describe('RulesEditor', () => {
     expect(screen.getByRole('button', { name: 'Regel hinzufügen' })).toBeTruthy();
     expect(screen.getByLabelText('Projektschlüssel')).toBeTruthy();
   });
+
+  it('keeps_table_semantics_with_explicit_roles', () => {
+    const { container } = render(
+      <RulesEditor admin={[row('x', DOC)]} user={[row('a', ABC)]} instances={INSTANCES} readOnly={false} onSave={vi.fn()} />,
+    );
+    expect(screen.getAllByRole('columnheader').length).toBeGreaterThanOrEqual(8);
+    expect(screen.getAllByRole('rowheader')).toHaveLength(2);
+    expect(screen.getAllByRole('cell').length).toBe(container.querySelectorAll('td').length);
+    expect(container.querySelectorAll('td:not([role="cell"])')).toHaveLength(0);
+  });
+
+  it('removes_from_the_latest_list_when_the_rules_change_while_the_dialog_is_open', async () => {
+    const onSave = vi.fn((_: Rule[]) => Promise.resolve());
+    const props: RulesEditorProps = {
+      admin: [],
+      user: [row('a', ABC), row('b', DOC)],
+      instances: INSTANCES,
+      readOnly: false,
+      onSave,
+    };
+    const { rerender } = render(<RulesEditor {...props} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Remove the rule for jira_project:ABC on work' }));
+    const dialog = await screen.findByRole('alertdialog');
+    rerender(<RulesEditor {...props} user={[row('a', ABC), row('b', DOC), row('c', SEC)]} />);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove rule' }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(onSave).toHaveBeenCalledWith([DOC, SEC]);
+  });
 });

@@ -123,6 +123,10 @@ export function Credentials() {
   const [confirm, confirmDialog] = useConfirm();
   const [noticeRef, focusNotice] = useFocusLater<HTMLParagraphElement>();
   const triggers = useRef(new Map<string, HTMLButtonElement>());
+  const editingRef = useRef(editing);
+  useEffect(() => {
+    editingRef.current = editing;
+  }, [editing]);
 
   const load = useCallback(() => {
     void api('GET', '/api/instances', arrayOf(isInstancePatRow)).then((r) => {
@@ -174,33 +178,33 @@ export function Credentials() {
       {rows !== null && rows.length === 0 ? <p>{c.none_configured}</p> : null}
       {rows !== null && rows.length > 0 ? (
         <div className="table-scroll">
-          <table className="table-stack" aria-label={c.title}>
-            <thead>
-              <tr>
-                <th scope="col">{c.col_instance}</th>
-                <th scope="col">{c.col_product}</th>
-                <th scope="col">{c.col_url}</th>
-                <th scope="col">{c.col_token}</th>
-                <th scope="col">{c.col_actions}</th>
+          <table role="table" className="table-stack" aria-label={c.title}>
+            <thead role="rowgroup">
+              <tr role="row">
+                <th scope="col" role="columnheader">{c.col_instance}</th>
+                <th scope="col" role="columnheader">{c.col_product}</th>
+                <th scope="col" role="columnheader">{c.col_url}</th>
+                <th scope="col" role="columnheader">{c.col_token}</th>
+                <th scope="col" role="columnheader">{c.col_actions}</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody role="rowgroup">
               {rows.map((row, i) => {
                 const open = editing === row.alias;
                 const id = `${formId}-${i}`;
                 return (
                   <Fragment key={row.alias}>
-                    <tr>
-                      <td data-label={c.col_instance} className="cell-nowrap">
+                    <tr role="row">
+                      <td role="cell" data-label={c.col_instance} className="cell-nowrap">
                         {row.alias}
                       </td>
-                      <td data-label={c.col_product}>{row.product}</td>
-                      <td data-label={c.col_url}>{row.base_url}</td>
-                      <td data-label={c.col_token}>
+                      <td role="cell" data-label={c.col_product}>{row.product}</td>
+                      <td role="cell" data-label={c.col_url}>{row.base_url}</td>
+                      <td role="cell" data-label={c.col_token}>
                         {c.state[row.pat]}
                         {row.identity !== null ? ` (${c.as_user(row.identity)})` : ''}
                       </td>
-                      <td className="cell-actions">
+                      <td role="cell" className="cell-actions">
                         <button
                           type="button"
                           ref={(el) => {
@@ -224,16 +228,20 @@ export function Credentials() {
                       </td>
                     </tr>
                     {open ? (
-                      <tr className="row-form">
-                        <td colSpan={5}>
+                      <tr role="row" className="row-form">
+                        <td role="cell" colSpan={5}>
                           <TokenForm
                             alias={row.alias}
                             id={id}
                             onCancel={() => closeForm(row.alias)}
                             onDone={(m) => {
-                              setEditing(null);
                               setNotice({ text: m, error: false });
-                              focusNotice();
+                              // A save that ends after the user moved on to another row's form
+                              // leaves that form open and its focus where it is.
+                              if (editingRef.current === row.alias) {
+                                setEditing(null);
+                                focusNotice();
+                              }
                               load();
                             }}
                           />

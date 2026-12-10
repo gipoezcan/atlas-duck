@@ -243,4 +243,34 @@ describe('ApiKeys', () => {
     expect(validateKey('ok', ['read'], '0')).toEqual({ field: 'expiry', text: KEY_TEXT.errors.expiry });
     expect(validateKey('ok', ['read'], '1.5')).toEqual({ field: 'expiry', text: KEY_TEXT.errors.expiry });
   });
+
+  it('keeps_table_semantics_with_explicit_roles', async () => {
+    fetchMock.mockResolvedValue(json(200, [VIEW]));
+    const { container } = render(<ApiKeys />);
+    await flush();
+    expect(screen.getAllByRole('columnheader')).toHaveLength(7);
+    expect(screen.getAllByRole('cell').length).toBe(container.querySelectorAll('td').length);
+    expect(container.querySelectorAll('td:not([role="cell"])')).toHaveLength(0);
+  });
+
+  it('typing_in_the_name_clears_only_the_name_error', async () => {
+    fetchMock.mockResolvedValue(json(200, []));
+    render(<ApiKeys />);
+    await flush();
+    const create = () => fireEvent.click(screen.getByRole('button', { name: KEY_TEXT.create }));
+    create();
+    const nameField = screen.getByLabelText(KEY_TEXT.name);
+    expect(nameField.getAttribute('aria-invalid')).toBe('true');
+    fireEvent.change(nameField, { target: { value: 'a' } });
+    expect(nameField.getAttribute('aria-invalid')).toBeNull();
+    expect(screen.queryByText(KEY_TEXT.errors.name)).toBeNull();
+    // An error on another field stays while the name changes.
+    const expiry = screen.getByLabelText(KEY_TEXT.expiry);
+    fireEvent.change(expiry, { target: { value: '91' } });
+    create();
+    expect(expiry.getAttribute('aria-invalid')).toBe('true');
+    fireEvent.change(nameField, { target: { value: 'ab' } });
+    expect(expiry.getAttribute('aria-invalid')).toBe('true');
+    expect(screen.getByText(KEY_TEXT.errors.expiry)).toBeTruthy();
+  });
 });

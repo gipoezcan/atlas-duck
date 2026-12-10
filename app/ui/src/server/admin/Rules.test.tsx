@@ -216,4 +216,16 @@ describe('Rules (admin)', () => {
     expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(calls(fetchMock).some((c) => c.startsWith('DELETE'))).toBe(false);
   });
+
+  it('keeps_table_semantics_with_explicit_roles', async () => {
+    fetchMock.mockImplementation((url: string) =>
+      Promise.resolve(url === '/api/admin/rules' ? json(200, [DENY]) : json(200, [WORK, WIKI])),
+    );
+    const { container } = signedIn(['admin']);
+    await flush();
+    expect(screen.getAllByRole('columnheader')).toHaveLength(5);
+    expect(screen.getAllByRole('rowheader')).toHaveLength(1);
+    expect(screen.getAllByRole('cell').length).toBe(container.querySelectorAll('td').length);
+    expect(container.querySelectorAll('td:not([role="cell"])')).toHaveLength(0);
+  });
 });

@@ -144,4 +144,60 @@ describe('ConfirmDialog', () => {
     await open();
     expect(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Abbrechen' })).toBeTruthy();
   });
+
+  it('a_second_question_answers_the_first_with_false', async () => {
+    const results: boolean[] = [];
+    function Twice() {
+      const [confirm, dialog] = useConfirm();
+      return (
+        <div>
+          <button type="button" onClick={() => void confirm({ ...OPTIONS, title: 'First?' }).then((ok) => results.push(ok))}>
+            One
+          </button>
+          <button type="button" onClick={() => void confirm({ ...OPTIONS, title: 'Second?' }).then((ok) => results.push(ok))}>
+            Two
+          </button>
+          {dialog}
+        </div>
+      );
+    }
+    render(<Twice />);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'One' }));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Two' }), {});
+    });
+    expect(results).toEqual([false]);
+    expect(screen.getByRole('alertdialog', { name: 'Second?' })).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Revoke key' }));
+    });
+    expect(results).toEqual([false, true]);
+  });
+
+  it('leaving_the_page_while_asked_answers_with_false', async () => {
+    const results: boolean[] = [];
+    function Once() {
+      const [confirm, dialog] = useConfirm();
+      return (
+        <div>
+          <button type="button" onClick={() => void confirm(OPTIONS).then((ok) => results.push(ok))}>
+            Open
+          </button>
+          {dialog}
+        </div>
+      );
+    }
+    const { unmount } = render(<Once />);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Open' }));
+    });
+    expect(results).toEqual([]);
+    unmount();
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(results).toEqual([false]);
+  });
 });
