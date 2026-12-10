@@ -73,10 +73,13 @@ function stateOf(k: KeyView, t: Dict): string {
 function ShownOnce({
   created,
   onDone,
+  onCopied,
   confirm,
 }: {
   created: CreatedKey;
   onDone: () => void;
+  /** The key was copied: the page may replace this box without asking. */
+  onCopied: () => void;
   confirm: (o: ConfirmOptions) => Promise<boolean>;
 }) {
   const t = useText();
@@ -120,7 +123,10 @@ function ShownOnce({
           className="primary"
           onClick={() =>
             void browser.copy(created.key).then(
-              () => setCopy('copied'),
+              () => {
+                setCopy('copied');
+                onCopied();
+              },
               () => setCopy('failed'),
             )
           }
@@ -154,6 +160,7 @@ export function ApiKeys() {
   const [busy, setBusy] = useState(false);
   const [created, setCreated] = useState<CreatedKey | null>(null);
   const [newId, setNewId] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
   const [showRevoked, setShowRevoked] = useState(false);
   const [confirm, confirmDialog] = useConfirm();
@@ -186,6 +193,15 @@ export function ApiKeys() {
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (busy || atLimit) return;
+    // A new key replaces the box of the last one: an uncopied key would be lost for good.
+    if (created !== null && copiedId !== created.id) {
+      const ok = await confirm({
+        title: k.done_unsaved_title,
+        body: <p>{k.done_unsaved_body}</p>,
+        confirmLabel: k.done_unsaved_confirm,
+      });
+      if (!ok) return;
+    }
     setError(null);
     const bad = validateKey(name, scopes, days, t);
     setInvalid(bad);
@@ -225,7 +241,7 @@ export function ApiKeys() {
     if (r.ok) {
       setNotice({ text: k.revoked_notice(key.name), error: false });
       // A revoked key's one-time reveal is of no use any more.
-      if (created?.id === key.id) setCreated(null);
+      setCreated((cur) => (cur?.id === key.id ? null : cur));
     } else {
       setNotice({ text: k.errors.revoke_failed, error: true });
     }
@@ -339,6 +355,7 @@ export function ApiKeys() {
         <ShownOnce
           key={created.id}
           created={created}
+          onCopied={() => setCopiedId(created.id)}
           confirm={confirm}
           onDone={() => {
             setCreated(null);

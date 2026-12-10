@@ -134,8 +134,9 @@ export function RulesEditor({
     // The rules may have become read-only while the dialog was open.
     if (!ok || latestReadOnly.current) return;
     setLocal(null);
-    // The row and its button are gone after the save: the list's heading takes the focus.
-    if (await save(latestUser.current.filter((r) => r.id !== row.id).map((r) => r.rule))) focusUserHeading();
+    // The button is off during the save and gone after it: the list's heading takes the focus.
+    await save(latestUser.current.filter((r) => r.id !== row.id).map((r) => r.rule));
+    focusUserHeading();
   };
 
   const shownError = local ?? error ?? (failed ? t.save_failed : null);

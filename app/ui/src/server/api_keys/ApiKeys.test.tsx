@@ -387,4 +387,96 @@ describe('ApiKeys', () => {
     expect(screen.getByRole('status', { name: '' }).textContent).toBe(KEY_TEXT.revoked_notice('laptop agent'));
     expect(document.activeElement).toBe(nameField);
   });
+
+  async function createKey(name: string): Promise<void> {
+    fireEvent.change(screen.getByLabelText(KEY_TEXT.name), { target: { value: name } });
+    fireEvent.click(screen.getByRole('button', { name: KEY_TEXT.create }));
+    await flush();
+  }
+
+  it('revoking_a_key_does_not_close_the_reveal_of_a_newer_key', async () => {
+    const KEY_Y = 'adk_efgh5678_' + 'm'.repeat(43);
+    let finish: (r: Response) => void = () => undefined;
+    fetchMock
+      .mockResolvedValueOnce(json(200, []))
+      .mockResolvedValueOnce(json(201, { ...VIEW, key: KEY }))
+      .mockResolvedValueOnce(json(200, [VIEW]))
+      .mockReturnValueOnce(new Promise<Response>((resolve) => (finish = resolve)))
+      .mockResolvedValueOnce(json(201, { ...VIEW, id: 'key_2', name: 'second', key: KEY_Y }))
+      .mockResolvedValue(json(200, [VIEW]));
+    vi.spyOn(browser, 'copy').mockResolvedValue(undefined);
+    render(<ApiKeys />);
+    await flush();
+    await createKey('laptop agent');
+    expect(screen.getByDisplayValue(KEY)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: KEY_TEXT.revoke_label('laptop agent') }));
+    await flush();
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: KEY_TEXT.revoke_button }));
+    await flush();
+    // The DELETE is pending: a second key is created (the first one was not copied: confirm).
+    fireEvent.change(screen.getByLabelText(KEY_TEXT.name), { target: { value: 'second' } });
+    fireEvent.click(screen.getByRole('button', { name: KEY_TEXT.create }));
+    await flush();
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: KEY_TEXT.done_unsaved_confirm }));
+    await flush();
+    expect(screen.getByDisplayValue(KEY_Y)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: KEY_TEXT.copy }));
+    await flush();
+    await act(async () => {
+      finish(json(204, null));
+    });
+    await flush();
+    expect(screen.getByDisplayValue(KEY_Y)).toBeTruthy();
+    expect(screen.getByText(KEY_TEXT.created_title('second'))).toBeTruthy();
+  });
+
+  it('create_over_an_uncopied_reveal_asks_first', async () => {
+    const KEY_B = 'adk_efgh5678_' + 'm'.repeat(43);
+    fetchMock
+      .mockResolvedValueOnce(json(200, []))
+      .mockResolvedValueOnce(json(201, { ...VIEW, key: KEY }))
+      .mockResolvedValueOnce(json(200, [VIEW]))
+      .mockResolvedValueOnce(json(201, { ...VIEW, id: 'key_2', name: 'second', key: KEY_B }))
+      .mockResolvedValue(json(200, [VIEW]));
+    render(<ApiKeys />);
+    await flush();
+    await createKey('laptop agent');
+    fireEvent.change(screen.getByLabelText(KEY_TEXT.name), { target: { value: 'second' } });
+    fireEvent.click(screen.getByRole('button', { name: KEY_TEXT.create }));
+    await flush();
+    const dialog = screen.getByRole('alertdialog');
+    expect(within(dialog).getByText(KEY_TEXT.done_unsaved_title)).toBeTruthy();
+    // Cancel: nothing is sent and the old reveal stays.
+    fireEvent.click(within(dialog).getByRole('button', { name: en.common.cancel }));
+    await flush();
+    expect(fetchMock.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === 'POST')).toHaveLength(1);
+    expect(screen.getByDisplayValue(KEY)).toBeTruthy();
+    // Confirm: the POST is sent.
+    fireEvent.click(screen.getByRole('button', { name: KEY_TEXT.create }));
+    await flush();
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: KEY_TEXT.done_unsaved_confirm }));
+    await flush();
+    expect(fetchMock.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === 'POST')).toHaveLength(2);
+    expect(screen.getByDisplayValue(KEY_B)).toBeTruthy();
+  });
+
+  it('create_over_a_copied_reveal_sends_directly', async () => {
+    const KEY_B = 'adk_efgh5678_' + 'm'.repeat(43);
+    fetchMock
+      .mockResolvedValueOnce(json(200, []))
+      .mockResolvedValueOnce(json(201, { ...VIEW, key: KEY }))
+      .mockResolvedValueOnce(json(200, [VIEW]))
+      .mockResolvedValueOnce(json(201, { ...VIEW, id: 'key_2', name: 'second', key: KEY_B }))
+      .mockResolvedValue(json(200, [VIEW]));
+    vi.spyOn(browser, 'copy').mockResolvedValue(undefined);
+    render(<ApiKeys />);
+    await flush();
+    await createKey('laptop agent');
+    fireEvent.click(screen.getByRole('button', { name: KEY_TEXT.copy }));
+    await flush();
+    await createKey('second');
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(fetchMock.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === 'POST')).toHaveLength(2);
+    expect(screen.getByDisplayValue(KEY_B)).toBeTruthy();
+  });
 });

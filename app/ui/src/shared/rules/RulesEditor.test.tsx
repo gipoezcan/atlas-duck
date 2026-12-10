@@ -96,6 +96,16 @@ describe('RulesEditor', () => {
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
   });
 
+  it('moves the focus to the heading when a confirmed removal fails to save', async () => {
+    const onSave = vi.fn((_: Rule[]) => Promise.reject(new Error('no')));
+    setup({ user: [row('a', ABC), row('b', DOC)], onSave });
+    fireEvent.click(screen.getByRole('button', { name: 'Remove the rule for jira_project:ABC on work' }));
+    const dialog = await screen.findByRole('alertdialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove rule' }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Your rules' })));
+  });
+
   it('keeps the rule when the removal is cancelled', async () => {
     const onSave = setup({ user: [row('a', ABC), row('b', DOC)] });
     const trigger = screen.getByRole('button', { name: 'Remove the rule for jira_project:ABC on work' });
