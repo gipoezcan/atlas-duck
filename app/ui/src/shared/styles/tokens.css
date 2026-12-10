@@ -41,6 +41,8 @@
   --focus-offset: 2px;
   --shadow-card: 0 1px 2px rgb(0 0 0 / 0.04);
   --shadow-pop: 0 8px 24px rgb(0 0 0 / 0.16);
+  --shadow-dialog: 0 12px 32px rgb(0 0 0 / 0.25);
+  --scrim: rgb(0 0 0 / 0.45);
   --duration: 120ms;
   /* light palette */
   --bg: #f7f7f5;
@@ -74,6 +76,8 @@
   :root {
     --shadow-card: 0 1px 2px rgb(0 0 0 / 0.04);
     --shadow-pop: 0 8px 24px rgb(0 0 0 / 0.5);
+    --shadow-dialog: 0 12px 32px rgb(0 0 0 / 0.5);
+    --scrim: rgb(0 0 0 / 0.6);
     --bg: #141517;
     --surface: #1c1d20;
     --surface-raised: #232428;

@@ -273,6 +273,7 @@ pub fn router(state: AppState) -> Router {
         .route("/docs/{lang}/", get(docs_lang_root))
         .route("/docs/{lang}/{page}", get(docs_page))
         .route("/docs/{lang}/assets/{name}", get(docs_asset))
+        .route("/docs/{lang}/{page}/", get(docs_miss_slash))
         .route("/docs/{lang}/{page}/{*rest}", get(docs_miss));
     r.merge(crate::mcp::routes(&state))
         .fallback(fallback)
@@ -359,15 +360,15 @@ async fn fallback(
     if path.starts_with("/api/") || path == "/api" {
         return ApiError::NOT_FOUND.into_response();
     }
-    if method == Method::GET || method == Method::HEAD {
-        if let Some(r) = static_files::page_redirect(path, uri.query()) {
-            return r;
-        }
+    if (method == Method::GET || method == Method::HEAD)
+        && let Some(r) = static_files::page_redirect(path, uri.query())
+    {
+        return r;
     }
-    if static_files::wants_html(&method, &headers) {
-        if let Some(r) = static_files::not_found_page(&st.web).await {
-            return r;
-        }
+    if static_files::wants_html(&method, &headers)
+        && let Some(r) = static_files::not_found_page(&st.web).await
+    {
+        return r;
     }
     ApiError::NOT_FOUND.into_response()
 }
@@ -386,7 +387,18 @@ async fn docs_miss(
     method: Method,
     headers: HeaderMap,
 ) -> Response {
-    static_files::docs_not_found(&st.web, Some(&lang), &method, &headers)
+    static_files::docs_not_found(&st.web, Some(&lang), &method, &headers).await
+}
+
+/// `/docs/<lang>/<page>/`: the wildcard of `docs_miss` needs a segment, so the trailing slash
+/// (a pasted link) gets its own route to the guide's 404 page.
+async fn docs_miss_slash(
+    State(st): State<AppState>,
+    axum::extract::Path((lang, _)): axum::extract::Path<(String, String)>,
+    method: Method,
+    headers: HeaderMap,
+) -> Response {
+    static_files::docs_not_found(&st.web, Some(&lang), &method, &headers).await
 }
 
 async fn docs_add_slash(
@@ -395,7 +407,7 @@ async fn docs_add_slash(
     method: Method,
     headers: HeaderMap,
 ) -> Response {
-    static_files::docs_add_slash(&st.web, &lang, &method, &headers)
+    static_files::docs_add_slash(&st.web, &lang, &method, &headers).await
 }
 
 async fn docs_lang_root(

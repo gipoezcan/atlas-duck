@@ -25,7 +25,7 @@ export const admin: Dict['admin'] = {
       jira: 'https://jira.example.com',
       confluence: 'https://confluence.example.com/wiki',
     },
-    proxy: 'Proxy (optional)',
+    proxy: 'Proxy (freiwillig)',
     proxy_hint: 'Leer: die Proxy-Einstellung des Servers. direct: kein Proxy. Sonst host:port.',
     proxy_placeholder: 'proxy.example.com:8080',
     no_test:

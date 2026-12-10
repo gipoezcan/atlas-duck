@@ -28,13 +28,13 @@ Requests are grouped by session, so you see which agent run sent what. Each row 
 - how long the request has waited;
 - warnings: "stale" (its revision changed after you opened it, so open it again), "caution" (see [Unverified text](approvals#unverified-text)), "possible duplicate" and "similar request" (an earlier request of the same agent looks alike).
 
-Use "Open" to look at a request. Use "select" to include a row in a [batch decision](approvals#batch-decisions), or "select all from session" to select all rows of one session.
+Use "Review" to look at a request. Use "select" to include a row in a [batch decision](approvals#batch-decisions), or "select all from session" to select all rows of one session.
 
 A request that nobody decides expires. The agent then receives `expired`.
 
 ## Reading a request {#reading-a-request}
 
-Opening a request fills the detail pane, "Request detail". At first the pane only offers "Open preview". Opening the preview is what makes a decision possible: you decide on what you have seen.
+Until you pick a request, the detail pane, "Request detail", says "Select a request to see its detail". "Review" fills it with that request. At first the pane only offers "Open preview". Opening the preview is what makes a decision possible: you decide on what you have seen.
 
 The pane has four tabs:
 
@@ -85,7 +85,7 @@ To deny, "Deny" opens "Deny this request". Type the "Reason for the agent" and p
 
 You can change what is executed, or hold back parts of what is released. Both create a new revision of the request. atlas-duck never changes the old revision.
 
-**Edit a write.** "Edit before approving" shows the parameters as fields. Each field is labelled in words, with the raw parameter name next to it, and marked "required" or "optional". Fields that name the target carry the note "read-only: deny to retarget"; if the target is wrong, deny and let the agent ask again. A required field you clear shows "This field is required" and is not sent. Missing required fields are listed under "Missing required fields". "Create revised request" sends your edit; "Reset edits" discards it. An edit gives a new revision: open its preview, check it, then approve it as a second step. Edits that you have not sent keep "Approve" disabled ("Unsent edits…").
+**Edit a write.** "Edit before approving" shows the parameters as fields. Each field is labelled in words, with the raw parameter name next to it, and marked "required" or "optional". Fields that name the target carry the note "read-only: deny to retarget"; if the target is wrong, deny and let the agent ask again. A required field you clear shows "This field is required" and is not sent. Missing required fields are listed under "Missing required fields". "Create revised request" sends your edit as a new revision; "Reset edits" discards it. Nothing is approved yet: open the preview of the new revision, check it, then approve it as a second step. Edits that you have not sent keep "Approve" disabled ("Unsent edits…").
 
 **Redact a read or a script result.** "Redact before releasing" shows the data that would go to the agent as a tree ("Data to release"). All of it is unverified text from the agent or the server. You can:
 
@@ -95,7 +95,7 @@ You can change what is executed, or hold back parts of what is released. Both cr
 - use a preset: "Release status only" or "Keep error class only";
 - "Remove all redactions" to start over.
 
-Once you have redactions, "Create redacted revision" below the tree sends them and creates a new revision. Open it, check what the agent would receive ("Released size" shows the number of bytes), then release it.
+Once you have redactions, "Create redacted revision" below the tree sends them and creates a new revision; nothing is released yet. Open it, check what the agent would receive ("Released size" shows the number of bytes), then release it.
 
 If the text you want to mask also appears elsewhere, atlas-duck tells you where. "Release anyway: the other occurrences stay in what the agent receives" is your explicit choice to leave them.
 

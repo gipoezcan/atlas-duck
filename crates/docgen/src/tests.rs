@@ -551,3 +551,127 @@ fn write_tree_does_not_follow_links() {
     let _ = std::fs::remove_dir(&link);
     std::fs::remove_dir_all(&base).unwrap();
 }
+
+#[test]
+fn snippets_end_on_a_whole_word() {
+    use crate::search::{SNIPPET_MAX, snippet};
+    assert_eq!(snippet("  short\n text "), "short text");
+    let words = "alpha beta, gamma ".repeat(30);
+    let s = snippet(&words);
+    assert!(s.ends_with('…'), "{s}");
+    let body = s.trim_end_matches('…');
+    assert!(body.chars().count() <= SNIPPET_MAX, "{s}");
+    // Every word of the cut text is a whole word of the source, and no dangling comma is left.
+    for w in body.split(' ') {
+        assert!(
+            ["alpha", "beta,", "beta", "gamma"].contains(&w),
+            "{w} in {s}"
+        );
+    }
+    assert!(!body.ends_with(','), "{s}");
+    // Exactly at the limit: nothing is cut, no ellipsis.
+    let exact = "x".repeat(SNIPPET_MAX);
+    assert_eq!(snippet(&exact), exact);
+    // One word longer than the limit has no boundary: it is cut and marked.
+    let long = "y".repeat(SNIPPET_MAX + 5);
+    assert_eq!(snippet(&long), format!("{}…", "y".repeat(SNIPPET_MAX)));
+    // Multi-byte text is counted in characters and cut on a character boundary.
+    let umlauts = "Übersicht äöü ".repeat(20);
+    let s = snippet(&umlauts);
+    assert!(s.ends_with('…') && s.trim_end_matches('…').chars().count() <= SNIPPET_MAX);
+    // The real index: no entry ends mid-word.
+    let real = site::load(&guide_dir()).unwrap();
+    let files = site::generate(&real, Set::Server).unwrap();
+    let idx = text(&files, "en/assets/search-index.js");
+    assert!(idx.contains("…\""), "no cut snippet in the real index");
+}
+
+#[test]
+fn title_follows_the_app_scheme() {
+    let s = site::generate(&fixture(), Set::Server).unwrap();
+    assert!(
+        text(&s, "en/mixed.html").contains("<title>atlas-duck: Title mixed – User guide</title>")
+    );
+    assert!(
+        text(&s, "de/mixed.html")
+            .contains("<title>atlas-duck: Title mixed – Benutzerhandbuch</title>")
+    );
+}
+
+#[test]
+fn header_has_the_brand_mark_and_the_server_set_links_to_the_app() {
+    let s = site::generate(&fixture(), Set::Server).unwrap();
+    let d = site::generate(&fixture(), Set::Desktop).unwrap();
+    for (set, files) in [("server", &s), ("desktop", &d)] {
+        let html = text(files, "en/mixed.html");
+        assert!(html.contains(site::BRAND_MARK), "{set}: {html}");
+        assert!(html.contains("<div class=\"bar-tools\">"), "{set}");
+    }
+    let en = text(&s, "en/mixed.html");
+    assert!(
+        en.contains("<a class=\"app-link\" href=\"/approvals\">Open atlas-duck</a>"),
+        "{en}"
+    );
+    assert!(text(&s, "de/mixed.html").contains(">atlas-duck öffnen</a>"));
+    // The desktop help window is part of the app: no way "back" to a web page.
+    assert!(!text(&d, "en/mixed.html").contains("app-link"));
+}
+
+#[test]
+fn brand_mark_matches_the_app() {
+    let tsx = std::fs::read_to_string(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../app/ui/src/shared/BrandMark.tsx"),
+    )
+    .unwrap();
+    let paths = |s: &str| -> Vec<String> {
+        s.split("<path d=\"")
+            .skip(1)
+            .map(|p| p.split('"').next().unwrap_or_default().to_string())
+            .collect()
+    };
+    let app = paths(&tsx);
+    assert_eq!(app.len(), 2, "{tsx}");
+    assert_eq!(paths(site::BRAND_MARK), app);
+    assert!(
+        tsx.contains("viewBox=\"0 0 24 24\"") && site::BRAND_MARK.contains("viewBox=\"0 0 24 24\"")
+    );
+}
+
+#[test]
+fn contents_fold_behind_a_button() {
+    let s = site::generate(&fixture(), Set::Server).unwrap();
+    let html = text(&s, "en/mixed.html");
+    assert!(
+        html.contains(
+            "<nav class=\"toc\" aria-label=\"Contents\">\n<details>\n<summary>Contents</summary>\n<ul>"
+        ),
+        "{html}"
+    );
+    assert!(html.contains("</ul>\n</details>\n</nav>"), "{html}");
+    assert!(text(&s, "de/mixed.html").contains("<summary>Inhalt</summary>"));
+}
+
+#[test]
+fn server_set_has_a_404_page() {
+    let s = site::generate(&fixture(), Set::Server).unwrap();
+    let d = site::generate(&fixture(), Set::Desktop).unwrap();
+    assert!(!d.contains_key("en/404.html"), "{:?}", names(&d));
+    let en = text(&s, "en/404.html");
+    // Served at any depth below /docs/: the assets are absolute.
+    assert!(en.contains("href=\"/docs/en/assets/help.css\""), "{en}");
+    assert!(en.contains("src=\"/docs/en/assets/help.js\""), "{en}");
+    assert!(en.contains("<title>atlas-duck: Page not found – User guide</title>"));
+    assert!(en.contains("<h1>Page not found</h1>"));
+    assert!(en.contains("<li><a href=\"/docs/en/\">Go to the user guide overview</a></li>"));
+    assert!(en.contains("<li><a href=\"/approvals\">Open atlas-duck</a></li>"));
+    assert!(en.contains("hreflang=\"de\" href=\"/docs/de/\""));
+    // The contents are there, no page is marked current.
+    assert!(en.contains("href=\"/docs/en/mixed\"") && !en.contains("aria-current"));
+    let de = text(&s, "de/404.html");
+    assert!(
+        de.contains("<h1>Seite nicht gefunden</h1>")
+            && de.contains("href=\"/docs/de/assets/help.css\"")
+    );
+    // Not a page of the manifest (the server serves it only for misses).
+    assert!(!text(&s, "en/manifest.json").contains("404"));
+}

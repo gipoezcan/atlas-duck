@@ -181,18 +181,15 @@ pub async fn favicon(dir: &WebDir) -> Response {
     file(&dir.0.join(FAVICON), FAVICON, "public, max-age=86400").await
 }
 
-/// A miss under `/docs`: for a browser a page in the guide's own look (its stylesheet, header and
-/// language: the URL's when it names a guide language, else `Accept-Language`), otherwise the
-/// plain 404 of the static files.
-pub fn docs_not_found(
+/// A miss under `/docs`: the guide's generated `404.html` (docgen) in the URL's language when it
+/// names a guide language, else the `Accept-Language` one. A build without that page answers a
+/// browser with the page in the guide's look below, anything else with the plain 404.
+pub async fn docs_not_found(
     dir: &WebDir,
     url_lang: Option<&str>,
     method: &Method,
     headers: &HeaderMap,
 ) -> Response {
-    if !wants_html(method, headers) {
-        return not_found();
-    }
     let lang = match url_lang.filter(|l| dir.1.has_lang(l)) {
         Some("de") => "de",
         Some(_) => "en",
@@ -201,6 +198,22 @@ pub fn docs_not_found(
             Lang::En => "en",
         },
     };
+    // The guide's generated `404.html` (docgen) when the build has it; else the page below.
+    let generated = dir.0.join("docs").join(lang).join("404.html");
+    if dir.1.has_lang(lang) && tokio::fs::try_exists(&generated).await.unwrap_or(false) {
+        let mut r = file(&generated, "404.html", "no-store").await;
+        if r.status() == StatusCode::OK {
+            *r.status_mut() = StatusCode::NOT_FOUND;
+            r.headers_mut().insert(
+                header::VARY,
+                HeaderValue::from_static("Accept, Accept-Language"),
+            );
+            return r;
+        }
+    }
+    if !wants_html(method, headers) {
+        return not_found();
+    }
     let (title, guide, skip, contents, overview, start, body, approvals) = if lang == "de" {
         (
             "Seite nicht gefunden",
@@ -337,9 +350,14 @@ pub fn docs_redirect(lang: Lang) -> Response {
 
 /// `GET /docs/{lang}` (no slash): the guide's relative links need the slash, so a known language
 /// is sent there.
-pub fn docs_add_slash(dir: &WebDir, lang: &str, method: &Method, headers: &HeaderMap) -> Response {
+pub async fn docs_add_slash(
+    dir: &WebDir,
+    lang: &str,
+    method: &Method,
+    headers: &HeaderMap,
+) -> Response {
     if !dir.1.has_lang(lang) {
-        return docs_not_found(dir, None, method, headers);
+        return docs_not_found(dir, None, method, headers).await;
     }
     let mut r = Response::new(Body::empty());
     *r.status_mut() = StatusCode::MOVED_PERMANENTLY;
@@ -361,11 +379,11 @@ pub async fn docs_page(
     headers: &HeaderMap,
 ) -> Response {
     let Some(file_name) = dir.1.file(lang, page.unwrap_or("index")) else {
-        return docs_not_found(dir, Some(lang), method, headers);
+        return docs_not_found(dir, Some(lang), method, headers).await;
     };
     let path = dir.0.join("docs").join(lang).join(file_name);
     if !tokio::fs::try_exists(&path).await.unwrap_or(false) {
-        return docs_not_found(dir, Some(lang), method, headers);
+        return docs_not_found(dir, Some(lang), method, headers).await;
     }
     file(&path, file_name, DOCS_CACHE).await
 }

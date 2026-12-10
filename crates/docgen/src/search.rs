@@ -54,13 +54,35 @@ pub fn index_js(entries: &[Entry]) -> String {
     out
 }
 
-/// The searchable text of a section: whitespace collapsed, cut to about 200 characters.
+/// The longest a snippet gets, in characters (the ellipsis not counted).
+pub const SNIPPET_MAX: usize = 200;
+
+/// The searchable text of a section: whitespace collapsed, cut after the last whole word that
+/// fits in [`SNIPPET_MAX`] characters and marked with `…` when cut (a result never ends mid-word).
 pub fn snippet(text: &str) -> String {
-    let collapsed = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    collapsed
-        .chars()
-        .take(200)
-        .collect::<String>()
-        .trim_end()
-        .to_string()
+    let mut out = String::new();
+    let mut len = 0;
+    for word in text.split_whitespace() {
+        let n = word.chars().count();
+        let sep = usize::from(len > 0);
+        if len + sep + n > SNIPPET_MAX {
+            if out.is_empty() {
+                // One word longer than the limit: cut it, there is no boundary to keep.
+                out.extend(word.chars().take(SNIPPET_MAX));
+            }
+            // A cut sentence does not end on a dangling comma, colon or opening bracket.
+            let kept = out
+                .trim_end_matches([',', ';', ':', '(', '-', '–', '—'])
+                .len();
+            out.truncate(kept);
+            out.push('…');
+            return out;
+        }
+        if sep == 1 {
+            out.push(' ');
+        }
+        out.push_str(word);
+        len += sep + n;
+    }
+    out
 }

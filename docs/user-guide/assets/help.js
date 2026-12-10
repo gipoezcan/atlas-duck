@@ -21,6 +21,19 @@
     window.addEventListener('hashchange', sync);
   }
 
+  // The contents fold behind "Contents" on a narrow screen and are open on a wide one (help.css
+  // keeps them shown there by itself where the browser has ::details-content).
+  var toc = document.querySelector('.toc details');
+  if (toc && window.matchMedia) {
+    var wide = window.matchMedia('(min-width: 52.0625rem)');
+    var openWide = function () {
+      if (wide.matches) toc.open = true;
+    };
+    openWide();
+    if (wide.addEventListener) wide.addEventListener('change', openWide);
+    else if (wide.addListener) wide.addListener(openWide);
+  }
+
   // A target that sits under the sticky bar, or appears after layout, is scrolled into view.
   var toTarget = function () {
     if (!location.hash) return;

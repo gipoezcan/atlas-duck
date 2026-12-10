@@ -215,6 +215,10 @@ impl H {
                 docs.join("approvals.html"),
                 format!("<title>approvals {lang}</title>"),
             );
+            let _ = std::fs::write(
+                docs.join("404.html"),
+                format!("<title>not found {lang}</title>"),
+            );
             let _ = std::fs::write(docs.join("assets").join("help.css"), "body{}");
             let _ = std::fs::write(docs.join("assets").join(".hidden"), "x");
         }
@@ -1155,19 +1159,10 @@ async fn docs_miss_is_a_guide_page_for_a_browser() {
             crate::static_files::CSP,
             "{uri}"
         );
+        // The guide's generated 404 page (a stub in this fixture) in the chosen language.
         let body = text_body(res).await;
-        assert!(
-            body.contains(&format!("<html lang=\"{lang}\">")),
-            "{uri}: {body}"
-        );
-        assert!(
-            body.contains(&format!("href=\"/docs/{lang}/assets/help.css\"")),
-            "{uri}"
-        );
-        assert!(body.contains(title), "{uri}");
-        assert!(body.contains("href=\"/approvals\""), "{uri}");
-        // The policy has no inline styles or scripts.
-        assert!(!body.contains("<style") && !body.contains("<script") && !body.contains("style="));
+        assert!(body.contains(&format!("not found {lang}")), "{uri}: {body}");
+        let _ = title;
     }
 }
 
@@ -1356,19 +1351,74 @@ async fn docs_pages_come_from_the_manifest_only() {
     assert_eq!(web.1.file("en", "a/b"), None);
 }
 
-/// Misses under /docs answer with the same plain 404 and headers as the other static files.
+/// A page miss under /docs answers with the guide's own 404 page (links back to the guide and the
+/// app), in the language of the URL or English for an unknown one; an asset miss stays plain.
 #[tokio::test]
-async fn docs_misses_are_plain_text() {
+async fn docs_page_misses_get_the_guide_404() {
     let h = H::new();
-    for uri in ["/docs/en/a/b/c", "/docs/en/assets/x/y", "/docs/fr/index"] {
+    for (uri, want) in [
+        ("/docs/en/nope", "not found en"),
+        ("/docs/de/nope", "not found de"),
+        ("/docs/de/a/b/c", "not found de"),
+        ("/docs/en/assets/x/y", "not found en"),
+        ("/docs/en/nope/", "not found en"),
+        ("/docs/de/approvals/", "not found de"),
+        ("/docs/en/assets/", "not found en"),
+        ("/docs/en/not-in-manifest", "not found en"),
+        ("/docs/fr/index", "not found en"),
+        ("/docs/fr/", "not found en"),
+        ("/docs/fr", "not found en"),
+    ] {
         let res = get(&h, uri).await;
         assert_eq!(res.status(), StatusCode::NOT_FOUND, "{uri}");
+        let hd = res.headers();
         assert_eq!(
-            res.headers()[header::CONTENT_SECURITY_POLICY],
-            crate::static_files::CSP,
+            hd[header::CONTENT_SECURITY_POLICY],
+            crate::static_files::CSP
+        );
+        assert_eq!(hd[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+        assert_eq!(hd[header::CACHE_CONTROL], "no-store", "{uri}");
+        assert!(
+            hd[header::CONTENT_TYPE]
+                .to_str()
+                .unwrap()
+                .starts_with("text/html"),
             "{uri}"
         );
+        assert!(text_body(res).await.contains(want), "{uri}");
+    }
+    for uri in ["/docs/en/assets/missing.css", "/docs/fr/assets/help.css"] {
+        let res = get(&h, uri).await;
+        assert_eq!(res.status(), StatusCode::NOT_FOUND, "{uri}");
         assert_eq!(text_body(res).await, "not found", "{uri}");
+    }
+}
+
+/// Without a generated 404 page (an older build) a page miss is the plain 404.
+#[test]
+fn docs_miss_without_404_page_is_plain() {
+    let tmp = tempfile::tempdir().unwrap();
+    let en = tmp.path().join("docs").join("en");
+    std::fs::create_dir_all(&en).unwrap();
+    std::fs::write(
+        en.join("manifest.json"),
+        r#"{"pages":[{"id":"index","file":"index.html"}]}"#,
+    )
+    .unwrap();
+    let web = crate::static_files::WebDir::new(tmp.path().to_path_buf());
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    for lang in ["en", "fr"] {
+        let res = rt.block_on(crate::static_files::docs_page(
+            &web,
+            lang,
+            Some("nope"),
+            &axum::http::Method::GET,
+            &axum::http::HeaderMap::new(),
+        ));
+        assert_eq!(res.status(), StatusCode::NOT_FOUND);
+        assert_eq!(rt.block_on(text_body(res)), "not found");
     }
 }
 

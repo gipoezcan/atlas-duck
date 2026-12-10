@@ -11,7 +11,8 @@
 //     `err-` section (anchor = "err-" + code with "_" and "/" replaced by "-"),
 //   - ui-links.json maps every desktop window label and every server page to an existing
 //     `page#anchor` of the right set, and names nothing else,
-//   - every internal link of the generated pages resolves,
+//   - every internal link of the generated pages resolves (the server set's header link back to
+//     the app, `APP_HREF`, must be a page of the server's page table),
 //   - no `TODO`, `TBD` or `FIXME` marker is left anywhere in a source (nested directories included).
 //
 // Usage: node ci/check-user-guide.mjs
@@ -36,6 +37,8 @@ const SET_DIRS = { desktop: "app/ui/public/help", server: "app/ui/public-server/
 
 /** Labels without a "?" link of their own: the Help window itself. */
 export const LABELS_WITHOUT_LINK = ["help"];
+/** The server guide's link back to the app (crates/docgen/src/site.rs `APP_HREF`). */
+export const APP_HREF = "/approvals";
 /** Server pages that need no entry in the page list of the map (still allowed in it). */
 export const SERVER_PATHS_OPTIONAL = ["/oauth/consent"];
 /** Desktop labels that need no entry (still allowed in the map). */
@@ -163,6 +166,10 @@ function checkLinks(inp, errors) {
       for (const [id, html] of Object.entries(inp.html[set]?.[lang] ?? {})) {
         for (const m of html.matchAll(/\shref="([^"]*)"/g)) {
           const href = m[1].replaceAll("&amp;", "&");
+          if (set === "server" && href === APP_HREF) {
+            if (!inp.serverPaths.includes(APP_HREF)) errors.push(`${set}/${lang}/${id}: app link ${href} is not a server page`);
+            continue;
+          }
           const r = resolveHref(set, lang, id, href);
           if (r === "skip") continue;
           const where = `${set}/${lang}/${id}: link ${href}`;

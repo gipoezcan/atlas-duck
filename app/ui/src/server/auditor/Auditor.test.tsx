@@ -170,6 +170,6 @@ describe('Auditor page', () => {
     await screen.findByRole('note', { name: 'Recorded view' });
     const h1 = screen.getByRole('heading', { level: 1 }).textContent;
     expect(h1).not.toBe(en.server.header.my_audit);
-    expect(h1).toBe(en.server.header.auditor);
+    expect(h1).toBe(en.audit.server.heading_of('alice'));
   });
 });

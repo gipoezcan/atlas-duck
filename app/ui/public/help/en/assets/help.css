@@ -21,6 +21,8 @@
   --warning-subtle: #fff4e5;
   --warning-border: #b45309;
   --focus: #1d4ed8;
+  --row-hover: #efefec;
+  --shadow-raised: 0 8px 24px rgb(0 0 0 / 0.14);
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -40,6 +42,8 @@
     --warning-subtle: #33280f;
     --warning-border: #c99a3a;
     --focus: #8ab4ff;
+    --row-hover: #26272b;
+    --shadow-raised: 0 8px 24px rgb(0 0 0 / 0.5);
   }
 }
 *, *::before, *::after { box-sizing: border-box; }
@@ -104,13 +108,17 @@ a:hover { color: var(--accent-hover); }
 .brand {
   display: inline-flex;
   align-items: center;
+  gap: 0.5rem;
   min-height: 2.75rem;
+  font-size: 1.125rem;
   font-weight: 700;
   color: var(--text);
   text-decoration: none;
 }
 .brand:hover { color: var(--text); }
-.brand-sub { margin-left: 0.375rem; font-weight: 400; color: var(--text-muted); }
+/* The app header's shield mark (app/ui/src/shared/BrandMark.tsx), in the accent colour as there. */
+.brand svg { flex: none; color: var(--accent); }
+.brand-sub { margin-left: -0.125rem; font-weight: 400; color: var(--text-muted); }
 .search { position: relative; flex: 1 1 18rem; max-width: 26rem; }
 .search input {
   width: 100%;
@@ -122,19 +130,29 @@ a:hover { color: var(--accent-hover); }
   border: 1px solid var(--border-strong);
   border-radius: 8px;
 }
-.lang-switch {
+/* Language switch and, in the server guide, the way back to the app. */
+.bar-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-left: auto;
+}
+.lang-switch, .app-link {
   display: inline-flex;
   align-items: center;
   min-height: 2.75rem;
-  margin-left: auto;
   padding: 0 1rem;
   font-weight: 600;
   text-decoration: none;
   border-radius: 8px;
 }
 .lang-switch:hover { background: var(--accent-subtle); }
+.app-link { color: var(--text); border: 1px solid var(--border-strong); background: var(--surface); }
+.app-link:hover { color: var(--text); background: var(--row-hover); }
 #help-results {
   position: absolute;
+  z-index: 3;
   top: 3rem;
   left: 0;
   right: 0;
@@ -144,8 +162,9 @@ a:hover { color: var(--accent-hover); }
   max-height: 70vh;
   overflow: auto;
   background: var(--surface-raised);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   border-radius: 8px;
+  box-shadow: var(--shadow-raised);
 }
 #help-results a { display: block; min-height: 2.75rem; padding: 0.5rem; border-radius: 4px; text-decoration: none; color: var(--text); }
 #help-results a:hover, #help-results a:focus { background: var(--accent-subtle); }
@@ -164,6 +183,40 @@ a:hover { color: var(--accent-hover); }
 }
 .toc { align-self: start; position: sticky; top: 5.5rem; font-size: 1rem; }
 .toc ul { margin: 0; padding: 0; list-style: none; }
+/* "Contents": the button that folds the list on a narrow screen. On a wide screen the list is
+   always shown: by CSS where ::details-content exists, else help.js opens the <details>. */
+.toc summary {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  padding: 0 1rem;
+  font-weight: 600;
+  list-style: none;
+  cursor: pointer;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+}
+.toc summary::-webkit-details-marker { display: none; }
+.toc summary::before {
+  content: "";
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-right: 0.25rem;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(-45deg);
+}
+.toc details[open] > summary { margin-bottom: 0.5rem; }
+.toc details[open] > summary::before { transform: rotate(45deg); }
+.toc summary:hover { background: var(--row-hover); }
+@media (min-width: 52.0625rem) {
+  @supports selector(::details-content) {
+    .toc summary { display: none; }
+    .toc details::details-content { content-visibility: visible; }
+  }
+}
 .toc ul ul { padding-left: 0.75rem; border-left: 1px solid var(--border); margin: 0.25rem 0 0.5rem 0.75rem; }
 .toc a {
   display: flex;
@@ -221,9 +274,13 @@ tbody tr:last-child td { border-bottom: 0; }
 main:target { background: none; }
 
 @media (max-width: 52rem) {
+  /* Narrow: the bar scrolls away (three rows would take a fifth of the screen), the search takes a
+     row of its own, and the contents fold behind their button. */
+  html { scroll-padding-top: 1rem; }
+  .bar { position: static; padding: 0.5rem 1rem; gap: 0.5rem 1rem; }
+  .search { flex-basis: 100%; max-width: none; }
   .layout { grid-template-columns: minmax(0, 1fr); gap: 1rem; padding: 1rem; }
   .toc { position: static; }
-  .bar { padding: 0.5rem 1rem; }
 }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
@@ -234,8 +291,8 @@ main:target { background: none; }
   .skip-link { color: ButtonText; background: ButtonFace; border: 1px solid ButtonText; }
   .bar { border-bottom: 1px solid CanvasText; }
   .toc a[aria-current="page"] { border: 2px solid Highlight; color: LinkText; }
-  .toc a:hover, .lang-switch:hover, #help-results a:hover, #help-results a:focus { outline: 1px solid Highlight; }
-  .search input, #help-results, .tablebox, pre, blockquote, kbd { border: 1px solid CanvasText; }
+  .toc a:hover, .lang-switch:hover, .app-link:hover, .toc summary:hover, #help-results a:hover, #help-results a:focus { outline: 1px solid Highlight; }
+  .search input, .app-link, .toc summary, #help-results, .tablebox, pre, blockquote, kbd { border: 1px solid CanvasText; }
   blockquote { forced-color-adjust: auto; }
   :target { outline: 2px solid Highlight; }
 }

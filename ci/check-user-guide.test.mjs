@@ -198,6 +198,29 @@ test("broken_internal_link_fails", () => {
   assert.ok(has(e, "server/de/index: link /admin is not a guide link"), e.join("\n"));
 });
 
+test("the server header's app link must be a server page", () => {
+  const add = (i) => {
+    i.html.server.en.index += '<a class="app-link" href="/approvals">Open atlas-duck</a>';
+  };
+  const missing = run(add);
+  assert.ok(has(missing, "server/en/index: app link /approvals is not a server page"), missing.join("\n"));
+  assert.deepEqual(
+    run((i) => {
+      add(i);
+      i.serverPaths.push("/approvals");
+      i.uiLinks.server["/approvals"] = "index#intro";
+    }),
+    [],
+  );
+  // Only the server set has it; in the desktop set it is not a guide link.
+  const desk = run((i) => {
+    i.serverPaths.push("/approvals");
+    i.uiLinks.server["/approvals"] = "index#intro";
+    i.html.desktop.en.index += '<a href="/approvals">x</a>';
+  });
+  assert.ok(has(desk, "desktop/en/index: link /approvals is not a guide link"), desk.join("\n"));
+});
+
 test("todo_placeholder_fails", () => {
   const todo = (i) => {
     i.sources.push({ path: "docs/user-guide/de/audit.md", text: "## A {#a}\n\nTODO\n" });
