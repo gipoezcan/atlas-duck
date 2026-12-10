@@ -100,7 +100,7 @@ export function Login({ next }: { next: string | null }) {
   const l = t.server.login;
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ code: string | undefined; retry: number | null } | null>(null);
   const [missing, setMissing] = useState<ReadonlySet<Field>>(new Set());
   const [busy, setBusy] = useState(false);
   // A second submit while one is in flight is ignored; the button stays focusable (A7), so focus
@@ -132,10 +132,11 @@ export function Login({ next }: { next: string | null }) {
     inFlight.current = true;
     setBusy(true);
     setError(null);
-    const failed = (text: string) => {
+    // The error is kept as data and translated at render, so it follows the language switch.
+    const failed = (code: string | undefined, retry: number | null) => {
       inFlight.current = false;
       setBusy(false);
-      setError(text);
+      setError({ code, retry });
       // The password was cleared: the next try starts there.
       passRef.current?.focus();
     };
@@ -149,7 +150,7 @@ export function Login({ next }: { next: string | null }) {
       });
     } catch {
       setPassword('');
-      failed(l.failed);
+      failed(undefined, null);
       return;
     }
     // The password never outlives the attempt.
@@ -159,7 +160,7 @@ export function Login({ next }: { next: string | null }) {
       return;
     }
     const retry = Number(res.headers.get('Retry-After'));
-    failed(loginError(await codeOf(res), Number.isFinite(retry) && retry > 0 ? retry : null, t));
+    failed(await codeOf(res), Number.isFinite(retry) && retry > 0 ? retry : null);
   };
 
   const fieldError = (field: Field) =>
@@ -219,7 +220,11 @@ export function Login({ next }: { next: string | null }) {
         <button type="submit" className="primary" aria-disabled={busy || undefined}>
           {l.submit}
         </button>
-        {error !== null ? <p role="alert" className="notice notice-danger">{error}</p> : null}
+        {error !== null ? (
+          <p role="alert" className="notice notice-danger">
+            {loginError(error.code, error.retry, t)}
+          </p>
+        ) : null}
       </form>
       <p className="auth-help">
         <a href={docsHref(lang, serverTarget('/login'))} target="_blank" rel="noreferrer">
