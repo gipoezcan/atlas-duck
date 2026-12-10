@@ -460,6 +460,22 @@ describe('ApiKeys', () => {
     expect(screen.getByDisplayValue(KEY_B)).toBeTruthy();
   });
 
+  it('an_invalid_form_over_an_uncopied_reveal_shows_its_error_without_asking', async () => {
+    fetchMock
+      .mockResolvedValueOnce(json(200, []))
+      .mockResolvedValueOnce(json(201, { ...VIEW, key: KEY }))
+      .mockResolvedValue(json(200, [VIEW]));
+    render(<ApiKeys />);
+    await flush();
+    await createKey('laptop agent');
+    // The name field was emptied after the first create.
+    fireEvent.click(screen.getByRole('button', { name: KEY_TEXT.create }));
+    await flush();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(screen.getByLabelText(KEY_TEXT.name).getAttribute('aria-invalid')).toBe('true');
+    expect(screen.getByDisplayValue(KEY)).toBeTruthy();
+  });
+
   it('create_over_a_copied_reveal_sends_directly', async () => {
     const KEY_B = 'adk_efgh5678_' + 'm'.repeat(43);
     fetchMock

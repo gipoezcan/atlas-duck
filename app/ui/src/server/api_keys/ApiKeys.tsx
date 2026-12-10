@@ -193,7 +193,14 @@ export function ApiKeys() {
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (busy || atLimit) return;
-    // A new key replaces the box of the last one: an uncopied key would be lost for good.
+    setError(null);
+    const bad = validateKey(name, scopes, days, t);
+    setInvalid(bad);
+    if (bad !== null) {
+      ({ name: nameRef, scopes: scopeRef, expiry: daysRef })[bad.field].current?.focus();
+      return;
+    }
+    // Only a valid form gets this far. A new key replaces the box of the last one: an uncopied key would be lost for good.
     if (created !== null && copiedId !== created.id) {
       const ok = await confirm({
         title: k.done_unsaved_title,
@@ -201,13 +208,6 @@ export function ApiKeys() {
         confirmLabel: k.done_unsaved_confirm,
       });
       if (!ok) return;
-    }
-    setError(null);
-    const bad = validateKey(name, scopes, days, t);
-    setInvalid(bad);
-    if (bad !== null) {
-      ({ name: nameRef, scopes: scopeRef, expiry: daysRef })[bad.field].current?.focus();
-      return;
     }
     setBusy(true);
     const r = await api('POST', '/api/me/api-keys', isCreatedKey, {
