@@ -153,4 +153,33 @@ describe('Audit event list (spec 8.10, PD-74)', () => {
     expect(auditQuery).toHaveBeenCalledTimes(1);
     errors.mockRestore();
   });
+  // R1-F1: the desktop list keeps its full visible text; no variant may break label-in-name (WCAG 2.5.3).
+  it('r1_f1 desktop row button shows the full "Open record N" text', async () => {
+    vi.mocked(auditQuery).mockResolvedValueOnce(page([header(64)], null, 1));
+    render(<EventList filter={{}} selected={null} onOpen={() => undefined} />);
+    await flush();
+    const button = screen.getByRole('button', { name: 'Open record 64' });
+    expect(button.textContent).toBe('Open record 64');
+  });
+
+  it('r1_f1 plain row button accessible name contains its visible text', async () => {
+    vi.mocked(auditQuery).mockResolvedValueOnce(page([header(64)], null, 1));
+    render(<EventList filter={{}} selected={null} onOpen={() => undefined} plain />);
+    await flush();
+    const button = document.querySelector('button.audit-open') as HTMLButtonElement;
+    const name = button.getAttribute('aria-label') ?? button.textContent ?? '';
+    expect(name).toContain((button.textContent ?? '').trim());
+  });
+  it('r1_f1 probe: other seq, desktop name equals text, plain name contains "#N"', async () => {
+    vi.mocked(auditQuery).mockResolvedValueOnce(page([header(7), header(1203)], null, 2));
+    const { unmount } = render(<EventList filter={{}} selected={null} onOpen={() => undefined} />);
+    await flush();
+    expect(screen.getByRole('button', { name: 'Open record 1203' }).textContent).toBe('Open record 1203');
+    unmount();
+    vi.mocked(auditQuery).mockResolvedValueOnce(page([header(1203)], null, 1));
+    render(<EventList filter={{}} selected={null} onOpen={() => undefined} plain />);
+    await flush();
+    const b = screen.getByRole('button', { name: /#1203/ });
+    expect(b.textContent).toBe('#1203');
+  });
 });

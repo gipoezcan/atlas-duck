@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { useText } from '../shared/i18n/context';
 
 import { auditQuery } from '../shared/ipc/invoke';
@@ -30,6 +30,13 @@ interface Props {
   /** The seq of the record shown in the detail, marked in the list. */
   selected: number | null;
   onOpen: (header: EventHeader) => void;
+  /**
+   * Server mode: every loaded row in the page flow (no inner scroller, rows wrap on a narrow
+   * screen; "Load more" pages), and `detail` shown right under the selected row (or above the
+   * list when the list does not hold it). The desktop window keeps the windowed list.
+   */
+  plain?: boolean;
+  detail?: ReactNode;
 }
 
 /**
@@ -39,7 +46,7 @@ interface Props {
  * as it came. The parent remounts the list for a new filter. Every column is a text node; the
  * agent's name sits behind the "unverified" badge; flags are text labels.
  */
-export function EventList({ filter, selected, onOpen }: Props) {
+export function EventList({ filter, selected, onOpen, plain = false, detail = null }: Props) {
   const t = useText();
   const [rows, setRows] = useState<EventHeader[]>([]);
   const [next, setNext] = useState<AuditCursor | null>(null);
@@ -98,7 +105,7 @@ export function EventList({ filter, selected, onOpen }: Props) {
             <span>{t.audit.list_summary(rows.length, examined)}</span>
             {next === null ? (
               <>
-                {' '}
+                {'. '}
                 <span>{t.audit.list_end}</span>
               </>
             ) : null}
@@ -112,7 +119,19 @@ export function EventList({ filter, selected, onOpen }: Props) {
         </p>
       )}
       {nothing ? <p className="empty-state">{t.audit.list_empty}</p> : null}
-      {rows.length === 0 ? null : (
+      {plain && detail !== null && !rows.some((r) => r.seq === selected) ? detail : null}
+      {rows.length === 0 ? null : plain ? (
+        <ol className="audit-entries" aria-label={t.audit.list_label}>
+          {rows.map((row) => (
+            <Fragment key={row.seq}>
+              <li className="audit-entry">
+                <Row header={row} current={row.seq === selected} onOpen={onOpen} plain />
+              </li>
+              {row.seq === selected && detail !== null ? <li className="audit-entry-detail">{detail}</li> : null}
+            </Fragment>
+          ))}
+        </ol>
+      ) : (
         <Windowed
           label={t.audit.list_label}
           rows={rows}
@@ -151,17 +170,28 @@ function Row({
   header: h,
   current,
   onOpen,
+  plain = false,
 }: {
   header: EventHeader;
   current: boolean;
   onOpen: (header: EventHeader) => void;
+  plain?: boolean;
 }) {
   const t = useText();
+  const line = plain ? 'audit-entry-line' : 'audit-line';
   return (
-    <div className="audit-row">
-      <div className="audit-line">
-        <button type="button" aria-current={current ? 'true' : undefined} onClick={() => onOpen(h)}>
-          {t.audit.open_record(h.seq)}
+    <div className={plain ? 'audit-entry-row' : 'audit-row'}>
+      <div className={line}>
+        {/* Plain (server) rows show a compact "#64"; the name still contains it (label in name) and says what the button does. */}
+        <button
+          type="button"
+          className="audit-open"
+          data-seq={h.seq}
+          aria-label={plain ? t.audit.server.open_record_compact(h.seq) : undefined}
+          aria-current={current ? 'true' : undefined}
+          onClick={() => onOpen(h)}
+        >
+          {plain ? `#${h.seq}` : t.audit.open_record(h.seq)}
         </button>
         {/* The flags come first: a narrow row cuts the end of its line, and a caution flag must stay in view. */}
         <Flags flags={h.flags} />
@@ -177,7 +207,7 @@ function Row({
           </span>
         )}
       </div>
-      <div className="audit-line">
+      <div className={line}>
         {h.op_id === null ? null : (
           <code>
             <Val value={h.op_id} />

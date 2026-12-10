@@ -15,25 +15,44 @@ export function auditorBase(userId: string): string {
 /**
  * One user's chain for an auditor: the desktop audit components in server mode, every command sent
  * to `/api/auditor/users/<id>/<cmd>` through the scoped transport (set before the first render, so
- * no read reaches `/api/cmd`), the recording banner and the export panel for that user.
+ * no read reaches `/api/cmd`), the export panel for that user, and above the heading (inside the
+ * same page) the way back and the notice that this view is recorded. The heading names whose
+ * chain it is.
  */
-export function UserAudit({ user }: { user: AuditedUser }) {
+export function UserAudit({
+  user,
+  onBack,
+  focusHeading = false,
+}: {
+  user: AuditedUser;
+  onBack: () => void;
+  focusHeading?: boolean;
+}) {
   const t = useText();
   // Set once, before the audit components render and send their first query.
   useState(() => {
     setPageTransport(httpTransportFor(auditorBase(user.user_id)));
     return true;
   });
-  return (
+  const lead = (
     <>
-      <p role="note" aria-label={t.admin.auditor.recorded_view} className="notice window">
+      <nav aria-label={t.admin.auditor.title} className="auditor-back">
+        <button type="button" onClick={onBack}>
+          {t.admin.auditor.back}
+        </button>
+      </nav>
+      <p role="note" aria-label={t.admin.auditor.recorded_view} className="notice notice-warning auditor-banner">
         {t.admin.auditor.banner(user.username)}
       </p>
-      <Audit
-        mode="server"
-        heading={t.server.header.auditor}
-        exportPanel={<ExportPanel base={`${auditorBase(user.user_id)}/exports`} />}
-      />
     </>
+  );
+  return (
+    <Audit
+      mode="server"
+      heading={t.audit.server.heading_of(user.username)}
+      lead={lead}
+      focusHeading={focusHeading}
+      exportPanel={<ExportPanel base={`${auditorBase(user.user_id)}/exports`} />}
+    />
   );
 }

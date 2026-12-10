@@ -14,6 +14,7 @@ import { ExportBackup } from './ExportBackup';
 import { Filters } from './Filters';
 import { Incidents } from './Incidents';
 import { PayloadView } from './PayloadView';
+import { ServerIntegrity } from './ServerIntegrity';
 import { Announce, Val } from './text';
 import { Trail } from './Trail';
 
@@ -31,16 +32,66 @@ type Result = keyof typeof en.audit.results | 'refused';
  * payload only. The desktop-only parts (incidents and their acknowledgement, "Verify now", the
  * export and backup dialogs) are not rendered and their events not listened to; `exportPanel`
  * (the server's export job) takes the export's place.
+ *
+ * Server mode lays the page out for a browser: a read-only integrity summary (open incidents and
+ * the last full verification, from `audit_status` and the newest `VERIFY` record), the records
+ * first with the filters folded, every loaded row in the page flow, the record beside the list on
+ * a wide screen (under its row on a narrow one), and the export last. `heading` replaces the h1
+ * (the auditor names whose chain it is) and `lead` sits above it inside the page.
  */
 export type AuditMode = 'desktop' | 'server';
+
+/** The record fields only the desktop app fills (its local peer); server mode leaves them out when empty. */
+const DESKTOP_ONLY_FIELDS: ReadonlySet<string> = new Set([
+  'client_kind',
+  'connection_id',
+  'peer_pid',
+  'peer_exe',
+  'peer_origin_exe',
+  'os_user',
+]);
+
+const WIDE = '(min-width: 64rem)';
+
+/** Whether the record goes beside the list (server mode on a wide screen). */
+function useWide(enabled: boolean): boolean {
+  const media = () =>
+    enabled && typeof window.matchMedia === 'function' ? window.matchMedia(WIDE).matches : false;
+  const [wide, setWide] = useState(media);
+  useEffect(() => {
+    if (!enabled || typeof window.matchMedia !== 'function') return;
+    const m = window.matchMedia(WIDE);
+    const change = () => setWide(m.matches);
+    change();
+    m.addEventListener('change', change);
+    return () => m.removeEventListener('change', change);
+  }, [enabled]);
+  return wide;
+}
 
 export function Audit({
   mode = 'desktop',
   exportPanel = null,
   heading,
-}: { mode?: AuditMode; exportPanel?: ReactNode; heading?: string } = {}) {
+  lead = null,
+  focusHeading = false,
+}: {
+  mode?: AuditMode;
+  exportPanel?: ReactNode;
+  /** The h1 instead of the window title. */
+  heading?: string;
+  /** Shown above the h1, inside the page (the auditor's back button and banner). */
+  lead?: ReactNode;
+  /** Focus the h1 once mounted (a view change inside a page). */
+  focusHeading?: boolean;
+} = {}) {
   const t = useText();
   const desktop = mode === 'desktop';
+  const wide = useWide(!desktop);
+  const h1 = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (focusHeading) h1.current?.focus();
+  }, []);
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState<Result | null>(null);
   const [status, setStatus] = useState<AuditStatus | null>(null);
@@ -145,9 +196,11 @@ export function Audit({
   const closed = useRef<number | null>(null);
   useEffect(() => {
     if (record !== null || closed.current === null) return;
-    const name = t.audit.open_record(closed.current);
+    const seq = String(closed.current);
     closed.current = null;
-    const row = [...(records.current?.querySelectorAll('button') ?? [])].find((b) => b.textContent === name);
+    const row = [...(records.current?.querySelectorAll<HTMLButtonElement>('button.audit-open') ?? [])].find(
+      (b) => b.dataset.seq === seq,
+    );
     (row ?? recordsHeading.current)?.focus();
   }, [record]);
   const closeRecord = () => {
@@ -155,10 +208,51 @@ export function Audit({
     setRecord(null);
   };
 
+  const detail =
+    record === null ? null : (
+      <RecordDetail
+        key={record.seq}
+        header={record}
+        server={!desktop}
+        onOpen={setRecord}
+        onClose={closeRecord}
+      />
+    );
+  const beside = !desktop && wide && record !== null;
+  const recordsSection = (
+    <section aria-label={t.audit.records} ref={records}>
+      <h2 ref={recordsHeading} tabIndex={-1}>
+        {t.audit.records}
+      </h2>
+      <Filters onApply={apply} server={!desktop} />
+      {desktop ? (
+        <>
+          <EventList key={listKey} filter={filter} selected={record?.seq ?? null} onOpen={setRecord} />
+          {detail}
+        </>
+      ) : (
+        <div className={beside ? 'audit-browse audit-browse-beside' : 'audit-browse'}>
+          <EventList
+            key={listKey}
+            filter={filter}
+            selected={record?.seq ?? null}
+            onOpen={setRecord}
+            plain
+            detail={beside ? null : detail}
+          />
+          {beside ? <div className="audit-side">{detail}</div> : null}
+        </div>
+      )}
+    </section>
+  );
+
   return (
-    <main id="main" tabIndex={-1} className="audit window window-audit">
+    <main id="main" tabIndex={-1} className={desktop ? 'audit window window-audit' : 'audit window window-audit audit-server'}>
+      {lead}
       {/* Server mode: the page is named as in the navigation ("My audit"). */}
-      <h1>{heading ?? (desktop ? t.approvals.window_titles.audit : t.server.header.my_audit)}</h1>
+      <h1 ref={h1} tabIndex={-1}>
+        {heading ?? (desktop ? t.approvals.window_titles.audit : t.server.header.my_audit)}
+      </h1>
       <HelpButton window="audit" />
       {desktop ? (
         <Incidents status={status} failed={statusFailed} onRetry={readStatus} onChanged={readStatus} />
@@ -185,17 +279,18 @@ export function Audit({
           </div>
         </section>
       ) : null}
-      {desktop ? <ExportBackup job={job} /> : exportPanel}
-      <section aria-label={t.audit.records} ref={records}>
-        <h2 ref={recordsHeading} tabIndex={-1}>
-          {t.audit.records}
-        </h2>
-        <Filters onApply={apply} />
-        <EventList key={listKey} filter={filter} selected={record?.seq ?? null} onOpen={setRecord} />
-        {record === null ? null : (
-          <RecordDetail key={record.seq} header={record} onOpen={setRecord} onClose={closeRecord} />
-        )}
-      </section>
+      {desktop ? (
+        <>
+          <ExportBackup job={job} />
+          {recordsSection}
+        </>
+      ) : (
+        <>
+          <ServerIntegrity />
+          {recordsSection}
+          {exportPanel}
+        </>
+      )}
     </main>
   );
 }
@@ -231,10 +326,12 @@ const FIELDS = [
  */
 function RecordDetail({
   header: h,
+  server,
   onOpen,
   onClose,
 }: {
   header: EventHeader;
+  server: boolean;
   onOpen: (header: EventHeader) => void;
   onClose: () => void;
 }) {
@@ -246,13 +343,22 @@ function RecordDetail({
     heading.current?.focus();
   }, []);
 
+  const fields = server ? FIELDS.filter((key) => !(DESKTOP_ONLY_FIELDS.has(key) && h[key] === null)) : FIELDS;
+  const close = (
+    <button type="button" onClick={onClose}>
+      {t.audit.record_close}
+    </button>
+  );
   return (
     <section className="audit-record" aria-label={t.audit.record(h.seq)}>
-      <h3 ref={heading} tabIndex={-1}>
-        {t.audit.record(h.seq)}
-      </h3>
+      <div className="audit-record-head">
+        <h3 ref={heading} tabIndex={-1}>
+          {t.audit.record(h.seq)}
+        </h3>
+        {server ? close : null}
+      </div>
       <dl>
-        {FIELDS.map((key) => (
+        {fields.map((key) => (
           <div key={key}>
             <dt>{t.audit.field[key]}</dt>
             <dd>
@@ -271,17 +377,17 @@ function RecordDetail({
           <dd>{h.flags.length === 0 ? t.audit.no_value : <Flags flags={h.flags} />}</dd>
         </div>
       </dl>
-      {payload ? (
-        <PayloadView seq={h.seq} />
-      ) : (
-        <button type="button" onClick={() => setPayload(true)}>
-          {t.audit.payload_show}
-        </button>
-      )}
+      <div className="audit-record-actions">
+        {payload ? (
+          <PayloadView seq={h.seq} />
+        ) : (
+          <button type="button" onClick={() => setPayload(true)}>
+            {t.audit.payload_show}
+          </button>
+        )}
+      </div>
       {h.request_id === null ? null : <Trail key={h.request_id} requestId={h.request_id} onOpen={onOpen} />}
-      <button type="button" onClick={onClose}>
-        {t.audit.record_close}
-      </button>
+      {server ? null : close}
     </section>
   );
 }

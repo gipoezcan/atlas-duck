@@ -214,4 +214,24 @@ export const audit: Dict['audit'] = {
     request_id: 'Dieser Datensatz nennt keine gültige Anfrage.',
     other: 'Der Befehl ist fehlgeschlagen.',
   },
+  server: {
+    heading_of: (username) => `Audit-Protokoll: ${username}`,
+    open_record_compact: (seq) => `Datensatz #${seq} öffnen`,
+    integrity: 'Integrität',
+    integrity_loading: 'Der Integritätsstatus wird gelesen…',
+    integrity_failed: 'Der Integritätsstatus konnte nicht gelesen werden.',
+    incidents_none: 'Keine offenen Integritätsvorfälle in dieser Kette.',
+    incidents_open: (n) =>
+      `${formatNumber('de', n)} ${n === 1 ? 'offener Integritätsvorfall' : 'offene Integritätsvorfälle'} in dieser Kette. Informieren Sie Ihre Administration.`,
+    last_verify_ok: (time, seq) => `Letzte vollständige Prüfung: ${time}, Datensatz ${seq}. Kein Vorfall gefunden.`,
+    last_verify_incident: (time, seq) =>
+      `Letzte vollständige Prüfung: ${time}, Datensatz ${seq}. Sie hat einen Integritätsvorfall gefunden.`,
+    last_verify_none: 'In dieser Kette ist keine vollständige Prüfung festgehalten.',
+    last_verify_unknown: 'In den neuesten Datensätzen wurde keine vollständige Prüfung gefunden.',
+    anchored:
+      'Der Server schreibt den Kopf dieser Kette regelmäßig in seine Anker-Kette. Um die Kette selbst zu prüfen, exportieren Sie sie unten und führen Sie atlas-duck verify-export für das Archiv aus.',
+    filters_summary: (active) => (active === 0 ? 'Filter' : `Filter (${formatNumber('de', active)} aktiv)`),
+    time_placeholder: 'JJJJ-MM-TT HH:MM',
+    time_invalid: 'Geben Sie die Zeit als JJJJ-MM-TT HH:MM ein',
+  },
 };

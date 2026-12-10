@@ -120,11 +120,20 @@ describe('the server admin, auditor and export pages in German (M15 T9)', () => 
     expect(screen.getByText('Nach Benutzername suchen')).toBeTruthy();
     expect(screen.getByRole('option', { name: 'Deaktiviert' })).toBeTruthy();
     expect(screen.getByRole('region', { name: 'Benutzer' })).toBeTruthy();
+    expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual([
+      'Benutzer',
+      'Anzeigename',
+      'Status',
+      'Neuester Datensatz',
+    ]);
+    expect(screen.getByText('keiner')).toBeTruthy();
+    expect(screen.getByText('2 von 2 Benutzern')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'alice' }));
     await flush();
     expect(screen.getByRole('note', { name: 'Festgehaltene Ansicht' }).textContent).toBe(
-      'Sie sehen die Audit-Kette von alice. Jede Ansicht wird in Ihrer eigenen Audit-Kette festgehalten.',
+      'Sie sehen die Audit-Kette von alice. Diese Ansicht wird in Ihrer eigenen Audit-Kette festgehalten.',
     );
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Audit-Protokoll: alice');
     expect(screen.getByRole('button', { name: 'Zurück zu den Benutzern' })).toBeTruthy();
     // The audit records and the export panel under it are German too.
     await waitFor(() => expect(screen.getByRole('button', { name: 'Export starten' })).toBeTruthy());
@@ -146,18 +155,26 @@ describe('the server admin, auditor and export pages in German (M15 T9)', () => 
     german(<ExportPanel base={BASE} />);
     expect(screen.getByRole('heading', { name: 'Export' })).toBeTruthy();
     fireEvent.click(screen.getByRole('radio', { name: 'Ab Datum (UTC)' }));
-    fireEvent.change(screen.getByLabelText('Ab Datum (UTC)', { selector: 'input[type="date"]' }), {
+    const day = screen.getByLabelText('Ab Datum (UTC)', { selector: 'input[type="text"]' });
+    expect(day.getAttribute('placeholder')).toBe('JJJJ-MM-TT');
+    fireEvent.change(day, {
       target: { value: '2026-10-01' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Export starten' }));
-    await screen.findByText('Der Export ist bereit. Er lässt sich einmal herunterladen.');
+    await screen.findByText('Der Export ist bereit.');
     // The request body keeps the ISO instant, whatever the page language.
     const init = (fetchMock.mock.calls[0]?.[1] ?? {}) as RequestInit;
     expect(JSON.parse(String(init.body))).toEqual({ from_utc: '2026-10-01T00:00:00.000Z' });
-    const link = screen.getByRole('link', { name: 'Herunterladen' });
-    expect(link.getAttribute('href')).toBe(`${BASE}/${JOB}/download`);
-    // No file name is set by the page: the server's (ISO) name is kept.
-    expect(link.getAttribute('download')).toBe('');
+    // The download button clicks a link without a file name: the server's (ISO) name is kept.
+    const clicked: HTMLAnchorElement[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      clicked.push(this);
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Archiv herunterladen' }));
+    expect(clicked.map((a) => [a.getAttribute('href'), a.getAttribute('download')])).toEqual([
+      [`${BASE}/${JOB}/download`, ''],
+    ]);
+    expect(screen.getByRole('button', { name: 'Neuen Export starten' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'SHA-256 des Manifests kopieren' })).toBeTruthy();
     expect(de.admin.export.running(3, 9)).toBe('Export läuft… 3 von 9 Datensätzen');
     expect(de.admin.export.running(1200, 3400)).toBe('Export läuft… 1.200 von 3.400 Datensätzen');
