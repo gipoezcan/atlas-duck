@@ -29,7 +29,11 @@ export function UserAudit({ user }: { user: AuditedUser }) {
       <p role="note" aria-label={t.admin.auditor.recorded_view} className="notice window">
         {t.admin.auditor.banner(user.username)}
       </p>
-      <Audit mode="server" exportPanel={<ExportPanel base={`${auditorBase(user.user_id)}/exports`} />} />
+      <Audit
+        mode="server"
+        heading={t.server.header.auditor}
+        exportPanel={<ExportPanel base={`${auditorBase(user.user_id)}/exports`} />}
+      />
     </>
   );
 }
