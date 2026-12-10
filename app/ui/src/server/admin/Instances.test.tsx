@@ -226,4 +226,15 @@ describe('Instances', () => {
     await flush();
     expect(options()).toEqual(['work', 'wiki']);
   });
+  it('refuses an alias of dots only, which no URL path can name', async () => {
+    fetchMock.mockResolvedValue(json(200, []));
+    signedIn(['admin']);
+    await flush();
+    fireEvent.change(screen.getByLabelText(ADMIN_TEXT.alias), { target: { value: '..' } });
+    fireEvent.change(screen.getByLabelText(ADMIN_TEXT.base_url), { target: { value: 'https://x.example.test' } });
+    fireEvent.click(screen.getByRole('button', { name: ADMIN_TEXT.add }));
+    await flush();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(ADMIN_TEXT.errors.alias_invalid)).toBeTruthy();
+  });
 });

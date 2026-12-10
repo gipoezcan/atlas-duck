@@ -113,9 +113,13 @@ export function RulesEditor({
   // A local refusal replaces the page's last status line: "saved" next to "exists already" is wrong.
   const shownNotice = dismissed || shownError !== null || confirmWrite !== null ? null : (notice ?? null);
 
+  const hasError = shownError !== null;
   useEffect(() => {
     if (focusNext === null) return;
     setFocusNext(null);
+    // An error shown with this render owns the focus (the effect below gives it): the list does not
+    // take it away, e.g. after a remove the page reports as `rules/not_recorded`.
+    if (focusNext === 'table' && hasError) return;
     const target =
       focusNext === 'key'
         ? keyRef.current
@@ -127,11 +131,10 @@ export function RulesEditor({
               ? effectRef.current
               : submitRef.current;
     target?.focus();
-  }, [focusNext]);
+  }, [focusNext, hasError]);
 
   // A save error that appears takes the focus, also one the page reports for a save it counts as
   // done (`rules/not_recorded`): the focus moves to it, so it is read once, and no live region.
-  const hasError = shownError !== null;
   useEffect(() => {
     if (hasError) errorRef.current?.focus();
   }, [hasError]);
@@ -217,13 +220,8 @@ export function RulesEditor({
     if (await save(user.map((r) => r.rule), 'confirm')) afterListSave();
   };
 
-  /**
-   * After a remove or confirm the focus goes to the list, unless the page reported an error for a
-   * save it counts as done (`rules/not_recorded`): that error has just taken the focus.
-   */
-  const afterListSave = () => {
-    if (errorRef.current === null) setFocusNext('table');
-  };
+  /** After a remove or confirm the focus goes to the list (unless an error takes it, see above). */
+  const afterListSave = () => setFocusNext('table');
 
   // Changing the rule being confirmed drops the confirm step: it was about the old values.
   const edited = <T,>(set: (v: T) => void) => (v: T) => {

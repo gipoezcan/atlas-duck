@@ -46,7 +46,7 @@ export const rules: Dict['rules'] = {
   unknown_instance_hint_read_only:
     'Keine Instanz hat diesen Alias, die Regel wirkt also erst, wenn eine solche Instanz hinzugefügt wird.',
   remove: 'Entfernen',
-  remove_label: (target, instance) => `Regel für ${target} auf ${instance} entfernen`,
+  remove_label: (target, instance) => `Entfernen: Regel für ${target} auf ${instance}`,
   add_heading: 'Regel hinzufügen',
   no_instances: 'Fügen Sie zuerst eine Instanz hinzu: Eine Regel braucht eine.',
   field_instance: 'Instanz',

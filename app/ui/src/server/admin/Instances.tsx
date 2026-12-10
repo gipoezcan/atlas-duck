@@ -85,8 +85,8 @@ interface FieldErrors {
   alias?: 'alias_required' | 'alias_invalid';
   base_url?: UrlError;
   proxy?: 'proxy_invalid';
-  /** The alias of the product's current default. */
-  is_default?: string;
+  /** The product has a default already (named at render time, from the current list). */
+  is_default?: true;
 }
 
 /** A message by what happened, rendered in the current language (D14). */
@@ -182,6 +182,8 @@ function AdminInstances({ onChanged }: { onChanged: () => void }) {
   };
 
   const currentDefault = list?.find((i) => i.product === product && i.is_default);
+  // Shown only while it is still true: the list may have changed since the refusal.
+  const defaultTaken = errors.is_default === true && currentDefault !== undefined;
 
   const add = async (e: FormEvent) => {
     e.preventDefault();
@@ -190,11 +192,12 @@ function AdminInstances({ onChanged }: { onChanged: () => void }) {
     const found: FieldErrors = {};
     const a = alias.trim();
     if (a === '') found.alias = 'alias_required';
-    else if (!ALIAS_OK.test(a)) found.alias = 'alias_invalid';
+    // `.` and `..` pass core's alias check but cannot be named in a URL path (Remove, Make default).
+    else if (!ALIAS_OK.test(a) || /^\.+$/.test(a)) found.alias = 'alias_invalid';
     const u = baseUrlError(baseUrl);
     if (u !== null) found.base_url = u;
     if (!proxyOk(proxy)) found.proxy = 'proxy_invalid';
-    if (isDefault && currentDefault !== undefined) found.is_default = currentDefault.alias;
+    if (isDefault && currentDefault !== undefined) found.is_default = true;
     // Committed before the focus moves, so the focused field is read with its new description.
     flushSync(() => setErrors(found));
     const first = found.alias
@@ -432,8 +435,8 @@ function AdminInstances({ onChanged }: { onChanged: () => void }) {
               ref={defaultRef}
               type="checkbox"
               checked={isDefault}
-              aria-invalid={errors.is_default !== undefined ? true : undefined}
-              aria-describedby={errors.is_default !== undefined ? ids.defaultErr : undefined}
+              aria-invalid={defaultTaken ? true : undefined}
+              aria-describedby={defaultTaken ? ids.defaultErr : undefined}
               onChange={(e) => {
                 setIsDefault(e.target.checked);
                 setErrors((x) => ({ ...x, is_default: undefined }));
@@ -442,9 +445,9 @@ function AdminInstances({ onChanged }: { onChanged: () => void }) {
             {it.is_default}
           </label>
           {fieldError(
-            errors.is_default === undefined
-              ? undefined
-              : it.errors.default_taken(errors.is_default, productName(t, product)),
+            defaultTaken && currentDefault !== undefined
+              ? it.errors.default_taken(currentDefault.alias, productName(t, product))
+              : undefined,
             ids.defaultErr,
           )}
         </div>
