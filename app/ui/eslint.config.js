@@ -121,4 +121,27 @@ export default [
       ],
     },
   },
+  {
+    // The one exception: the language chosen on the sign-in card (`en` | `de`, never a secret) is
+    // kept in localStorage, because a page without a session has no stored preference to read.
+    // Every other storage stays banned here too.
+    files: ['src/server/login/localLang.ts'],
+    rules: {
+      'no-restricted-globals': [
+        'error',
+        ...WEB_STORAGE.filter((n) => n !== 'localStorage').map((name) => ({
+          name,
+          message: 'No web storage in the server pages (SM-3.2).',
+        })),
+      ],
+      'no-restricted-properties': [
+        'error',
+        BLOB_URL_PROPERTY,
+        ...WEB_STORAGE.filter((n) => n !== 'localStorage').map((property) => ({
+          property,
+          message: 'No web storage in the server pages (SM-3.2).',
+        })),
+      ],
+    },
+  },
 ];

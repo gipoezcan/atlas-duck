@@ -231,9 +231,11 @@ describe('the server user pages in German (M15 T8)', () => {
     expect(screen.getByText('(ungeprüft, von der App gewählt)')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Erlauben' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Ablehnen' })).toBeTruthy();
-    expect(screen.getByText('Immer enthalten.')).toBeTruthy();
+    expect(screen.getByText('(immer enthalten)')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Hilfe zum Verbinden von Apps' })).toBeTruthy();
+    expect(document.title).toBe('atlas-duck: Einer App die Nutzung von atlas-duck erlauben?');
     const list = document.body.textContent ?? '';
-    expect(list).toContain('read: Jira- und Confluence-Daten lesen, die Sie lesen können, nachdem Sie sie freigegeben haben.');
+    expect(list).toContain('read (immer enthalten): Jira- und Confluence-Daten lesen, die Sie lesen können, nachdem Sie sie freigegeben haben.');
     expect(list).toContain('propose_write: Änderungen vorschlagen. Jede Änderung braucht hier weiterhin Ihre Freigabe.');
     expect(list).toContain('scripts: Schreibgeschützte Skripte in der Sandbox ausführen; Sie geben jedes Endergebnis frei.');
     expect(list).not.toContain('read data');
@@ -242,6 +244,9 @@ describe('the server user pages in German (M15 T8)', () => {
     expect(screen.getByRole('alert').textContent).toBe(
       'Diese App ist bei atlas-duck nicht registriert. Beginnen Sie erneut in der App.',
     );
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Die App konnte nicht verbunden werden');
+    expect(document.title).toBe('atlas-duck: Die App konnte nicht verbunden werden');
+    expect(screen.getByRole('link', { name: 'Zurück zu atlas-duck' }).getAttribute('href')).toBe('/approvals');
     expect(errorText('anything', de)).toBe('Diese Autorisierungsanfrage ist ungültig.');
   });
 

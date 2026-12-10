@@ -11,7 +11,9 @@ export const server = {
     rate_limited: (minutes: number) =>
       `Too many attempts. Try again in ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}.`,
     directory_unavailable: 'The directory cannot be reached. Try again later.',
-    not_permitted: 'Your account is not permitted to use atlas-duck.',
+    not_permitted: 'Your account is not permitted to use atlas-duck. Ask your administrator for access.',
+    username_missing: 'Enter your username.',
+    password_missing: 'Enter your password.',
     failed: 'Signing in failed. Try again.',
   },
   /** The header of every server page (PD-219). */
@@ -195,7 +197,10 @@ export const server = {
     unverified: 'unverified, chosen by the app',
     returns_to: 'After your answer you return to',
     scopes: 'It asks to',
-    read_always: 'Always included.',
+    read_always: 'always included',
+    error_title: 'The app could not be connected',
+    back: 'Back to atlas-duck',
+    help: 'Help with connecting apps',
     /** The effect of each scope, the sentences of crates/server/src/oauth/consent.rs (checked by ci/check-i18n.mjs). */
     scope_text: {
       read: 'Read Jira and Confluence data you can read, after you release it.',
