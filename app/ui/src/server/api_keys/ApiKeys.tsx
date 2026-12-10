@@ -157,6 +157,8 @@ export function ApiKeys() {
   const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
   const [showRevoked, setShowRevoked] = useState(false);
   const [confirm, confirmDialog] = useConfirm();
+  /** Rows whose revocation is in flight: their button is off, so it cannot be sent twice. */
+  const [revoking, setRevoking] = useState<ReadonlySet<string>>(new Set());
   const [noticeRef, focusNotice] = useFocusLater<HTMLParagraphElement>();
   const [listRef, focusList] = useFocusLater<HTMLHeadingElement>();
   const nameRef = useRef<HTMLInputElement>(null);
@@ -216,16 +218,25 @@ export function ApiKeys() {
       confirmLabel: k.revoke_button,
     });
     if (!ok) return;
+    // Where the focus is now (back on the button): the notice takes it only if it is still there.
+    const from = document.activeElement;
+    setRevoking((cur) => new Set(cur).add(key.id));
     const r = await api('DELETE', `/api/me/api-keys/${encodeURIComponent(key.id)}`, isNull);
     if (r.ok) {
       setNotice({ text: k.revoked_notice(key.name), error: false });
       // A revoked key's one-time reveal is of no use any more.
       if (created?.id === key.id) setCreated(null);
-      // The row (and its button) moves under "Show revoked": the notice takes the focus.
-      focusNotice();
     } else {
       setNotice({ text: k.errors.revoke_failed, error: true });
     }
+    // Its button was off during the request, so the focus is on the body either way: the
+    // notice (success or failure) takes it.
+    focusNotice(from);
+    setRevoking((cur) => {
+      const next = new Set(cur);
+      next.delete(key.id);
+      return next;
+    });
     load();
   };
 
@@ -326,6 +337,7 @@ export function ApiKeys() {
       </form>
       {created !== null ? (
         <ShownOnce
+          key={created.id}
           created={created}
           confirm={confirm}
           onDone={() => {
@@ -390,7 +402,13 @@ export function ApiKeys() {
                   <td role="cell" data-label={k.col_state}>{stateOf(key, t)}</td>
                   <td role="cell" className="cell-actions">
                     {key.revoked_at === null ? (
-                      <button type="button" className="danger-quiet" onClick={() => void revoke(key)}>
+                      <button
+                        type="button"
+                        className="danger-quiet"
+                        aria-label={k.revoke_label(key.name)}
+                        disabled={revoking.has(key.id)}
+                        onClick={() => void revoke(key)}
+                      >
                         {k.revoke}
                       </button>
                     ) : null}

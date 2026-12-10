@@ -106,12 +106,14 @@ function AdminRules() {
       confirmLabel: t.admin.rules.remove_button,
     });
     if (!ok) return;
+    // Where the focus is now (back on the button): the notice takes it only if it is still there.
+    const from = document.activeElement;
     setError(null);
     const res = await api('DELETE', `/api/admin/rules/${encodeURIComponent(row.id)}`, isNull);
     if (res.ok) {
       setNotice(t.admin.rules.removed);
       // The row and its button are gone after the reload: the notice takes the focus.
-      focusNotice();
+      focusNotice(from);
     } else {
       setNotice(null);
       setError(rulesAdminError(res.code, t));

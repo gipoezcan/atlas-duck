@@ -66,6 +66,7 @@ export const server = {
     revoke_title: (name: string) => `Revoke the key "${name}"?`,
     revoke_body: 'Agents using it stop working at once. A revoked key cannot be used again.',
     revoke_button: 'Revoke key',
+    revoke_label: (name: string) => `Revoke the key ${name}`,
     revoked_notice: (name: string) => `The key "${name}" is revoked.`,
     done_unsaved_title: 'Close without copying the key?',
     done_unsaved_body:
@@ -112,6 +113,9 @@ export const server = {
     remove_body: (alias: string) =>
       `atlas-duck deletes the stored token. Your agents cannot reach ${alias} until you add a token again.`,
     remove_button: 'Remove token',
+    add_label: (alias: string) => `Add token for ${alias}`,
+    replace_label: (alias: string) => `Replace token for ${alias}`,
+    remove_label: (alias: string) => `Remove the token for ${alias}`,
     token_help: 'Create the token in Jira or Confluence: your profile, then Personal Access Tokens.',
     token_help_link: 'How to create a token',
     checking: 'Checking…',
@@ -148,6 +152,7 @@ export const server = {
     revoke_title: (name: string) => `Revoke access for "${name}"?`,
     revoke_body: 'The app loses access at once. To use it again, you have to allow it again.',
     revoke_button: 'Revoke access',
+    revoke_label: (name: string) => `Revoke access for ${name}`,
     revoked_notice: (name: string) => `"${name}" no longer has access.`,
     revoke_failed: 'The app could not be revoked. Try again.',
     active: 'Active',

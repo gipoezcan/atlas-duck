@@ -83,11 +83,13 @@ function AdminInstances() {
       confirmLabel: t.admin.instances.remove_button,
     });
     if (!ok) return;
+    // Where the focus is now (back on the button): the notice takes it only if it is still there.
+    const from = document.activeElement;
     const r = await api('DELETE', `/api/admin/instances/${encodeURIComponent(a)}`, isNull);
     setNotice(r.ok ? t.admin.instances.removed(a) : adminError(r.ok ? null : r.code, t));
     setNoticeFailed(!r.ok);
     // The row and its button are gone after the reload: the notice takes the focus.
-    focusNotice();
+    focusNotice(from);
     load();
   };
 
@@ -131,7 +133,12 @@ function AdminInstances() {
                 <td role="cell" data-label={t.admin.instances.col_org_ca}>{i.ca_ref === 'org' ? t.admin.instances.yes : t.admin.instances.no}</td>
                 <td role="cell" data-label={t.admin.instances.col_default}>{i.is_default ? t.admin.instances.yes : t.admin.instances.no}</td>
                 <td role="cell" className="cell-actions">
-                  <button type="button" className="danger-quiet" onClick={() => void remove(i.alias)}>
+                  <button
+                    type="button"
+                    className="danger-quiet"
+                    aria-label={t.admin.instances.remove_label(i.alias)}
+                    onClick={() => void remove(i.alias)}
+                  >
                     {t.admin.instances.remove}
                   </button>
                 </td>

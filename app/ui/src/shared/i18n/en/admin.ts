@@ -21,6 +21,7 @@ export const admin = {
     remove_title: (alias: string) => `Remove the instance ${alias}?`,
     remove_body: "Every user's token for this instance will be deleted.",
     remove_button: 'Remove instance',
+    remove_label: (alias: string) => `Remove the instance ${alias}`,
     removed: (alias: string) => `Instance ${alias} removed.`,
     col_url: 'URL',
     col_proxy: 'Proxy',

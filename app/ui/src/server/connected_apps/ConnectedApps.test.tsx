@@ -61,7 +61,7 @@ describe('ConnectedApps', () => {
     // The revoked grant stays hidden until asked for.
     expect(screen.queryByText('Old')).toBeNull();
     expect(screen.queryByText(APPS_TEXT.revoked)).toBeNull();
-    expect(screen.getAllByRole('button', { name: APPS_TEXT.revoke })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: APPS_TEXT.revoke_label('<b>Claude Code</b>') })).toHaveLength(1);
   });
 
   it('revoked_grants_sit_behind_a_toggle', async () => {
@@ -78,7 +78,7 @@ describe('ConnectedApps', () => {
     const hide = screen.getByRole('button', { name: APPS_TEXT.hide_revoked });
     expect(hide.getAttribute('aria-expanded')).toBe('true');
     // Only the live grant has a Revoke button.
-    expect(screen.getAllByRole('button', { name: APPS_TEXT.revoke })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: APPS_TEXT.revoke_label('<b>Claude Code</b>') })).toHaveLength(1);
     fireEvent.click(hide);
     expect(screen.queryByText('Old')).toBeNull();
   });
@@ -108,7 +108,7 @@ describe('ConnectedApps', () => {
       .mockResolvedValueOnce(json(200, [{ ...GRANT, revoked_at: NOW }]));
     render(<ConnectedApps />);
     await flush();
-    const trigger = screen.getByRole('button', { name: APPS_TEXT.revoke });
+    const trigger = screen.getByRole('button', { name: APPS_TEXT.revoke_label('<b>Claude Code</b>') });
     trigger.focus();
     fireEvent.click(trigger);
     await flush();
@@ -119,7 +119,7 @@ describe('ConnectedApps', () => {
     await flush();
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(document.activeElement).toBe(trigger);
-    fireEvent.click(screen.getByRole('button', { name: APPS_TEXT.revoke }));
+    fireEvent.click(screen.getByRole('button', { name: APPS_TEXT.revoke_label('<b>Claude Code</b>') }));
     await flush();
     fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: APPS_TEXT.revoke_button }));
     await flush();
@@ -144,7 +144,7 @@ describe('ConnectedApps', () => {
       .mockResolvedValueOnce(json(200, [GRANT]));
     render(<ConnectedApps />);
     await flush();
-    fireEvent.click(screen.getByRole('button', { name: APPS_TEXT.revoke }));
+    fireEvent.click(screen.getByRole('button', { name: APPS_TEXT.revoke_label('<b>Claude Code</b>') }));
     await flush();
     fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: APPS_TEXT.revoke_button }));
     await flush();
@@ -184,5 +184,59 @@ describe('ConnectedApps', () => {
     expect(screen.getByText(APPS_TEXT.none)).toBeTruthy();
     expect(screen.getByText(APPS_TEXT.none_hint)).toBeTruthy();
     expect(screen.queryByText(APPS_TEXT.none_active)).toBeNull();
+  });
+
+  it('the_revoke_button_names_its_app_and_contains_its_visible_text', async () => {
+    fetchMock.mockResolvedValueOnce(json(200, [GRANT]));
+    render(<ConnectedApps />);
+    await flush();
+    const button = screen.getByRole('button', { name: APPS_TEXT.revoke_label('<b>Claude Code</b>') });
+    expect(button.textContent).toBe(APPS_TEXT.revoke);
+    expect(button.getAttribute('aria-label')).toContain(APPS_TEXT.revoke);
+  });
+
+  it('a_row_cannot_be_revoked_twice_while_the_request_is_in_flight', async () => {
+    let finish: (r: Response) => void = () => undefined;
+    fetchMock
+      .mockResolvedValueOnce(json(200, [GRANT]))
+      .mockReturnValueOnce(new Promise<Response>((resolve) => (finish = resolve)))
+      .mockResolvedValue(json(200, [{ ...GRANT, revoked_at: NOW }]));
+    render(<ConnectedApps />);
+    await flush();
+    const button = screen.getByRole('button', { name: APPS_TEXT.revoke_label('<b>Claude Code</b>') }) as HTMLButtonElement;
+    expect(button.disabled).toBe(false);
+    fireEvent.click(button);
+    await flush();
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: APPS_TEXT.revoke_button }));
+    await flush();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(button.disabled).toBe(true);
+    fireEvent.click(button);
+    await flush();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      finish(json(204, null));
+    });
+    await flush();
+    const notice = screen.getByRole('status');
+    expect(notice.textContent).toBe(APPS_TEXT.revoked_notice('<b>Claude Code</b>'));
+    expect(document.activeElement).toBe(notice);
+  });
+
+  it('a_failed_revoke_re_enables_the_button', async () => {
+    fetchMock
+      .mockResolvedValueOnce(json(200, [GRANT]))
+      .mockResolvedValueOnce(json(500, {}))
+      .mockResolvedValue(json(200, [GRANT]));
+    render(<ConnectedApps />);
+    await flush();
+    fireEvent.click(screen.getByRole('button', { name: APPS_TEXT.revoke_label('<b>Claude Code</b>') }));
+    await flush();
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: APPS_TEXT.revoke_button }));
+    await flush();
+    expect(screen.getByRole('alert').textContent).toBe(APPS_TEXT.revoke_failed);
+    const button = screen.getByRole('button', { name: APPS_TEXT.revoke_label('<b>Claude Code</b>') }) as HTMLButtonElement;
+    expect(button.disabled).toBe(false);
   });
 });

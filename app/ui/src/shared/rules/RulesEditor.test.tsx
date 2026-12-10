@@ -245,4 +245,22 @@ describe('RulesEditor', () => {
     await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
     expect(onSave).toHaveBeenCalledWith([DOC, SEC]);
   });
+
+  it('does_not_save_a_removal_confirmed_after_the_rules_became_read_only', async () => {
+    const onSave = vi.fn((_: Rule[]) => Promise.resolve());
+    const props: RulesEditorProps = {
+      admin: [],
+      user: [row('a', ABC), row('b', DOC)],
+      instances: INSTANCES,
+      readOnly: false,
+      onSave,
+    };
+    const { rerender } = render(<RulesEditor {...props} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Remove the rule for jira_project:ABC on work' }));
+    const dialog = await screen.findByRole('alertdialog');
+    rerender(<RulesEditor {...props} readOnly />);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove rule' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(onSave).not.toHaveBeenCalled();
+  });
 });

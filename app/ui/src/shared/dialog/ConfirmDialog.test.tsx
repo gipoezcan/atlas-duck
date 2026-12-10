@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { useState } from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { LangProvider } from '../i18n/context';
 import { type ConfirmOptions, useConfirm } from './ConfirmDialog';
@@ -199,5 +199,40 @@ describe('ConfirmDialog', () => {
       await Promise.resolve();
     });
     expect(results).toEqual([false]);
+  });
+
+  describe('with a native showModal', () => {
+    const proto = HTMLDialogElement.prototype as unknown as Record<string, unknown>;
+    const original = { showModal: proto.showModal, close: proto.close };
+    afterEach(() => {
+      if (original.showModal === undefined) delete proto.showModal;
+      else proto.showModal = original.showModal;
+      if (original.close === undefined) delete proto.close;
+      else proto.close = original.close;
+    });
+
+    it('calls_showModal_once_on_open_and_close_once_on_the_answer', async () => {
+      const showModal = vi.fn(function (this: HTMLDialogElement) {
+        this.setAttribute('open', '');
+      });
+      const close = vi.fn(function (this: HTMLDialogElement) {
+        this.removeAttribute('open');
+      });
+      proto.showModal = showModal;
+      proto.close = close;
+      render(<Harness />);
+      expect(showModal).not.toHaveBeenCalled();
+      await open();
+      expect(showModal).toHaveBeenCalledTimes(1);
+      expect(close).not.toHaveBeenCalled();
+      expect(screen.getByRole('alertdialog').hasAttribute('open')).toBe(true);
+      await act(async () => {
+        fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Revoke key' }));
+      });
+      expect(answer()).toBe('yes');
+      expect(showModal).toHaveBeenCalledTimes(1);
+      expect(close).toHaveBeenCalledTimes(1);
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+    });
   });
 });

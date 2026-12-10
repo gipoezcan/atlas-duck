@@ -108,7 +108,7 @@ describe('Instances', () => {
     fetchMock.mockResolvedValueOnce(json(200, [WORK])).mockResolvedValueOnce(json(204, null)).mockResolvedValue(json(200, []));
     signedIn(['admin']);
     await flush();
-    fireEvent.click(screen.getByRole('button', { name: ADMIN_TEXT.remove }));
+    fireEvent.click(screen.getByRole('button', { name: ADMIN_TEXT.remove_label('work') }));
     await flush();
     const dialog = screen.getByRole('alertdialog');
     expect(dialog.getAttribute('aria-labelledby')).not.toBeNull();
@@ -126,7 +126,7 @@ describe('Instances', () => {
     fetchMock.mockResolvedValue(json(200, [WORK]));
     signedIn(['admin']);
     await flush();
-    fireEvent.click(screen.getByRole('button', { name: ADMIN_TEXT.remove }));
+    fireEvent.click(screen.getByRole('button', { name: ADMIN_TEXT.remove_label('work') }));
     await flush();
     fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: en.common.cancel }));
     await flush();
@@ -153,7 +153,7 @@ describe('Instances', () => {
     signedIn(['admin']);
     await flush();
     const remove = async () => {
-      fireEvent.click(screen.getByRole('button', { name: ADMIN_TEXT.remove }));
+      fireEvent.click(screen.getByRole('button', { name: ADMIN_TEXT.remove_label('work') }));
       await flush();
       fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: ADMIN_TEXT.remove_button }));
       await flush();
@@ -167,5 +167,14 @@ describe('Instances', () => {
     expect(ok.textContent).toBe(ADMIN_TEXT.removed('work'));
     expect(ok.className).not.toContain('notice-danger');
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('the_remove_button_names_its_instance_and_contains_its_visible_text', async () => {
+    fetchMock.mockResolvedValue(json(200, [WORK]));
+    signedIn(['admin']);
+    await flush();
+    const button = screen.getByRole('button', { name: ADMIN_TEXT.remove_label('work') });
+    expect(button.textContent).toBe(ADMIN_TEXT.remove);
+    expect(button.getAttribute('aria-label')).toContain(ADMIN_TEXT.remove);
   });
 });

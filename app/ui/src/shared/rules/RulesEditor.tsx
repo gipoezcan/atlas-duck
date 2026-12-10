@@ -74,9 +74,11 @@ export function RulesEditor({
   const [userHeading, focusUserHeading] = useFocusLater<HTMLHeadingElement>();
   // The list as it is now: the page may read it again while a removal is being confirmed.
   const latestUser = useRef(user);
+  const latestReadOnly = useRef(readOnly);
   useEffect(() => {
     latestUser.current = user;
-  }, [user]);
+    latestReadOnly.current = readOnly;
+  }, [user, readOnly]);
 
   const chosen = instances.find((i) => i.alias === instance) ?? instances[0];
   const off = readOnly || pending;
@@ -129,7 +131,8 @@ export function RulesEditor({
       body: <p>{t.remove_body}</p>,
       confirmLabel: t.remove_button,
     });
-    if (!ok) return;
+    // The rules may have become read-only while the dialog was open.
+    if (!ok || latestReadOnly.current) return;
     setLocal(null);
     // The row and its button are gone after the save: the list's heading takes the focus.
     if (await save(latestUser.current.filter((r) => r.id !== row.id).map((r) => r.rule))) focusUserHeading();

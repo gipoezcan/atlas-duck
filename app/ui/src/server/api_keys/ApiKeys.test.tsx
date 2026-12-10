@@ -130,7 +130,7 @@ describe('ApiKeys', () => {
     );
     render(<ApiKeys />);
     await flush();
-    fireEvent.click(screen.getByRole('button', { name: KEY_TEXT.revoke }));
+    fireEvent.click(screen.getByRole('button', { name: KEY_TEXT.revoke_label('laptop agent') }));
     await flush();
     const dialog = screen.getByRole('alertdialog');
     expect(within(dialog).getByText(KEY_TEXT.revoke_title('laptop agent'))).toBeTruthy();
@@ -140,7 +140,7 @@ describe('ApiKeys', () => {
     await flush();
     const [url, init] = fetchMock.mock.calls[1] as [string, RequestInit];
     expect([url, init.method]).toEqual(['/api/me/api-keys/key_1', 'DELETE']);
-    expect(screen.queryByRole('button', { name: KEY_TEXT.revoke })).toBeNull();
+    expect(screen.queryByRole('button', { name: KEY_TEXT.revoke_label('laptop agent') })).toBeNull();
     const notice = screen.getByRole('status', { name: '' });
     expect(notice.textContent).toBe(KEY_TEXT.revoked_notice('laptop agent'));
     expect(document.activeElement).toBe(notice);
@@ -157,7 +157,7 @@ describe('ApiKeys', () => {
     fetchMock.mockResolvedValue(json(200, [VIEW]));
     render(<ApiKeys />);
     await flush();
-    const trigger = screen.getByRole('button', { name: KEY_TEXT.revoke });
+    const trigger = screen.getByRole('button', { name: KEY_TEXT.revoke_label('laptop agent') });
     trigger.focus();
     fireEvent.click(trigger);
     await flush();
@@ -182,7 +182,7 @@ describe('ApiKeys', () => {
     await flush();
     expect(screen.getByDisplayValue(KEY)).toBeTruthy();
     expect(screen.getByText(KEY_TEXT.new_badge)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: KEY_TEXT.revoke }));
+    fireEvent.click(screen.getByRole('button', { name: KEY_TEXT.revoke_label('laptop agent') }));
     await flush();
     fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: KEY_TEXT.revoke_button }));
     await flush();
@@ -272,5 +272,119 @@ describe('ApiKeys', () => {
     fireEvent.change(nameField, { target: { value: 'ab' } });
     expect(expiry.getAttribute('aria-invalid')).toBe('true');
     expect(screen.getByText(KEY_TEXT.errors.expiry)).toBeTruthy();
+  });
+
+  it('the_revoke_button_names_its_key_and_contains_its_visible_text', async () => {
+    fetchMock.mockResolvedValue(json(200, [VIEW]));
+    render(<ApiKeys />);
+    await flush();
+    const button = screen.getByRole('button', { name: KEY_TEXT.revoke_label('laptop agent') });
+    expect(button.textContent).toBe(KEY_TEXT.revoke);
+    expect(button.getAttribute('aria-label')).toContain(KEY_TEXT.revoke);
+  });
+
+  it('a_new_key_starts_without_the_copied_state_of_the_one_before', async () => {
+    const KEY_B = 'adk_efgh5678_' + 'm'.repeat(43);
+    fetchMock
+      .mockResolvedValueOnce(json(200, []))
+      .mockResolvedValueOnce(json(201, { ...VIEW, key: KEY }))
+      .mockResolvedValueOnce(json(200, [VIEW]))
+      .mockResolvedValueOnce(json(201, { ...VIEW, id: 'key_2', name: 'second', key: KEY_B }))
+      .mockResolvedValue(json(200, [VIEW]));
+    vi.spyOn(browser, 'copy').mockResolvedValue(undefined);
+    render(<ApiKeys />);
+    await flush();
+    fireEvent.change(screen.getByLabelText(KEY_TEXT.name), { target: { value: 'laptop agent' } });
+    fireEvent.click(screen.getByRole('button', { name: KEY_TEXT.create }));
+    await flush();
+    fireEvent.click(screen.getByRole('button', { name: KEY_TEXT.copy }));
+    await flush();
+    expect(screen.getByText(KEY_TEXT.copied)).toBeTruthy();
+    // A second key, without closing the first one.
+    fireEvent.change(screen.getByLabelText(KEY_TEXT.name), { target: { value: 'second' } });
+    fireEvent.click(screen.getByRole('button', { name: KEY_TEXT.create }));
+    await flush();
+    expect(screen.getByDisplayValue(KEY_B)).toBeTruthy();
+    expect(screen.queryByText(KEY_TEXT.copied)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: KEY_TEXT.done }));
+    await flush();
+    expect(within(screen.getByRole('alertdialog')).getByText(KEY_TEXT.done_unsaved_title)).toBeTruthy();
+  });
+
+  it('a_row_cannot_be_revoked_twice_while_the_request_is_in_flight', async () => {
+    let finish: (r: Response) => void = () => undefined;
+    fetchMock
+      .mockResolvedValueOnce(json(200, [VIEW]))
+      .mockReturnValueOnce(new Promise<Response>((resolve) => (finish = resolve)))
+      .mockResolvedValue(json(200, [{ ...VIEW, revoked_at: NOW }]));
+    render(<ApiKeys />);
+    await flush();
+    const button = screen.getByRole('button', { name: KEY_TEXT.revoke_label('laptop agent') }) as HTMLButtonElement;
+    expect(button.disabled).toBe(false);
+    fireEvent.click(button);
+    await flush();
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: KEY_TEXT.revoke_button }));
+    await flush();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(button.disabled).toBe(true);
+    fireEvent.click(button);
+    await flush();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      finish(json(204, null));
+    });
+    await flush();
+    // Plain case: the user stayed where the action left them, so the notice takes the focus.
+    const notice = screen.getByRole('status', { name: '' });
+    expect(notice.textContent).toBe(KEY_TEXT.revoked_notice('laptop agent'));
+    expect(document.activeElement).toBe(notice);
+  });
+
+  it('a_failed_revoke_re_enables_the_button_and_the_notice_takes_the_focus', async () => {
+    let finish: (r: Response) => void = () => undefined;
+    fetchMock
+      .mockResolvedValueOnce(json(200, [VIEW]))
+      .mockReturnValueOnce(new Promise<Response>((resolve) => (finish = resolve)))
+      .mockResolvedValue(json(200, [VIEW]));
+    render(<ApiKeys />);
+    await flush();
+    const button = screen.getByRole('button', { name: KEY_TEXT.revoke_label('laptop agent') }) as HTMLButtonElement;
+    fireEvent.click(button);
+    await flush();
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: KEY_TEXT.revoke_button }));
+    await flush();
+    await act(async () => {
+      finish(json(500, { error: { code: 'internal', message: 'x' } }));
+    });
+    await flush();
+    const alert = screen.getByRole('alert');
+    expect(alert.textContent).toBe(KEY_TEXT.errors.revoke_failed);
+    expect(document.activeElement).toBe(alert);
+    expect((screen.getByRole('button', { name: KEY_TEXT.revoke_label('laptop agent') }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('the_focus_stays_where_the_user_went_while_a_revoke_was_in_flight', async () => {
+    let finish: (r: Response) => void = () => undefined;
+    fetchMock
+      .mockResolvedValueOnce(json(200, [VIEW]))
+      .mockReturnValueOnce(new Promise<Response>((resolve) => (finish = resolve)))
+      .mockResolvedValue(json(200, [{ ...VIEW, revoked_at: NOW }]));
+    render(<ApiKeys />);
+    await flush();
+    const trigger = screen.getByRole('button', { name: KEY_TEXT.revoke_label('laptop agent') });
+    trigger.focus();
+    fireEvent.click(trigger);
+    await flush();
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: KEY_TEXT.revoke_button }));
+    await flush();
+    const nameField = screen.getByLabelText(KEY_TEXT.name);
+    nameField.focus();
+    await act(async () => {
+      finish(json(204, null));
+    });
+    await flush();
+    expect(screen.getByRole('status', { name: '' }).textContent).toBe(KEY_TEXT.revoked_notice('laptop agent'));
+    expect(document.activeElement).toBe(nameField);
   });
 });

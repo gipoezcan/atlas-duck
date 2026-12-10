@@ -47,8 +47,8 @@ describe('Credentials', () => {
     expect(screen.getByText('work')).toBeTruthy();
     expect(screen.getByText(CRED_TEXT.state.none)).toBeTruthy();
     expect(screen.getByText(`${CRED_TEXT.state.stored} (as jdoe)`)).toBeTruthy();
-    expect(screen.getByRole('button', { name: CRED_TEXT.add })).toBeTruthy();
-    expect(screen.getByRole('button', { name: CRED_TEXT.replace })).toBeTruthy();
+    expect(screen.getByRole('button', { name: CRED_TEXT.add_label('work') })).toBeTruthy();
+    expect(screen.getByRole('button', { name: CRED_TEXT.replace_label('wiki') })).toBeTruthy();
   });
 
   it('the_token_is_sent_once_and_never_rendered_back', async () => {
@@ -58,7 +58,7 @@ describe('Credentials', () => {
       .mockResolvedValueOnce(json(200, ROWS));
     const { container } = render(<Credentials />);
     await flush();
-    fireEvent.click(screen.getByRole('button', { name: CRED_TEXT.add }));
+    fireEvent.click(screen.getByRole('button', { name: CRED_TEXT.add_label('work') }));
     const field = screen.getByLabelText(CRED_TEXT.token_label('work')) as HTMLInputElement;
     expect(field.type).toBe('password');
     fireEvent.change(field, { target: { value: PAT } });
@@ -81,7 +81,7 @@ describe('Credentials', () => {
       .mockResolvedValueOnce(json(200, ROWS));
     const { container } = render(<Credentials />);
     await flush();
-    fireEvent.click(screen.getByRole('button', { name: CRED_TEXT.add }));
+    fireEvent.click(screen.getByRole('button', { name: CRED_TEXT.add_label('work') }));
     fireEvent.change(screen.getByLabelText(CRED_TEXT.token_label('work')), { target: { value: PAT } });
     fireEvent.click(screen.getByRole('button', { name: CRED_TEXT.save }));
     await flush();
@@ -95,7 +95,7 @@ describe('Credentials', () => {
     fetchMock.mockResolvedValueOnce(json(200, ROWS)).mockResolvedValueOnce(json(204, null)).mockResolvedValue(json(200, ROWS));
     render(<Credentials />);
     await flush();
-    fireEvent.click(screen.getByRole('button', { name: CRED_TEXT.remove }));
+    fireEvent.click(screen.getByRole('button', { name: CRED_TEXT.remove_label('wiki') }));
     await flush();
     const declined = screen.getByRole('alertdialog');
     expect(within(declined).getByText(CRED_TEXT.remove_title('wiki'))).toBeTruthy();
@@ -104,7 +104,7 @@ describe('Credentials', () => {
     await flush();
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('alertdialog')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: CRED_TEXT.remove }));
+    fireEvent.click(screen.getByRole('button', { name: CRED_TEXT.remove_label('wiki') }));
     await flush();
     fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: CRED_TEXT.remove_button }));
     await flush();
@@ -119,7 +119,7 @@ describe('Credentials', () => {
     fetchMock.mockResolvedValue(json(200, ROWS));
     render(<Credentials />);
     await flush();
-    const trigger = screen.getByRole('button', { name: CRED_TEXT.add });
+    const trigger = screen.getByRole('button', { name: CRED_TEXT.add_label('work') });
     expect(trigger.getAttribute('aria-expanded')).toBe('false');
     fireEvent.click(trigger);
     expect(trigger.getAttribute('aria-expanded')).toBe('true');
@@ -134,7 +134,7 @@ describe('Credentials', () => {
     fetchMock.mockResolvedValue(json(200, ROWS));
     render(<Credentials />);
     await flush();
-    const trigger = screen.getByRole('button', { name: CRED_TEXT.add });
+    const trigger = screen.getByRole('button', { name: CRED_TEXT.add_label('work') });
     fireEvent.click(trigger);
     fireEvent.keyDown(screen.getByLabelText(CRED_TEXT.token_label('work')), { key: 'Escape' });
     expect(screen.queryByLabelText(CRED_TEXT.token_label('work'))).toBeNull();
@@ -148,7 +148,7 @@ describe('Credentials', () => {
       .mockResolvedValueOnce(json(422, { error: { code: 'pat/check_failed', message: 'x', reason: 'unauthorized' } }));
     render(<Credentials />);
     await flush();
-    fireEvent.click(screen.getByRole('button', { name: CRED_TEXT.add }));
+    fireEvent.click(screen.getByRole('button', { name: CRED_TEXT.add_label('work') }));
     const field = screen.getByLabelText(CRED_TEXT.token_label('work')) as HTMLInputElement;
     fireEvent.change(field, { target: { value: PAT } });
     (screen.getByRole('button', { name: CRED_TEXT.save }) as HTMLButtonElement).focus();
@@ -167,7 +167,7 @@ describe('Credentials', () => {
       .mockResolvedValue(json(200, ROWS));
     render(<Credentials />);
     await flush();
-    fireEvent.click(screen.getByRole('button', { name: CRED_TEXT.add }));
+    fireEvent.click(screen.getByRole('button', { name: CRED_TEXT.add_label('work') }));
     fireEvent.change(screen.getByLabelText(CRED_TEXT.token_label('work')), { target: { value: PAT } });
     fireEvent.click(screen.getByRole('button', { name: CRED_TEXT.save }));
     await flush();
@@ -218,11 +218,11 @@ describe('Credentials', () => {
       .mockResolvedValue(json(200, ROWS));
     render(<Credentials />);
     await flush();
-    fireEvent.click(screen.getByRole('button', { name: CRED_TEXT.add }));
+    fireEvent.click(screen.getByRole('button', { name: CRED_TEXT.add_label('work') }));
     fireEvent.change(screen.getByLabelText(CRED_TEXT.token_label('work')), { target: { value: PAT } });
     fireEvent.click(screen.getByRole('button', { name: CRED_TEXT.save }));
     await flush();
-    fireEvent.click(screen.getByRole('button', { name: CRED_TEXT.replace }));
+    fireEvent.click(screen.getByRole('button', { name: CRED_TEXT.replace_label('wiki') }));
     await flush();
     const other = screen.getByLabelText(CRED_TEXT.token_label('wiki'));
     expect(document.activeElement).toBe(other);
@@ -232,6 +232,48 @@ describe('Credentials', () => {
     await flush();
     expect(screen.getByRole('status').textContent).toBe(CRED_TEXT.saved('work'));
     expect(screen.getByLabelText(CRED_TEXT.token_label('wiki'))).toBe(other);
+    expect(document.activeElement).toBe(other);
+  });
+
+  it('the_row_buttons_name_their_instance_and_contain_their_visible_text', async () => {
+    fetchMock.mockResolvedValue(json(200, ROWS));
+    render(<Credentials />);
+    await flush();
+    const add = screen.getByRole('button', { name: CRED_TEXT.add_label('work') });
+    expect(add.textContent).toBe(CRED_TEXT.add);
+    expect(add.getAttribute('aria-label')).toContain(CRED_TEXT.add);
+    const replace = screen.getByRole('button', { name: CRED_TEXT.replace_label('wiki') });
+    expect(replace.textContent).toBe(CRED_TEXT.replace);
+    expect(replace.getAttribute('aria-label')).toContain(CRED_TEXT.replace);
+    const remove = screen.getByRole('button', { name: CRED_TEXT.remove_label('wiki') });
+    expect(remove.textContent).toBe(CRED_TEXT.remove);
+    expect(remove.getAttribute('aria-label')).toContain(CRED_TEXT.remove);
+    // A row without a stored token has no Remove button.
+    expect(screen.queryByRole('button', { name: CRED_TEXT.remove_label('work') })).toBeNull();
+  });
+
+  it('the_focus_stays_where_the_user_went_while_a_remove_was_in_flight', async () => {
+    let finish: (r: Response) => void = () => undefined;
+    fetchMock
+      .mockResolvedValueOnce(json(200, ROWS))
+      .mockReturnValueOnce(new Promise<Response>((resolve) => (finish = resolve)))
+      .mockResolvedValue(json(200, ROWS));
+    render(<Credentials />);
+    await flush();
+    const trigger = screen.getByRole('button', { name: CRED_TEXT.remove_label('wiki') });
+    trigger.focus();
+    fireEvent.click(trigger);
+    await flush();
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: CRED_TEXT.remove_button }));
+    await flush();
+    // The user goes on to another row's button before the answer arrives.
+    const other = screen.getByRole('button', { name: CRED_TEXT.add_label('work') });
+    other.focus();
+    await act(async () => {
+      finish(json(204, null));
+    });
+    await flush();
+    expect(screen.getByRole('status').textContent).toBe(CRED_TEXT.removed('wiki'));
     expect(document.activeElement).toBe(other);
   });
 });

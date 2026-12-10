@@ -74,7 +74,9 @@ describe('the server admin, auditor and export pages in German (M15 T9)', () => 
     expect(screen.getByRole('columnheader', { name: 'Aktionen' })).toBeTruthy();
     expect(screen.getAllByText('ja')).toHaveLength(2);
     expect(screen.getByRole('button', { name: 'Instanz hinzufügen' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Entfernen' })).toBeTruthy();
+    const remove = screen.getByRole('button', { name: de.admin.instances.remove_label('work') });
+    expect(remove.textContent).toBe('Entfernen');
+    expect(remove.getAttribute('aria-label')).toContain('Entfernen');
     expect(adminError('instance/exists', de)).toBe('Eine Instanz mit diesem Alias gibt es bereits.');
     expect(adminError(null, de)).toBe('Die Änderung ist fehlgeschlagen. Versuchen Sie es erneut.');
     expect(adminError('instance/exists')).toBe(en.admin.instances.errors.exists);
@@ -171,7 +173,7 @@ describe('the server admin, auditor and export pages in German (M15 T9)', () => 
       </RequireSession>,
     );
     await flush();
-    fireEvent.click(screen.getByRole('button', { name: 'Entfernen' }));
+    fireEvent.click(screen.getByRole('button', { name: de.admin.instances.remove_label('work') }));
     await flush();
     const dialog = screen.getByRole('alertdialog');
     expect(within(dialog).getByText('Die Instanz work entfernen?')).toBeTruthy();

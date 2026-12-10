@@ -29,6 +29,8 @@ export function ConnectedApps() {
   const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
   const [showRevoked, setShowRevoked] = useState(false);
   const [confirm, confirmDialog] = useConfirm();
+  /** Rows whose revocation is in flight: their button is off, so it cannot be sent twice. */
+  const [revoking, setRevoking] = useState<ReadonlySet<string>>(new Set());
   const [noticeRef, focusNotice] = useFocusLater<HTMLParagraphElement>();
 
   const load = useCallback(() => {
@@ -50,14 +52,23 @@ export function ConnectedApps() {
       confirmLabel: a.revoke_button,
     });
     if (!ok) return;
+    // Where the focus is now (back on the button): the notice takes it only if it is still there.
+    const from = document.activeElement;
+    setRevoking((cur) => new Set(cur).add(g.grant_id));
     const r = await api('DELETE', `/api/me/oauth/grants/${encodeURIComponent(g.grant_id)}`, isNull);
     if (r.ok) {
       setNotice({ text: a.revoked_notice(g.client_name), error: false });
-      // The row moves under "Show revoked": the notice takes the focus.
-      focusNotice();
     } else {
       setNotice({ text: a.revoke_failed, error: true });
     }
+    // Its button was off during the request, so the focus is on the body either way: the
+    // notice (success or failure) takes it.
+    focusNotice(from);
+    setRevoking((cur) => {
+      const next = new Set(cur);
+      next.delete(g.grant_id);
+      return next;
+    });
     load();
   };
 
@@ -132,7 +143,13 @@ export function ConnectedApps() {
                   <td role="cell" data-label={a.col_state}>{a[stateOf(g)]}</td>
                   <td role="cell" className="cell-actions">
                     {stateOf(g) === 'active' ? (
-                      <button type="button" className="danger-quiet" onClick={() => void revoke(g)}>
+                      <button
+                        type="button"
+                        className="danger-quiet"
+                        aria-label={a.revoke_label(g.client_name)}
+                        disabled={revoking.has(g.grant_id)}
+                        onClick={() => void revoke(g)}
+                      >
                         {a.revoke}
                       </button>
                     ) : null}

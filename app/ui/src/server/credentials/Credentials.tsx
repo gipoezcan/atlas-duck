@@ -152,10 +152,12 @@ export function Credentials() {
       confirmLabel: c.remove_button,
     });
     if (!ok) return;
+    // Where the focus is now (back on the button): the notice takes it only if it is still there.
+    const from = document.activeElement;
     const r = await api('DELETE', `/api/me/pats/${encodeURIComponent(alias)}`, isNull);
     setNotice(r.ok ? { text: c.removed(alias), error: false } : { text: patError(r.code, null, t), error: true });
     // The Remove button is gone once the list is read again: the notice takes the focus.
-    if (r.ok) focusNotice();
+    if (r.ok) focusNotice(from);
     load();
   };
 
@@ -212,6 +214,7 @@ export function Credentials() {
                             else triggers.current.set(row.alias, el);
                           }}
                           aria-expanded={open}
+                          aria-label={row.pat === 'none' ? c.add_label(row.alias) : c.replace_label(row.alias)}
                           aria-controls={open ? id : undefined}
                           onClick={() => {
                             setNotice(null);
@@ -221,7 +224,12 @@ export function Credentials() {
                           {row.pat === 'none' ? c.add : c.replace}
                         </button>
                         {row.pat !== 'none' ? (
-                          <button type="button" className="danger-quiet" onClick={() => void remove(row.alias)}>
+                          <button
+                            type="button"
+                            className="danger-quiet"
+                            aria-label={c.remove_label(row.alias)}
+                            onClick={() => void remove(row.alias)}
+                          >
                             {c.remove}
                           </button>
                         ) : null}

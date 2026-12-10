@@ -68,6 +68,7 @@ export const server: Dict['server'] = {
     revoke_body:
       'Agents, die ihn verwenden, funktionieren sofort nicht mehr. Ein widerrufener Schlüssel lässt sich nicht wieder verwenden.',
     revoke_button: 'Schlüssel widerrufen',
+    revoke_label: (name) => `Widerrufen (Schlüssel ${name})`,
     revoked_notice: (name) => `Der Schlüssel „${name}“ ist widerrufen.`,
     done_unsaved_title: 'Schließen, ohne den Schlüssel zu kopieren?',
     done_unsaved_body:
@@ -114,6 +115,9 @@ export const server: Dict['server'] = {
     remove_body: (alias) =>
       `atlas-duck löscht das gespeicherte Token. Ihre Agents erreichen ${alias} erst wieder, wenn Sie ein neues Token hinzufügen.`,
     remove_button: 'Token entfernen',
+    add_label: (alias) => `Token hinzufügen (${alias})`,
+    replace_label: (alias) => `Token ersetzen (${alias})`,
+    remove_label: (alias) => `Entfernen (Token für ${alias})`,
     token_help: 'Das Token erstellen Sie in Jira oder Confluence: in Ihrem Profil unter „Persönliche Zugriffstoken“.',
     token_help_link: 'So erstellen Sie ein Token',
     checking: 'Wird geprüft…',
@@ -152,6 +156,7 @@ export const server: Dict['server'] = {
     revoke_body:
       'Die App verliert sofort den Zugriff. Um sie wieder zu verwenden, müssen Sie sie erneut erlauben.',
     revoke_button: 'Zugriff widerrufen',
+    revoke_label: (name) => `Widerrufen (Zugriff von ${name})`,
     revoked_notice: (name) => `„${name}“ hat keinen Zugriff mehr.`,
     revoke_failed: 'Die App konnte nicht widerrufen werden. Versuchen Sie es erneut.',
     active: 'Aktiv',

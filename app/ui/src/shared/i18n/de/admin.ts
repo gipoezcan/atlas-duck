@@ -22,6 +22,7 @@ export const admin: Dict['admin'] = {
     remove_title: (alias) => `Die Instanz ${alias} entfernen?`,
     remove_body: 'Die Tokens aller Benutzer für diese Instanz werden gelöscht.',
     remove_button: 'Instanz entfernen',
+    remove_label: (alias) => `Entfernen (Instanz ${alias})`,
     removed: (alias) => `Instanz ${alias} entfernt.`,
     col_url: 'URL',
     col_proxy: 'Proxy',
