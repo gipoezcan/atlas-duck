@@ -220,6 +220,10 @@ export const server: Dict['server'] = {
     enable: 'Benachrichtigungen aktivieren',
     enabled: 'Benachrichtigungen sind aktiv.',
     denied: 'Benachrichtigungen sind in diesem Browser blockiert.',
+    empty_hint:
+      'Anfragen erscheinen hier, sobald ein Agent, den Sie mit einem Ihrer API-Schlüssel oder als verbundene App angebunden haben, etwas lesen oder ändern möchte.',
+    api_keys: 'API-Schlüssel verwalten',
+    connect_help: 'So binden Sie einen Agenten an (öffnet die Anleitung)',
   },
   notify: {
     title: 'atlas-duck: Freigabe erforderlich',

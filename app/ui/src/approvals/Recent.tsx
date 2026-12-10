@@ -1,3 +1,5 @@
+import { useEffect, useState } from 'react';
+
 import type { RecentItem, RecentRule } from '../shared/ipc/types';
 import { own } from '../shared/text/own';
 import { Badge } from '../shared/text/Badge';
@@ -13,8 +15,16 @@ interface RecentProps {
  * "Recently decided (24 h) / Needs attention" (spec 5.6). Unacknowledged post-approval failures
  * and unknown outcomes are pinned above the rest until acknowledged.
  */
+/** How often the relative times move on. */
+const TICK_MS = 30_000;
+
 export function Recent({ items, onAcknowledge }: RecentProps) {
   const t = useText();
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), TICK_MS);
+    return () => window.clearInterval(id);
+  }, []);
   const pinned = items.filter((i) => i.needs_attention && !i.acknowledged);
   const rest = items.filter((i) => !(i.needs_attention && !i.acknowledged));
   return (
@@ -29,7 +39,7 @@ export function Recent({ items, onAcknowledge }: RecentProps) {
           </button>
           <ul>
             {pinned.map((i) => (
-              <RecentRow key={i.request_id} item={i} onAcknowledge={onAcknowledge} />
+              <RecentRow key={i.request_id} item={i} now={now} onAcknowledge={onAcknowledge} />
             ))}
           </ul>
         </section>
@@ -40,7 +50,7 @@ export function Recent({ items, onAcknowledge }: RecentProps) {
       ) : (
         <ul>
           {rest.map((i) => (
-            <RecentRow key={i.request_id} item={i} />
+            <RecentRow key={i.request_id} item={i} now={now} />
           ))}
         </ul>
       )}
@@ -75,31 +85,42 @@ function ByRule({ item, rule }: { item: RecentItem; rule: RecentRule }) {
 
 function RecentRow({
   item,
+  now,
   onAcknowledge,
 }: {
   item: RecentItem;
+  now: number;
   onAcknowledge?: (requestIds: string[]) => void;
 }) {
   const t = useText();
   const lang = useLang();
+  const at = Date.parse(item.decided_at);
+  // Relative to now, the exact time (UTC, glossary) as the tooltip (B16).
+  const ago = Number.isFinite(at) ? t.approvals.recent.ago(Math.max(0, (now - at) / 1000)) : null;
+  const exact = formatTimestamp(lang, item.decided_at);
   return (
     <li className="recent-item">
-      <span className="op-id">{item.op_id}</span>
-      <span className="alias">{item.instance_alias}</span>
-      <span className="target">{item.target_display}</span>
-      <span className="class">{own(t.approvals.class_labels, item.class) ?? item.class}</span>
-      <Badge
-        label={own(t.approvals.status_labels, item.status) ?? item.status}
-        tone={item.needs_attention ? 'caution' : 'neutral'}
-      />
-      {item.status === 'outcome_unknown' ? <Badge label={t.approvals.recent.check_target} tone="caution" /> : null}
-      <time dateTime={item.decided_at}>{formatTimestamp(lang, item.decided_at)}</time>
-      {item.error_text === null ? null : <bdi className="error-text">{item.error_text}</bdi>}
+      <span className="recent-what">
+        <span className={`class class-${item.class}`}>{own(t.approvals.class_labels, item.class) ?? item.class}</span>{' '}
+        <span className="op-id">{item.op_id}</span> <span className="alias">{item.instance_alias}</span>{' '}
+        <span className="target">{item.target_display}</span>
+      </span>
+      <span className="recent-status">
+        <Badge
+          label={own(t.approvals.status_labels, item.status) ?? item.status}
+          tone={item.needs_attention ? 'caution' : 'neutral'}
+        />
+        {item.status === 'outcome_unknown' ? <Badge label={t.approvals.recent.check_target} tone="caution" /> : null}
+      </span>
+      <time dateTime={item.decided_at} title={exact}>
+        {ago ?? exact}
+      </time>
       {onAcknowledge ? (
         <button type="button" onClick={() => onAcknowledge([item.request_id])}>
           {t.approvals.recent.acknowledge}
         </button>
       ) : null}
+      {item.error_text === null ? null : <bdi className="error-text">{item.error_text}</bdi>}
       {item.decided_by_rule === undefined ? null : <ByRule item={item} rule={item.decided_by_rule} />}
     </li>
   );

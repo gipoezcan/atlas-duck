@@ -33,7 +33,8 @@ export const approvals: Dict['approvals'] = {
     deny_selected: 'Ausgewählte ablehnen',
     deny_session: 'Alle ausstehenden dieser Sitzung ablehnen',
     deny_selected_title: (n) => (n === 1 ? 'Die ausgewählte Anfrage ablehnen' : `Die ${n} ausgewählten Anfragen ablehnen`),
-    deny_session_title: 'Alle ausstehenden Anfragen dieser Sitzung ablehnen',
+    deny_session_title: (n) =>
+      n === 1 ? 'Die 1 ausstehende Anfrage dieser Sitzung ablehnen' : `Alle ${n} ausstehenden Anfragen dieser Sitzung ablehnen`,
     deny_session_note:
       'Damit wird jede Anfrage der Sitzung abgelehnt, die beim Drücken der Schaltfläche auf eine Entscheidung wartet, auch solche, die hier nicht angezeigt werden. Anfragen, die noch abgerufen oder angereichert werden, werden übersprungen und erscheinen danach.',
     deny_reason: 'Begründung für den Agenten',
@@ -74,6 +75,11 @@ export const approvals: Dict['approvals'] = {
   queue: {
     heading: 'Ausstehende Freigaben',
     empty: 'Keine ausstehenden Anfragen',
+    empty_hint:
+      'Anfragen erscheinen hier, sobald ein verbundener Agent etwas in Jira oder Confluence lesen oder ändern möchte.',
+    count: (n) => `${n} ausstehend`,
+    scroll_hint: (n) => `Die Liste ist scrollbar: insgesamt ${n} Anfragen.`,
+    live_paused: 'Live-Aktualisierung unterbrochen. Verbindung wird wiederhergestellt …',
     no_reason: 'keine Begründung angegeben',
     stale: 'veraltet',
     caution: 'Vorsicht',
@@ -82,6 +88,7 @@ export const approvals: Dict['approvals'] = {
     select_session: 'alle der Sitzung auswählen',
     select_item: 'auswählen',
     open: 'Prüfen',
+    reviewing: 'Unten geöffnet',
     session: 'Sitzung',
     of_session: 'Sitzung',
     load_failed: 'Die Warteschlange konnte nicht geladen werden',
@@ -111,6 +118,11 @@ export const approvals: Dict['approvals'] = {
   },
   recent: {
     heading: 'Zuletzt entschieden (24 Std.)',
+    ago: (seconds) => {
+      if (seconds < 60) return 'gerade eben';
+      if (seconds < 3600) return `vor ${Math.floor(seconds / 60)} min`;
+      return `vor ${Math.floor(seconds / 3600)} Std.`;
+    },
     needs_attention: 'Braucht Aufmerksamkeit',
     acknowledge: 'Zur Kenntnis nehmen',
     acknowledge_all: 'Alle zur Kenntnis nehmen',
@@ -122,8 +134,10 @@ export const approvals: Dict['approvals'] = {
   detail: {
     heading: 'Anfragedetails',
     select_prompt: 'Wählen Sie eine Anfrage aus, um ihre Details zu sehen',
+    decided_note: 'Diese Anfrage ist entschieden. Hier gibt es nichts mehr zu öffnen oder zu entscheiden.',
+    gone_note: 'Diese Anfrage steht nicht mehr aus. Hier gibt es nichts mehr zu öffnen oder zu entscheiden.',
     open: 'Vorschau öffnen',
-    not_opened: 'Die Vorschau ist nicht geöffnet. Öffnen Sie sie, um zu sehen, was freigegeben oder gesendet würde.',
+    not_opened: 'Die Vorschau ist nicht geöffnet. Drücken Sie oben „Vorschau öffnen“, um zu sehen, was übergeben oder gesendet würde.',
     loading: 'Vorschau wird geladen',
     load_failed: 'Die Vorschau konnte nicht geladen werden',
     tabs_label: 'Detailregisterkarten',
@@ -143,6 +157,10 @@ export const approvals: Dict['approvals'] = {
     action_failed: 'Die Entscheidung konnte nicht angewendet werden',
     decided: 'Entscheidung erfasst',
     decided_approved: 'freigegeben',
+    outcome_approved: 'Freigegeben. Der Schreibzugriff läuft jetzt; sein Ergebnis erscheint unter „Zuletzt entschieden“.',
+    outcome_released: 'Übergeben. Der Agent erhält das Ergebnis.',
+    outcome_released_error: 'Übergeben. Der Agent erhält den Fehler (Status „failed“).',
+    outcome_denied: 'Abgelehnt. Der Agent erhält Ihre Begründung.',
     consequence_release: 'Der Agent erhält `failed` (Exit 6), HTTP <status> + den Text darunter',
     consequence_status_only: 'Der Agent erhält `failed` (Exit 6), HTTP <status>, ohne Text',
     consequence_deny: 'Der Agent erhält `denied` (Exit 3) + Ihre Begründung',
@@ -151,10 +169,9 @@ export const approvals: Dict['approvals'] = {
   },
   keyboard: {
     legend_label: 'Tastatur',
-    approve: 'Strg/Cmd+Umschalt+Eingabe: freigeben oder übergeben',
+    approve: 'Strg/Cmd+Umschalt+Eingabe: erste Schaltfläche (Freigeben bzw. Übergeben)',
     deny: 'Strg/Cmd+Umschalt+D: ablehnen',
     navigate: 'Strg/Cmd+Umschalt+Pfeil runter / hoch: nächste / vorherige Anfrage',
-    chord_runs: 'führt diese Aktion aus',
   },
   deny: {
     label: 'Diese Anfrage ablehnen',
@@ -175,11 +192,13 @@ export const approvals: Dict['approvals'] = {
   edit: {
     label: 'Vor der Freigabe bearbeiten',
     intro:
-      'Eine Bearbeitung erzeugt eine neue Revision dieser Anfrage. Öffnen Sie die neue Revision und geben Sie sie in einem zweiten Schritt frei.',
+      '„Überarbeitete Anfrage erstellen“ erzeugt mit Ihren Änderungen eine neue Revision dieser Anfrage. Öffnen Sie diese Revision und geben Sie sie in einem zweiten Schritt frei.',
     params: 'Parameter',
     missing: 'Fehlende Pflichtfelder',
     read_only: 'schreibgeschützt: zum Ändern des Ziels ablehnen',
     required: 'erforderlich',
+    optional: 'freiwillig',
+    required_missing: 'Dieses Feld ist erforderlich',
     choice_none: '(keine)',
     as_json: (label) => `${label} als JSON eingeben`,
     none: '(keine)',
@@ -187,7 +206,7 @@ export const approvals: Dict['approvals'] = {
     json_invalid: 'Kein gültiges JSON',
     integer_invalid: 'Keine ganze Zahl',
     number_invalid: 'Keine Zahl',
-    submit: 'Bearbeiten und freigeben',
+    submit: 'Überarbeitete Anfrage erstellen',
     reset: 'Änderungen verwerfen',
     nothing_to_send: 'Ändern Sie ein Feld, um eine Bearbeitung zu senden',
     rejected: 'Die Bearbeitung wurde zurückgewiesen:',
@@ -195,19 +214,20 @@ export const approvals: Dict['approvals'] = {
     applied:
       'Bearbeitung angewendet: Die Anfrage hat eine neue Revision. Öffnen Sie ihre Vorschau, prüfen Sie sie und geben Sie sie dann frei.',
     unsent:
-      'Ungesendete Änderungen: Senden Sie sie mit „Bearbeiten und freigeben“ oder verwerfen Sie sie. Bis dahin bleibt „Freigeben“ deaktiviert.',
+      'Ungesendete Änderungen: Senden Sie sie mit „Überarbeitete Anfrage erstellen“ oder verwerfen Sie sie. Bis dahin bleibt „Freigeben“ deaktiviert.',
     keys: 'In diesen Feldern markieren Strg/Cmd+Umschalt+Pfeil runter / hoch Text und ändern die Anfrage nicht',
   },
   redaction: {
     label: 'Vor der Übergabe schwärzen',
     intro:
-      'Schwärzungen erzeugen eine neue Revision dieser Anfrage. „Übergeben“ sendet sie; öffnen Sie die neue Revision, prüfen Sie sie und übergeben Sie sie dann.',
+      'Schwärzungen erzeugen eine neue Revision dieser Anfrage. Legen Sie sie unten fest und drücken Sie dann „Geschwärzte Revision erstellen“; prüfen Sie die neue Revision und übergeben Sie sie dann.',
     loading: 'Kandidat wird geladen',
     unavailable: 'Die strukturierte Ansicht ist für diesen Kandidaten nicht verfügbar. Verwenden Sie „Übergeben“ oder „Ablehnen“.',
     read_failed: 'Der Kandidat konnte nicht gelesen werden.',
     retry: 'Erneut versuchen',
     nothing: 'In dieser Anfrage gibt es nichts zu schwärzen',
-    tree_label: 'Kandidat',
+    tree_label: 'Zu übergebende Daten',
+    tree_unverified: 'Jeder Schlüssel und jeder Wert in diesem Baum ist ungeprüfter Text des Agenten oder des Servers.',
     root: '(Wurzel)',
     expand: 'Aufklappen',
     collapse: 'Zuklappen',
@@ -219,9 +239,10 @@ export const approvals: Dict['approvals'] = {
     remove: 'Entfernen',
     remove_all: 'Alle Schwärzungen entfernen',
     remove_all_pending:
-      'Alle Schwärzungen dieser Revision werden entfernt. „Übergeben“ erzeugt eine Revision mit dem vollständigen Kandidaten.',
+      'Alle Schwärzungen dieser Revision werden entfernt. „Geschwärzte Revision erstellen“ erzeugt dann eine Revision mit den vollständigen Daten.',
     undo_remove_all: 'Schwärzungen behalten',
     selected: 'Ausgewählt',
+    selected_marker: 'ausgewählt',
     value: 'Wert',
     value_cut: (shown, total) =>
       `${formatNumber('de', shown)} von ${formatNumber('de', total)} Zeichen werden angezeigt`,
@@ -249,7 +270,7 @@ export const approvals: Dict['approvals'] = {
     flagged_heading: 'Diese Einträge haben keine Entsprechung und blockieren die Übergabe:',
     drop_flagged: 'Markierte Einträge entfernen',
     drop_flagged_note:
-      'Entfernt jeden markierten Eintrag; wo Einträge nicht zugeordnet werden können, wird ihre gesamte Liste entfernt, ebenso die Liste, die sie spiegelt. „Übergeben“ erzeugt dann eine neue Revision.',
+      'Entfernt jeden markierten Eintrag; wo Einträge nicht zugeordnet werden können, wird ihre gesamte Liste entfernt, ebenso die Liste, die sie spiegelt. „Geschwärzte Revision erstellen“ erzeugt dann eine neue Revision.',
     flagged_more: (n) => `und ${n} weitere markierte Einträge (die Entfernungen nennen alle)`,
     flagged_checking: 'Markierte Einträge werden gesucht',
     flagged_missing: 'Die markierten Einträge wurden nicht gefunden. Lehnen Sie diese Anfrage ab.',
@@ -257,9 +278,9 @@ export const approvals: Dict['approvals'] = {
       'Einige markierte Einträge sind nicht im Baum: Entfernen Sie sie dort oder lehnen Sie diese Anfrage ab.',
     single_bracket: 'Nur dieses Vorkommen wird für Text mit [ oder ] nicht angeboten: Maskieren Sie jedes Vorkommen.',
     single_repeated:
-      'Dieser Wert enthält den Text mehrfach, und Rust maskiert das erste: Maskieren Sie jedes Vorkommen oder wählen Sie mehr Text aus.',
+      'Dieser Wert enthält den Text mehrfach, und nur das erste Vorkommen würde maskiert: Maskieren Sie jedes Vorkommen oder wählen Sie mehr Text aus.',
     single_encoded:
-      'Dieser Wert enthält kodierten Text an einer Stelle, an der eine Maske stehen kann: Rust maskiert womöglich zuerst ein anderes Vorkommen. Maskieren Sie jedes Vorkommen.',
+      'Dieser Wert enthält kodierten Text an einer Stelle, an der eine Maske stehen kann, daher würde womöglich ein anderes Vorkommen maskiert. Maskieren Sie jedes Vorkommen.',
     already_in_round: 'Bereits in dieser Runde',
     already_applied: 'Bereits auf diese Revision angewendet',
     already_dropped: 'In dieser Runde bereits entfernt',
@@ -276,12 +297,13 @@ export const approvals: Dict['approvals'] = {
     other_occurrences: (n) => (n === 1 ? '1 weiteres Vorkommen bleibt' : `${n} weitere Vorkommen bleiben`),
     confirm_others: 'Trotzdem übergeben: Die anderen Vorkommen bleiben in dem, was der Agent erhält',
     released_bytes: (n) => `Übergebene Größe: ${formatNumber('de', n)} Bytes`,
-    release: 'Übergeben',
-    release_redacted_hint: '„Übergeben“ sendet diese Schwärzungen; die neue Revision wird danach zur Prüfung geöffnet.',
+    release: 'Geschwärzte Revision erstellen',
+    release_redacted_hint:
+      '„Geschwärzte Revision erstellen“ sendet diese Schwärzungen und öffnet die neue Revision. Prüfen Sie sie und übergeben Sie sie dann.',
     unsent:
-      'Nicht übergebene Schwärzungen: Übergeben Sie sie im Schwärzungsbereich oder entfernen Sie sie. Die übrigen Übergabe-Schaltflächen bleiben bis dahin deaktiviert.',
+      'Nicht übergebene Schwärzungen: Drücken Sie „Geschwärzte Revision erstellen“ auf der Registerkarte „Strukturiert“ oder entfernen Sie sie. Die übrigen Übergabe-Schaltflächen bleiben bis dahin deaktiviert.',
     applied: 'Schwärzungen angewendet: Die Anfrage hat eine neue Revision. Prüfen Sie sie und übergeben Sie sie dann.',
-    keys: 'Solange dieser Bereich den Fokus oder eine Auswahl hat, bewirkt Strg/Cmd+Umschalt+Eingabe hier nichts; verwenden Sie die Schaltfläche „Übergeben“',
+    keys: 'Solange dieser Bereich den Fokus oder eine Auswahl hat, bewirkt Strg/Cmd+Umschalt+Eingabe hier nichts; verwenden Sie die Schaltfläche „Geschwärzte Revision erstellen“.',
   },
   block_reason: {
     mask_still_occurs: 'ein maskierter Text kommt weiterhin vor',

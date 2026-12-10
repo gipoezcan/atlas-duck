@@ -156,9 +156,6 @@
   .server-header > .notice {
     margin-inline: var(--space-4);
   }
-  .server-notify {
-    padding: var(--space-4) var(--space-4) 0;
-  }
 }
 
 /* A page for a role the user lacks (UX review A5): a plain card, not an error. */
@@ -233,15 +230,7 @@
   }
 }
 
-/* The notification switch sits in the page column above the Approvals heading. */
-.server-notify {
-  max-width: var(--content-max);
-  margin: 0 auto;
-  padding: var(--space-4) var(--space-5) 0;
-}
-.server-notify:empty {
-  display: none;
-}
+/* The notification switch is in the Approvals heading row (App's `actions`, approvals.css). */
 
 /* UX review C4: the one-time key reveal, next to the form that made it. */
 .window .key-reveal {

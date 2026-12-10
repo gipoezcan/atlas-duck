@@ -280,7 +280,7 @@ pub const PREVIEW_CSS: &str = include_str!("../../../app/ui/public/preview.css")
 /// The CSP hash source of [`PREVIEW_CSS`]: sha256, base64. Written by `node ci/check-csp.mjs
 /// --write`, which also puts it into the main policy (`tauri.conf.json`); `ci/check-csp.mjs` and
 /// the app's `csp::tests` fail when it is not the hash of the embedded text.
-pub const PREVIEW_CSS_HASH: &str = "'sha256-QjDb0ujXyJk4o6e18x54ga50tEBTqHBD+DgAUfAsG7I='";
+pub const PREVIEW_CSS_HASH: &str = "'sha256-nLcossPGSOdj5xED/fUvjNNXeJkBMRRs2jQngbVE9RI='";
 
 /// How the document gets `preview.css`: the meta CSP's `style-src` source and the `<head>`
 /// element that carries it, which must change together.

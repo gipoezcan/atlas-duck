@@ -947,7 +947,7 @@ async fn pages_carry_the_csp_and_no_store() {
     );
     assert_eq!(
         crate::static_files::CSP,
-        "default-src 'self'; frame-src 'self'; script-src 'self'; style-src 'self' 'sha256-QjDb0ujXyJk4o6e18x54ga50tEBTqHBD+DgAUfAsG7I='; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+        "default-src 'self'; frame-src 'self'; script-src 'self'; style-src 'self' 'sha256-nLcossPGSOdj5xED/fUvjNNXeJkBMRRs2jQngbVE9RI='; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
     );
     // The preview frame inherits this policy: it must admit the hash of the embedded preview.css.
     {

@@ -33,6 +33,8 @@ class FakeEventSource {
   static instances: FakeEventSource[] = [];
   readonly url: string;
   closed = false;
+  /** `EventSource.readyState`; 2 is `CLOSED`. */
+  readyState = 0;
   listeners = new Map<string, Set<(e: MessageEvent<string>) => void>>();
   constructor(url: string) {
     this.url = url;
@@ -146,5 +148,48 @@ describe('httpTransport.listen', () => {
     expect(es?.closed).toBe(false);
     b();
     expect(es?.closed).toBe(true);
+  });
+
+  it('reports a dropped stream and its return, then refetches the queue', async () => {
+    const status = vi.fn();
+    const queue = vi.fn();
+    const a = await httpTransport.listen('stream_status', status, {});
+    const b = await httpTransport.listen('queue_changed', queue, {});
+    const es = FakeEventSource.instances[0];
+    es?.emit('open', '');
+    expect(status).not.toHaveBeenCalled();
+    es?.emit('error', '');
+    es?.emit('error', '');
+    expect(status).toHaveBeenCalledTimes(1);
+    expect(status).toHaveBeenLastCalledWith({ connected: false });
+    expect(queue).not.toHaveBeenCalled();
+    es?.emit('open', '');
+    expect(status).toHaveBeenLastCalledWith({ connected: true });
+    expect(queue).toHaveBeenCalledWith({});
+    a();
+    b();
+  });
+
+  it('opens a new stream 5 s after the browser closed one, while anything listens', async () => {
+    vi.useFakeTimers();
+    try {
+      const status = vi.fn();
+      const off = await httpTransport.listen('stream_status', status, {});
+      const first = FakeEventSource.instances[0];
+      if (first === undefined) throw new Error('no stream');
+      first.readyState = 2;
+      first.emit('error', '');
+      vi.advanceTimersByTime(4_999);
+      expect(FakeEventSource.instances).toHaveLength(1);
+      vi.advanceTimersByTime(1);
+      expect(first.closed).toBe(true);
+      expect(FakeEventSource.instances).toHaveLength(2);
+      FakeEventSource.instances[1]?.emit('open', '');
+      expect(status).toHaveBeenLastCalledWith({ connected: true });
+      off();
+      expect(FakeEventSource.instances[1]?.closed).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

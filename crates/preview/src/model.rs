@@ -22,7 +22,7 @@ pub const RAW_PAGE_BYTES: u64 = 256 * 1024;
 /// - `emoji-17.0`: `emojis` 0.9.0 README "Uses Unicode v17.0 emoji specification"
 ///   (`emojis::UNICODE_VERSION`).
 pub const PREVIEW_BUILDER_VERSION: &str =
-    concat!("pb2;render", "5", ";icu-", "17.0", ";emoji-", "17.0");
+    concat!("pb2;render", "6", ";icu-", "17.0", ";emoji-", "17.0");
 
 /// Each `renderN` with the FNV-1a 64 digest of what it renders: the goldens in
 /// `tests/golden/render` and `app/ui/public/preview.css` (`tests/render.rs` recomputes it and
@@ -47,6 +47,10 @@ pub const RENDER_VERSIONS: &[(&str, u64)] = &[
     // sequence or a `⟨U+XXXX⟩` escape, and nothing is written after such a cut (`cut_boundary`;
     // no golden cuts inside one, so only `tests/invisible.rs` notices a revert).
     ("render5", 0xc888_734b_35e9_df53),
+    // UX review (B3/B4): the stylesheet only. The facts table is placed after the preview's parts
+    // on screen (CSS `order`, the document order is unchanged), table rules are softer and the
+    // document follows the system's dark mode.
+    ("render6", 0x72b2_2c6b_4707_5fa9),
 ];
 
 /// `UpstreamError.error_messages_text` cap (bytes, including the trailing ellipsis).

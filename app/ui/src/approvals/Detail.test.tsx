@@ -13,6 +13,7 @@ import type {
   QueueItem,
   RawPage,
 } from '../shared/ipc/types';
+import { en } from '../shared/i18n/dict';
 import { Detail } from './Detail';
 import { INERT_MS } from './inert';
 
@@ -144,7 +145,8 @@ describe('Detail', () => {
       redactions: [{ preset: 'status_only' }],
     });
     // The consequence lines are fixed text with the status filled in.
-    expect(screen.getByText(/agent receives `failed` \(exit 6\), HTTP \d+, no text/)).toBeTruthy();
+    const captions = Array.from(document.querySelectorAll('.decision-caption')).map((c) => c.textContent ?? '');
+    expect(captions.some((c) => /agent receives failed \(exit 6\), HTTP \d+, no text/.test(c))).toBe(true);
   });
 
   it('i38_second_press_sends_the_displayed_revision', async () => {
@@ -208,7 +210,7 @@ describe('Detail', () => {
     await opened('jira_issue');
     mockedDecide.mockResolvedValue({ request_id: item.request_id, status: 'released' });
     fireEvent.click(screen.getByRole('button', { name: 'Release' }));
-    await screen.findByText('Decision recorded: released');
+    await screen.findByText(en.approvals.detail.outcome_released);
     expect(screen.queryByTitle('Preview')).toBeNull();
     expect(mockedPreview).toHaveBeenCalledTimes(1);
   });
@@ -219,12 +221,56 @@ describe('Detail', () => {
     await opened('write_requests');
     mockedDecide.mockResolvedValue({ request_id: item.request_id, status: 'pending' });
     fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
-    await screen.findByText('Decision recorded: approved');
+    await screen.findByText(en.approvals.detail.outcome_approved);
     expect(mockedDecide).toHaveBeenCalledTimes(1);
     expect(mockedDecide.mock.calls[0]?.[0]).toMatchObject({ decision: 'approve' });
     expect(mockedPreview).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.queryByTitle('Preview')).toBeNull();
+  });
+
+  it('a_decision_moves_focus_to_the_heading_and_hides_the_controls', async () => {
+    await opened('jira_issue');
+    mockedDecide.mockResolvedValue({ request_id: item.request_id, status: 'released' });
+    fireEvent.click(screen.getByRole('button', { name: 'Release' }));
+    await screen.findByText(en.approvals.detail.outcome_released);
+    const heading = screen.getByRole('heading', { level: 2 });
+    expect(document.activeElement).toBe(heading);
+    expect(screen.getByText(en.approvals.detail.decided_note)).toBeTruthy();
+    expect(screen.queryByRole('group', { name: 'Decision' })).toBeNull();
+    expect(screen.queryByRole('tablist')).toBeNull();
+  });
+
+  it('a_released_read_that_failed_says_the_agent_receives_the_error', async () => {
+    await opened('jira_issue');
+    mockedDecide.mockResolvedValue({ request_id: item.request_id, status: 'failed' });
+    fireEvent.click(screen.getByRole('button', { name: 'Release' }));
+    await screen.findByText(en.approvals.detail.outcome_released_error);
+  });
+
+  it('a_deny_says_the_agent_receives_the_reason', async () => {
+    await opened('jira_issue');
+    mockedDecide.mockResolvedValue({ request_id: item.request_id, status: 'denied' });
+    fireEvent.click(screen.getByRole('button', { name: 'Deny' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Reason for the agent' }), { target: { value: 'no' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send deny' }));
+    await screen.findByText(en.approvals.detail.outcome_denied);
+  });
+
+  it('review_focuses_and_scrolls_to_the_heading_that_names_the_request', async () => {
+    const scroll = vi.fn();
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scroll;
+    try {
+      await opened('jira_issue');
+      const heading = screen.getByRole('heading', { level: 2 });
+      expect(heading.textContent).toContain(item.op_id);
+      expect(document.activeElement).toBe(heading);
+      expect(scroll).toHaveBeenCalled();
+      expect(screen.getByRole('article', { name: heading.textContent ?? '' })).toBeTruthy();
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
   });
 
   it('m11_release_blocked_internal_banner_text', async () => {

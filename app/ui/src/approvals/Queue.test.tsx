@@ -16,7 +16,7 @@ import {
 } from '../shared/ipc/invoke';
 import type { Preview, QueueItem, RecentItem, StatusLine } from '../shared/ipc/types';
 import { App } from './App';
-import { Queue, sessionLabel } from './Queue';
+import { Queue, formatAge, sessionLabel } from './Queue';
 import { de, en } from '../shared/i18n/dict';
 
 vi.mock('../shared/ipc/invoke', () => ({
@@ -58,7 +58,12 @@ describe('Queue', () => {
     const bdi = screen.getByText(`\u201C${hostile}\u201D`);
     expect(bdi.tagName).toBe('BDI');
     // The badge comes before the text, inside the same agent-text wrapper.
-    const wrapper = bdi.parentElement as HTMLElement;
+    // One shared badge for the name and the reason: it sits in the group, before the bdi.
+    const wrapper = bdi.closest('.agent-text-group') as HTMLElement;
+    expect(wrapper).not.toBeNull();
+    expect(within(wrapper).getAllByText('unverified')).toHaveLength(1);
+    expect(bdi.parentElement?.classList.contains('agent-text')).toBe(true);
+    expect(within(bdi.parentElement as HTMLElement).queryByText('unverified')).toBeNull();
     const badge = within(wrapper).getByText('unverified');
     expect(badge.compareDocumentPosition(bdi) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     for (const text of ['jira.issue.get', 'work', 'PROJ-1', 'Read', '12 s']) {
@@ -210,6 +215,30 @@ describe('Queue', () => {
   });
 });
 
+describe('Queue ages and the current row', () => {
+  it('ages_move_on_every_30_s_without_a_reread', () => {
+    vi.useFakeTimers();
+    try {
+      render(<Queue items={[item({ age_s: 50, possible_duplicate_of: null })]} />);
+      const before = screen.getByText(formatAge(50, en));
+      expect(before).toBeTruthy();
+      act(() => {
+        vi.advanceTimersByTime(30_000);
+      });
+      expect(screen.getByText(formatAge(80, en))).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('the_row_shown_below_says_so', () => {
+    const one = item({ possible_duplicate_of: null });
+    render(<Queue items={[one]} selectedId={one.request_id} onOpen={() => undefined} />);
+    const button = screen.getByRole('button', { name: `${en.approvals.queue.reviewing} ${one.op_id} ${one.target_display}` });
+    expect(button.textContent).toContain(en.approvals.queue.reviewing);
+  });
+});
+
 describe('Approvals window', () => {
   const handlers = new Map<string, ((payload: unknown) => void)[]>();
 
@@ -226,6 +255,28 @@ describe('Approvals window', () => {
       .mockResolvedValue(statusFixture as StatusLine[]);
     vi.mocked(acknowledgeAttention).mockReset().mockResolvedValue(null);
     vi.mocked(previewFetch).mockReset();
+  });
+
+  it('shows_live_updates_paused_while_the_stream_is_down', async () => {
+    render(<App />);
+    await screen.findByRole('checkbox', { name: 'select jira.issue.get PROJ-1' });
+    expect(screen.queryByText(en.approvals.queue.live_paused)).toBeNull();
+    act(() => {
+      for (const h of handlers.get('stream_status') ?? []) h({ connected: false });
+    });
+    expect(screen.getByText(en.approvals.queue.live_paused)).toBeTruthy();
+    act(() => {
+      for (const h of handlers.get('stream_status') ?? []) h({ connected: true });
+    });
+    expect(screen.queryByText(en.approvals.queue.live_paused)).toBeNull();
+  });
+
+  it('an_empty_queue_says_how_requests_arrive_and_asks_for_no_selection', async () => {
+    vi.mocked(queueList).mockResolvedValue([]);
+    render(<App />);
+    expect(await screen.findByText(en.approvals.queue.empty_hint)).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 2, name: /Pending approvals/ })).toBeTruthy();
+    expect(screen.queryByText('Select a request to see its detail')).toBeNull();
   });
 
   it('auto_display_never_fetches_preview', async () => {

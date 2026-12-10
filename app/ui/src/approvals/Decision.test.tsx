@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { en } from '../shared/i18n/dict';
 import { decide, previewFetch, queueList } from '../shared/ipc/invoke';
 import type { PreviewFetchResponse, QueueItem } from '../shared/ipc/types';
 import { Detail } from './Detail';
@@ -262,13 +263,18 @@ describe('chord and screen reader hints (spec 5.6, PD-91)', () => {
     expect(release).not.toBeNull();
     expect(statusOnly).not.toBeNull();
     for (const b of [release, statusOnly]) {
-      expect(describedBy(b)).toBe('Ctrl/Cmd+Shift+Enter: approve or release');
+      // The caption comes first, the legend second.
+      const ids = (b?.getAttribute('aria-describedby') ?? '').split(' ');
+      expect(ids).toHaveLength(2);
+      expect(document.getElementById(ids[0] ?? '')?.className).toBe('decision-caption');
+      expect(document.getElementById(ids[1] ?? '')?.textContent).toBe(en.approvals.keyboard.approve);
     }
     expect(release?.getAttribute('aria-keyshortcuts')).toBe('Control+Shift+Enter Meta+Shift+Enter');
     expect(statusOnly?.hasAttribute('aria-keyshortcuts')).toBe(false);
-    // A visible marker next to the one the chord runs.
-    expect(release?.nextElementSibling?.textContent).toBe('(runs this action)');
-    expect(statusOnly?.nextElementSibling?.textContent ?? '').not.toContain('runs this action');
+    // Only the first positive is the primary button.
+    expect(release?.classList.contains('primary')).toBe(true);
+    expect(statusOnly?.classList.contains('primary')).toBe(false);
+    expect(statusOnly?.classList.contains('secondary')).toBe(true);
   });
 
   it('a_single_action_card_has_no_chord_marker', async () => {
@@ -400,7 +406,7 @@ describe('deny flow (PD-70)', () => {
     await flush();
     expect(screen.queryByRole('group', { name: 'Deny this request' })).toBeNull();
     expect(mockedDecide).not.toHaveBeenCalled();
-    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Request detail' }));
+    expect(document.activeElement).toBe(screen.getByRole('heading', { level: 2, name: /jira\.issue\.create/ }));
   });
 
   it('the_keyboard_legend_names_the_chords', async () => {
@@ -409,7 +415,7 @@ describe('deny flow (PD-70)', () => {
     await flush();
     const legend = screen.getByRole('list', { name: 'Keyboard' });
     expect(within(legend).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
-      'Ctrl/Cmd+Shift+Enter: approve or release',
+      en.approvals.keyboard.approve,
       'Ctrl/Cmd+Shift+D: deny',
       'Ctrl/Cmd+Shift+Down / Up: next / previous request',
     ]);

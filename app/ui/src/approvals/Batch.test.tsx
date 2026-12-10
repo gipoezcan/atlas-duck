@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { en } from '../shared/i18n/dict';
 import queueFixture from '../shared/ipc/fixtures/queue_item.json';
 import { decide, decideBatch, denyBatch, denySession, previewFetch, queueList } from '../shared/ipc/invoke';
 import type { QueueItem } from '../shared/ipc/types';
@@ -122,7 +123,8 @@ describe('batch approve and release', () => {
     // Only flagged rows: nothing eligible, disabled.
     v.update([flagged, similar], [flagged, similar]);
     advance(INERT_MS);
-    expect(review(0).disabled).toBe(true);
+    // (the label counts the selected items when none is eligible)
+    expect(review(2).disabled).toBe(true);
 
     // Opened, approvable and unflagged: enabled once the inert period passed.
     v.update([A], [A]);
@@ -389,7 +391,7 @@ describe('batch approve and release', () => {
     const status = screen.getAllByRole('status').find((s) => s.textContent?.includes('2 decided')) as HTMLElement;
     const lines = within(status).getAllByRole('listitem').map((li) => li.textContent);
     expect(lines).toEqual([
-      'jira.issue.get T-req_a: Decision recorded: approved',
+      `jira.issue.get T-req_a: ${en.approvals.detail.decided}: ${en.approvals.detail.decided_approved}`,
       'jira.issue.create T-req_b: released',
     ]);
     // Negative control: the raw status is not shown for the pending one.
@@ -480,7 +482,7 @@ describe('batch deny and deny all from a session', () => {
     // Session B is the second one.
     fireEvent.click(within(sessionGroups[1] as HTMLElement).getByRole('button', { name: 'Deny all pending from this session' }));
     // The text says "all pending": no fixed count.
-    expect(screen.getByRole('group', { name: 'Deny all pending requests from this session' }).textContent).toContain(
+    expect(screen.getByRole('group', { name: en.approvals.batch.deny_session_title(1) }).textContent).toContain(
       'every request of the session that is waiting for a decision when you press the button',
     );
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'wrong session' } });
@@ -565,7 +567,7 @@ describe('batch deny and deny all from a session', () => {
   it('the_session_deny_text_says_what_it_skips', () => {
     view([A], [A]);
     fireEvent.click(button('Deny all pending from this session'));
-    const text = screen.getByRole('group', { name: 'Deny all pending requests from this session' }).textContent;
+    const text = screen.getByRole('group', { name: en.approvals.batch.deny_session_title(1) }).textContent;
     expect(text).toContain('waiting for a decision when you press the button');
     expect(text).toContain('still being fetched or enriched are skipped');
   });

@@ -2182,14 +2182,18 @@ fn amp_8203_literal() {
 
 /// M8 T18: the script documents are `render5`, the next part after M7's `render4` (M8 plan Δ5).
 /// The M7 merge put `render4` before `render5` and re-pinned `render5` over the union of the
-/// goldens (the entry was unmerged and unpushed then).
+/// goldens (the entry was unmerged and unpushed then). `render6` is the UX review's stylesheet
+/// (the facts table placed last on screen, softer table rules, dark mode); the documents are
+/// otherwise unchanged.
 #[test]
-fn render_version_is_render5() {
-    assert_eq!(PREVIEW_BUILDER_VERSION, "pb2;render5;icu-17.0;emoji-17.0");
+fn render_version_is_render6() {
+    assert_eq!(PREVIEW_BUILDER_VERSION, "pb2;render6;icu-17.0;emoji-17.0");
     let names: Vec<&str> = RENDER_VERSIONS.iter().map(|(n, _)| *n).collect();
     assert_eq!(
         names,
-        ["render1", "render2", "render3", "render4", "render5"]
+        [
+            "render1", "render2", "render3", "render4", "render5", "render6"
+        ]
     );
     // Every M6 entry and M7's `render4` are pinned (T8 review m-8: "never edit an entry").
     assert_eq!(RENDER_VERSIONS[0], ("render1", 0x50e0_b962_fa25_e8fa));

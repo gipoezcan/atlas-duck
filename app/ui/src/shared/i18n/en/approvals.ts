@@ -38,7 +38,8 @@ export const approvals = {
     deny_selected: 'Deny selected',
     deny_session: 'Deny all pending from this session',
     deny_selected_title: (n: number) => `Deny the ${n} selected request${n === 1 ? '' : 's'}`,
-    deny_session_title: 'Deny all pending requests from this session',
+    deny_session_title: (n: number) =>
+      n === 1 ? 'Deny the 1 pending request from this session' : `Deny all ${n} pending requests from this session`,
     deny_session_note:
       'This denies every request of the session that is waiting for a decision when you press the button, including ones not shown here. Requests still being fetched or enriched are skipped and will appear afterwards.',
     deny_reason: 'Reason for the agent',
@@ -74,7 +75,11 @@ export const approvals = {
     target_param_edit: 'its target cannot be edited (decide it individually)',
   },
   batch_failure_unknown: 'rejected',
-  /** spec 5.6 (verbatim): the fixed-width badge before every agent-supplied string. */
+  /**
+   * spec 5.6 (verbatim): the fixed-width badge. It comes once before each group of agent strings
+   * (AgentTextGroup) and before each lone string; every string is still quoted, bidi-isolated and
+   * carries its own unusual-characters flag (ADR 0007).
+   */
   unverified: 'unverified',
   /** spec 5.6 / 3.3 (verbatim): shown when the classifier flagged the agent's text. */
   unusual_characters: 'unusual characters',
@@ -82,6 +87,14 @@ export const approvals = {
   queue: {
     heading: 'Pending approvals',
     empty: 'No pending requests',
+    /** The empty queue's next step (the desktop app; the server page passes its own). */
+    empty_hint: 'Requests appear here when a connected agent asks to read or change something in Jira or Confluence.',
+    /** The heading's count of pending requests. */
+    count: (n: number) => `${n} pending`,
+    /** Under a queue that scrolls: the list holds more rows than it shows. */
+    scroll_hint: (n: number) => `The list scrolls: ${n} requests in total.`,
+    /** The live event stream dropped (server mode); the page reconnects on its own. */
+    live_paused: 'Live updates paused. Reconnecting…',
     no_reason: 'no reason given',
     stale: 'stale',
     caution: 'caution',
@@ -90,6 +103,8 @@ export const approvals = {
     select_session: 'select all from session',
     select_item: 'select',
     open: 'Review',
+    /** The Review button of the row whose detail is shown. */
+    reviewing: 'Shown below',
     session: 'Session',
     of_session: 'session',
     load_failed: 'Could not load the queue',
@@ -123,6 +138,12 @@ export const approvals = {
   /** spec 5.6 (verbatim) and plan text (Task 13): the Recently decided list. */
   recent: {
     heading: 'Recently decided (24 h)',
+    /** "5 min ago"; the exact time is the tooltip. */
+    ago: (seconds: number) => {
+      if (seconds < 60) return 'just now';
+      if (seconds < 3600) return `${Math.floor(seconds / 60)} min ago`;
+      return `${Math.floor(seconds / 3600)} h ago`;
+    },
     needs_attention: 'Needs attention',
     acknowledge: 'Acknowledge',
     acknowledge_all: 'Acknowledge all',
@@ -135,8 +156,11 @@ export const approvals = {
   detail: {
     heading: 'Request detail',
     select_prompt: 'Select a request to see its detail',
+    /** The detail of a request that is no longer pending: nothing more can be opened or decided. */
+    decided_note: 'This request is decided. Nothing more to open or decide here.',
+    gone_note: 'This request is no longer pending. Nothing more to open or decide here.',
     open: 'Open preview',
-    not_opened: 'The preview is not open. Open it to see what would be released or sent.',
+    not_opened: 'The preview is not open. Press “Open preview” above to see what would be released or sent.',
     loading: 'Loading the preview',
     load_failed: 'Could not load the preview',
     tabs_label: 'Detail tabs',
@@ -157,6 +181,11 @@ export const approvals = {
     decided: 'Decision recorded',
     /** A write's approval, answered `pending` until the write starts (its stale check runs first). */
     decided_approved: 'approved',
+    /** The sentence after a decision, by what was decided (the status alone reads like a fault of the user's action). */
+    outcome_approved: 'Approved. The write runs now; its result appears under “Recently decided”.',
+    outcome_released: 'Released. The agent receives the result.',
+    outcome_released_error: 'Released. The agent receives the error (status “failed”).',
+    outcome_denied: 'Denied. The agent receives your reason.',
     /** spec 6.3 (verbatim): the consequence lines next to the upstream error card actions. */
     consequence_release: 'agent receives `failed` (exit 6), HTTP <status> + the text below',
     consequence_status_only: 'agent receives `failed` (exit 6), HTTP <status>, no text',
@@ -167,10 +196,9 @@ export const approvals = {
   /** plan text (PD-91): the keyboard legend of the decision bar. */
   keyboard: {
     legend_label: 'Keyboard',
-    approve: 'Ctrl/Cmd+Shift+Enter: approve or release',
+    approve: 'Ctrl/Cmd+Shift+Enter: approve or release (the first button)',
     deny: 'Ctrl/Cmd+Shift+D: deny',
     navigate: 'Ctrl/Cmd+Shift+Down / Up: next / previous request',
-    chord_runs: 'runs this action',
   },
   /** spec 5.6 (Enter submits, Esc cancels), plan text (Task 15, PD-70): the deny reason field and its hint offers. */
   deny: {
@@ -193,12 +221,15 @@ export const approvals = {
   edit: {
     label: 'Edit before approving',
     intro:
-      'An edit makes a new revision of this request. Open the new revision and approve it as a second step.',
+      '“Create revised request” makes a new revision of this request with your changes. Open that revision and approve it as a second step.',
     params: 'Parameters',
     missing: 'Missing required fields',
     /** plan text, verbatim: next to every target and baseline input. */
     read_only: 'read-only: deny to retarget',
     required: 'required',
+    optional: 'optional',
+    /** A required field the user cleared: the local hint, Rust stays the judge. */
+    required_missing: 'This field is required',
     choice_none: '(none)',
     as_json: (label: string) => `Enter ${label} as JSON`,
     none: '(none)',
@@ -206,27 +237,29 @@ export const approvals = {
     json_invalid: 'Not valid JSON',
     integer_invalid: 'Not a whole number',
     number_invalid: 'Not a number',
-    submit: 'Edit & approve',
+    submit: 'Create revised request',
     reset: 'Reset edits',
     nothing_to_send: 'Change a field to send an edit',
     rejected: 'The edit was refused:',
     rejected_plain: 'The edit was refused',
     applied:
       'Edit applied: the request has a new revision. Open its preview to review it, then approve it.',
-    unsent: 'Unsent edits: send them with Edit & approve, or reset them. Approve stays off until then.',
+    unsent: 'Unsent edits: send them with “Create revised request”, or reset them. Approve stays off until then.',
     keys: 'In these fields Ctrl/Cmd+Shift+Down / Up select text and do not change the request',
   },
   /** spec 5.3 (verbatim where quoted) and plan text (Task 17): the read redaction panel. */
   redaction: {
     label: 'Redact before releasing',
     intro:
-      'Redactions make a new revision of this request. Release sends them; open the new revision, review it, then release it.',
+      'Redactions make a new revision of this request. Build them below, then press “Create redacted revision”; review the new revision, then release it.',
     loading: 'Loading the candidate',
     unavailable: 'The structured view is not available for this candidate. Use Release or Deny.',
     read_failed: 'Could not read the candidate.',
     retry: 'Try again',
     nothing: 'Nothing to redact in this request',
-    tree_label: 'Candidate',
+    tree_label: 'Data to release',
+    /** One "unverified" mark for the whole tree instead of one per key and value. */
+    tree_unverified: 'Every key and value in this tree is unverified text from the agent or the server.',
     root: '(root)',
     expand: 'Expand',
     collapse: 'Collapse',
@@ -238,9 +271,11 @@ export const approvals = {
     remove: 'Remove',
     remove_all: 'Remove all redactions',
     remove_all_pending:
-      'All redactions of this revision will be removed. Release makes a revision with the full candidate.',
+      'All redactions of this revision will be removed. “Create redacted revision” then makes a revision with the full data.',
     undo_remove_all: 'Keep the redactions',
     selected: 'Selected',
+    /** The row the selected-value pane below belongs to. */
+    selected_marker: 'selected',
     value: 'Value',
     value_cut: (shown: number, total: number) =>
       `Showing ${formatNumber('en', shown)} of ${formatNumber('en', total)} characters`,
@@ -270,16 +305,16 @@ export const approvals = {
     flagged_heading: 'These entries have no counterpart and block the release:',
     drop_flagged: 'Drop the flagged items',
     drop_flagged_note:
-      'Drops each flagged entry; where entries cannot be matched, their whole list is dropped, and so is the list it mirrors. Release then makes a new revision.',
+      'Drops each flagged entry; where entries cannot be matched, their whole list is dropped, and so is the list it mirrors. “Create redacted revision” then makes a new revision.',
     flagged_more: (n: number) => `and ${n} more flagged entries (the drops name all of them)`,
     flagged_checking: 'Looking for the flagged items',
     flagged_missing: 'Could not find the flagged items. Deny this request.',
     flagged_unresolved: 'Some flagged entries are not in the tree: drop them there, or deny this request.',
     single_bracket: 'Only this occurrence is not offered for a text with [ or ]: mask every occurrence.',
     single_repeated:
-      'This value holds the text more than once and Rust masks the first: mask every occurrence, or select more text.',
+      'This value holds the text more than once and only the first one would be masked: mask every occurrence, or select more text.',
     single_encoded:
-      'This value holds encoded text where a mask can stand: Rust may mask another occurrence first. Mask every occurrence.',
+      'This value holds encoded text where a mask can stand, so another occurrence might be masked instead. Mask every occurrence.',
     already_in_round: 'Already in this round',
     already_applied: 'Already applied to this revision',
     already_dropped: 'Already dropped in this round',
@@ -298,13 +333,14 @@ export const approvals = {
       n === 1 ? '1 other occurrence remains' : `${n} other occurrences remain`,
     confirm_others: 'Release anyway: the other occurrences stay in what the agent receives',
     released_bytes: (n: number) => `Released size: ${formatNumber('en', n)} bytes`,
-    release: 'Release',
-    release_redacted_hint: 'Release sends these redactions; the new revision is then opened for review.',
+    release: 'Create redacted revision',
+    release_redacted_hint:
+      '“Create redacted revision” sends these redactions and opens the new revision. Review it, then release it.',
     unsent:
-      'Unreleased redactions: release them from the redaction panel, or remove them. The other release controls stay off until then.',
+      'Unreleased redactions: press “Create redacted revision” in the Structured tab, or remove them. The other release controls stay off until then.',
     applied:
       'Redactions applied: the request has a new revision. Review it, then release it.',
-    keys: 'While this panel has focus or a selection, Ctrl/Cmd+Shift+Enter does nothing here; use the Release button',
+    keys: 'While this panel has focus or a selection, Ctrl/Cmd+Shift+Enter does nothing here; use the “Create redacted revision” button.',
   },
   /** spec 5.3 / C.7: why a release is blocked, by `BlockReason.reason`. */
   block_reason: {

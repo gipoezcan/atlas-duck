@@ -222,6 +222,11 @@ export const server = {
     enable: 'Enable notifications',
     enabled: 'Notifications are on.',
     denied: 'Notifications are blocked in this browser.',
+    /** The empty queue's next step on the server: how requests arrive. */
+    empty_hint:
+      'Requests appear here when an agent you connected with one of your API keys or as a connected app asks to read or change something.',
+    api_keys: 'Manage API keys',
+    connect_help: 'How to connect an agent (opens the guide)',
   },
   /** PD-207: fixed title; the body is the registry op id, never agent text. */
   notify: {

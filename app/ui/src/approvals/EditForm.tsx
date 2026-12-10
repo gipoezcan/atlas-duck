@@ -104,7 +104,9 @@ export function buildEdits(form: EditFormModel, drafts: Drafts, t: Dict = en): B
     const original = initialText(input);
     if (d.text === original) continue;
     if (d.text === '') {
-      remove.push(input.path);
+      // A cleared required field is said here, next to it (B8); Rust would refuse the edit anyway.
+      if (input.required) errors[input.path] = t.approvals.edit.required_missing;
+      else remove.push(input.path);
       continue;
     }
     switch (kind.kind) {
@@ -121,7 +123,10 @@ export function buildEdits(form: EditFormModel, drafts: Drafts, t: Dict = en): B
       case 'json': {
         // Blank text is a clear of the original value, or no change when there was none.
         if (d.text.trim() === '') {
-          if (original !== '') remove.push(input.path);
+          if (original !== '') {
+            if (input.required) errors[input.path] = t.approvals.edit.required_missing;
+            else remove.push(input.path);
+          }
           break;
         }
         readJsonInto(d.text);
@@ -155,6 +160,18 @@ function sameJson(a: unknown, b: unknown): boolean {
   );
 }
 
+/**
+ * A field's label for a person (B8): Rust's label as it is, or, when it is a bare schema key
+ * (`body_format`), the key in words ("Body format"). `key` is the raw key to show beside it, when
+ * the words are more than the key with a capital letter.
+ */
+export function fieldLabel(label: string): { text: string; key: string | null } {
+  if (!/^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/.test(label)) return { text: label, key: null };
+  const words = label.replace(/_/g, ' ');
+  const text = words.charAt(0).toUpperCase() + words.slice(1);
+  return { text, key: label.includes('_') ? label : null };
+}
+
 interface EditFormProps {
   form: EditFormModel;
   drafts: Drafts;
@@ -169,7 +186,7 @@ interface EditFormProps {
 
 /**
  * The Structured tab of a write (spec 5.4 step 4): one input per entry of `Preview.edit_form`, as
- * Rust built it. Targets and baselines are shown disabled. "Edit & approve" sends the changes as
+ * Rust built it. Targets and baselines are shown disabled. "Create revised request" sends the changes as
  * `edits`; the answer is a new revision that must be opened and approved separately (PD-20). Agent
  * text is only ever a control's value or inside `AgentText`; nothing here is markup.
  */
@@ -186,12 +203,25 @@ export function EditForm({ form, drafts, onDraft, onReset, onSubmit, canSubmit, 
     const hintId = `${id}-hint`;
     const d = draftOf(input, drafts);
     const set = (patch: Partial<Draft>) => onDraft(input.path, { ...d, ...patch });
+    const named = fieldLabel(input.label);
+    // The label in words, the raw key beside it, and whether the field must be filled. Read-only
+    // fields say why on a line of their own (`readOnly` below), not crammed into the label.
     const marks = (
       <>
-        {input.required ? <span className="required"> ({t.approvals.edit.required})</span> : null}
-        {input.read_only ? <span className="read-only"> ({t.approvals.edit.read_only})</span> : null}
+        {named.key === null ? null : (
+          <>
+            {' '}
+            <code className="field-key">{named.key}</code>
+          </>
+        )}
+        {input.read_only ? null : input.required ? (
+          <span className="required"> ({t.approvals.edit.required})</span>
+        ) : (
+          <span className="optional"> ({t.approvals.edit.optional})</span>
+        )}
       </>
     );
+    const readOnly = <span className="field-hint read-only">{t.approvals.edit.read_only}</span>;
     const entry = { [EDIT_ENTRY_ATTR]: '' };
     const error = built.errors[input.path];
     // The live region stays in the DOM, so a message added later is announced.
@@ -211,7 +241,7 @@ export function EditForm({ form, drafts, onDraft, onReset, onSubmit, canSubmit, 
       return (
         <div className="field" key={input.path} role="group" aria-labelledby={labelId}>
           <span id={labelId} className="field-label">
-            {input.label}
+            {named.text}
             {marks}
           </span>{' '}
           {input.value === null || text === undefined ? (
@@ -219,6 +249,7 @@ export function EditForm({ form, drafts, onDraft, onReset, onSubmit, canSubmit, 
           ) : (
             <AgentText value={text} unusual={unusual(text)} />
           )}
+          {readOnly}
         </div>
       );
     }
@@ -226,7 +257,7 @@ export function EditForm({ form, drafts, onDraft, onReset, onSubmit, canSubmit, 
       return (
         <fieldset className="field" key={input.path}>
           <legend>
-            {input.label}
+            {named.text}
             {marks}
           </legend>
           {kind.allowed_values.map((label, i) => (
@@ -246,7 +277,7 @@ export function EditForm({ form, drafts, onDraft, onReset, onSubmit, canSubmit, 
               {label}
             </label>
           ))}
-          <AsJson id={`${id}-json`} label={input.label} on={d.asJson} onChange={(on) => set({ asJson: on, text: '' })} />
+          <AsJson id={`${id}-json`} label={named.text} on={d.asJson} onChange={(on) => set({ asJson: on, text: '' })} />
         </fieldset>
       );
     }
@@ -282,6 +313,7 @@ export function EditForm({ form, drafts, onDraft, onReset, onSubmit, canSubmit, 
           {...entry}
           value={d.text}
           aria-required={required}
+          aria-invalid={error !== undefined}
           aria-describedby={hintId}
           onChange={(e) => set({ text: e.target.value })}
         />
@@ -316,13 +348,13 @@ export function EditForm({ form, drafts, onDraft, onReset, onSubmit, canSubmit, 
     return (
       <div className="field" key={input.path}>
         <label htmlFor={id}>
-          {input.label}
+          {named.text}
           {marks}
         </label>
         {control}
         {kind.kind === 'json' || (kind.kind === 'choice' && d.asJson) ? null : hint}
         {kind.kind === 'choice' ? (
-          <AsJson id={`${id}-json`} label={input.label} on={d.asJson} onChange={(on) => set({ asJson: on, text: '' })} />
+          <AsJson id={`${id}-json`} label={named.text} on={d.asJson} onChange={(on) => set({ asJson: on, text: '' })} />
         ) : null}
       </div>
     );

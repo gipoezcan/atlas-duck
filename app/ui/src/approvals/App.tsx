@@ -73,12 +73,27 @@ const STATUS_EVENTS = ['status_banner', 'needs_attention_changed'] as const;
 export interface AppProps {
   /** Replaces the desktop header (server mode passes its own, PD-219). */
   header?: ReactNode;
+  /** Controls next to the page heading (server mode: the notification switch). */
+  actions?: ReactNode;
+  /** What an empty queue says next (server mode: API keys and the guide). */
+  emptyHint?: ReactNode;
   /** Opens this request once the queue holds it (the server's `?item=` deep link, SM-5.3). */
   openId?: string | null;
 }
 
-export function App({ header, openId = null }: AppProps = {}) {
+/** The live event stream's state (server mode: `stream_status` from the HTTP transport; never sent on desktop). */
+function useStreamLive(): boolean {
+  const [live, setLive] = useState(true);
+  useEffect(() => {
+    const off = on<{ connected?: unknown }>('stream_status', (p) => setLive(p.connected !== false));
+    return () => void off.then((f) => f()).catch(() => undefined);
+  }, []);
+  return live;
+}
+
+export function App({ header, actions, emptyHint, openId = null }: AppProps = {}) {
   const t = useText();
+  const live = useStreamLive();
   const queue = useReloaded<QueueItem[]>(queueList, QUEUE_EVENTS);
   const recent = useReloaded<RecentItem[]>(recentList, RECENT_EVENTS);
   const status = useReloaded<StatusLine[]>(appStatus, STATUS_EVENTS);
@@ -164,9 +179,16 @@ export function App({ header, openId = null }: AppProps = {}) {
     <WindowInertContext.Provider value={inert}>
       {header ?? <Header lines={status.value ?? []} />}
       <main id="main" tabIndex={-1} className="window window-approvals">
-        <h1 ref={heading} tabIndex={-1}>
-          {t.approvals.window_titles.approvals}
-        </h1>
+        <div className="page-header">
+          <h1 ref={heading} tabIndex={-1}>
+            {t.approvals.window_titles.approvals}
+          </h1>
+          {actions === undefined ? null : <div className="page-header-actions">{actions}</div>}
+        </div>
+        {/* In the DOM from the start, so the text put in later is announced. */}
+        <p role="status" className="live-status">
+          {live ? '' : t.approvals.queue.live_paused}
+        </p>
         {queue.failed ? <p role="alert">{t.approvals.queue.load_failed}</p> : null}
         {queue.value !== null ? (
           <Queue
@@ -174,20 +196,16 @@ export function App({ header, openId = null }: AppProps = {}) {
             onSelectionChange={setSelectedIds}
             onOpen={onOpen}
             selectedId={selected?.item.request_id ?? null}
+            emptyHint={emptyHint}
           />
         ) : queue.failed ? null : (
           <p role="status">{t.approvals.queue.loading}</p>
         )}
-        {queue.value !== null ? (
-          <Batch
-            items={queue.value}
-            selectedIds={selectedIds}
-            unsentId={unsentId}
-            onEngagedChange={onBatchEngaged}
-          />
-        ) : null}
         {selected === null || shownItem === undefined ? (
-          <p>{t.approvals.detail.select_prompt}</p>
+          // An empty queue has nothing to select: its own empty state says what comes next.
+          queue.value === null || queue.value.length === 0 ? null : (
+            <p className="select-prompt">{t.approvals.detail.select_prompt}</p>
+          )
         ) : (
           <Detail
             key={selected.item.request_id}
@@ -204,6 +222,15 @@ export function App({ header, openId = null }: AppProps = {}) {
         ) : recent.failed ? null : (
           <p role="status">{t.approvals.recent.loading}</p>
         )}
+        {/* Last in the page and sticky at the bottom of the viewport: ticking a row never pushes the detail down. */}
+        {queue.value !== null ? (
+          <Batch
+            items={queue.value}
+            selectedIds={selectedIds}
+            unsentId={unsentId}
+            onEngagedChange={onBatchEngaged}
+          />
+        ) : null}
       </main>
     </WindowInertContext.Provider>
   );
