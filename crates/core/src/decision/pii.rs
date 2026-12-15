@@ -25,7 +25,7 @@ use crate::lifecycle::model::{Event, ReleaseItem, is_pending};
 use crate::pii::plan::{self, Chunk};
 use crate::pii::{DEADLINE, PiiDetector, PiiError};
 use crate::redact::{BlockReason, RedactionOp};
-use crate::rules::ByRule;
+use crate::rules::{ByRule, Target};
 
 pub(super) async fn auto_release(
     engine: &Arc<Engine>,
@@ -85,18 +85,24 @@ pub(super) async fn auto_release(
             return Err(DecisionError::NotDecidable);
         }
     };
-    let note = json!({"detector": detector_name, "masked_texts": texts.len()});
+    // The rule's own target key is not personal data (`plan::drop_non_personal`).
+    let target_key = match &by.rule.target {
+        Target::JiraProject(k) | Target::ConfluenceSpace(k) => k.clone(),
+    };
     // Crafted content can make the plan step expensive (bounded, but still CPU): never on a
     // runtime worker.
     let planned = tokio::task::spawn_blocking(move || {
+        let texts = plan::drop_non_personal(texts, &merge_value, Some(&target_key));
+        let kept = texts.len();
         let values = plan::string_values(&merge_value);
-        plan::try_mask_ops(texts, &values)
+        plan::try_mask_ops(texts, &values).map(|ops| (kept, ops))
     })
     .await;
-    let Ok(Some(ops)) = planned else {
+    let Ok(Some((kept, ops))) = planned else {
         tracing::warn!(event = "pii_merge_incomplete");
         return Err(DecisionError::NotDecidable);
     };
+    let note = json!({"detector": detector_name, "masked_texts": kept});
     // The rules may have changed during the detection (a removed allow rule, a new deny rule):
     // the decision was made under the old set, so a person decides now (fail closed).
     rules_unchanged(engine, &by)?;

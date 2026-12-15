@@ -392,6 +392,108 @@ fn slice_chars(s: &str, from: usize, to: usize) -> &str {
 }
 
 /// `^[A-Z][A-Z0-9_]+-[0-9]+$`: a Jira issue key.
+/// The detected texts without those that are not personal data whatever the model says. Measured
+/// on a Confluence release page (2026-12-15), 35 of 53 detected texts were version numbers,
+/// content ids, the space key and the space type; masked everywhere they made the page useless
+/// and the masking expensive. Left out:
+///
+/// - version numbers ([`is_version`]);
+/// - the key of the rule's own target (`target_key`, a project or space key, ASCII
+///   case-insensitive): the user's rule names it, and keys are identifiers the rules work on,
+///   like the issue keys [`Chunk::entity_texts`] leaves out. Never a personal space key (`~name`
+///   holds a user name);
+/// - ASCII digits that are the whole value of an `id` field anywhere in `candidate` (a content
+///   or entity id);
+/// - the whole value of a `type` field that is one lower-case ASCII word (an enum such as
+///   `page`, `global` or `known`).
+///
+/// Each rule needs the whole text to have that shape, so a text with a name in it always stays.
+pub fn drop_non_personal(
+    texts: BTreeSet<String>,
+    candidate: &Value,
+    target_key: Option<&str>,
+) -> BTreeSet<String> {
+    let mut ids: HashSet<String> = HashSet::new();
+    let mut types: HashSet<&str> = HashSet::new();
+    field_values(candidate, &mut ids, &mut types);
+    let target_key = target_key.filter(|k| !k.starts_with('~'));
+    texts
+        .into_iter()
+        .filter(|t| {
+            !(is_version(t)
+                || target_key.is_some_and(|k| t.eq_ignore_ascii_case(k))
+                || ids.contains(t.as_str())
+                || types.contains(t.as_str()))
+        })
+        .collect()
+}
+
+/// The digit-only values of `id` fields (string or number) and the one-word lower-case values of
+/// `type` fields, anywhere in `v` (field names ASCII case-insensitive).
+fn field_values<'a>(v: &'a Value, ids: &mut HashSet<String>, types: &mut HashSet<&'a str>) {
+    match v {
+        Value::Object(map) => {
+            for (k, x) in map {
+                if k.eq_ignore_ascii_case("id") {
+                    let digits = match x {
+                        Value::String(s) => Some(s.clone()),
+                        Value::Number(n) => Some(n.to_string()),
+                        _ => None,
+                    };
+                    if let Some(d) =
+                        digits.filter(|d| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit()))
+                    {
+                        ids.insert(d);
+                    }
+                } else if k.eq_ignore_ascii_case("type")
+                    && let Value::String(s) = x
+                    && is_enum_word(s)
+                {
+                    types.insert(s.as_str());
+                }
+                field_values(x, ids, types);
+            }
+        }
+        Value::Array(items) => items.iter().for_each(|x| field_values(x, ids, types)),
+        _ => {}
+    }
+}
+
+/// One lower-case ASCII word of at most 32 bytes (`_` and `-` inside): an enum value.
+fn is_enum_word(s: &str) -> bool {
+    let mut b = s.bytes();
+    s.len() <= 32
+        && b.next().is_some_and(|c| c.is_ascii_lowercase())
+        && b.all(|c| c.is_ascii_lowercase() || c == b'_' || c == b'-')
+}
+
+/// A version number: an optional `v`, then 2 or 3 dot-separated groups of 1 to 3 ASCII digits,
+/// at most 7 digits in all. Never a shape that is also personal: 4 groups are an IPv4 address,
+/// more digits a phone number written with dots, and a day.month.year with a 2- or 4-digit year
+/// (`18.2.13`, `1.12.1985`) could be a birth date, so those stay masked.
+fn is_version(t: &str) -> bool {
+    let body = t.strip_prefix(['v', 'V']).unwrap_or(t);
+    let groups: Vec<&str> = body.split('.').collect();
+    if !(2..=3).contains(&groups.len())
+        || groups
+            .iter()
+            .any(|g| g.is_empty() || g.len() > 3 || !g.bytes().all(|b| b.is_ascii_digit()))
+        || groups.iter().map(|g| g.len()).sum::<usize>() > 7
+    {
+        return false;
+    }
+    !is_date(&groups)
+}
+
+/// Day, month and a 2- or 4-digit year (`d.m.yy`, `d.m.yyyy`; the groups are digits).
+fn is_date(groups: &[&str]) -> bool {
+    let [d, m, y] = groups else {
+        return false;
+    };
+    let num = |g: &str| g.parse::<u32>().unwrap_or(0);
+    (1..=31).contains(&num(d)) && (1..=12).contains(&num(m)) && matches!(y.len(), 2 | 4)
+}
+
 fn is_issue_key(s: &str) -> bool {
     let Some((project, number)) = s.split_once('-') else {
         return false;
@@ -424,6 +526,88 @@ mod tests {
         let mut cs = chunks(v).unwrap_or_default();
         assert_eq!(cs.len(), 1, "{cs:?}");
         cs.remove(0)
+    }
+
+    fn set(texts: &[&str]) -> BTreeSet<String> {
+        texts.iter().map(|t| (*t).to_owned()).collect()
+    }
+
+    #[test]
+    fn versions_are_not_personal_but_dates_and_addresses_stay() {
+        for v in [
+            "1.8.1", "29.5.0", "15.0.21", "4.14.1", "10.10.1", "v28.3.6", "V1.2", "2.5",
+        ] {
+            assert!(is_version(v), "{v}");
+        }
+        for t in [
+            "18.2.13",     // also a date (18 Feb 2013): could be a birth date
+            "1.12.1985",   // a date with a four-digit year
+            "10.42.7.254", // four groups: an IPv4 address
+            "1234.5.6",    // a group over three digits
+            "123.456.789", // over seven digits: a phone number written with dots
+            "1.",
+            ".1",
+            "1",
+            "1..2",
+            "v",
+            "x1.2",
+            "1.2a",
+        ] {
+            assert!(!is_version(t), "{t}");
+        }
+    }
+
+    #[test]
+    fn non_personal_texts_are_dropped() {
+        let candidate = json!({
+            "id": "700891277",
+            "type": "page",
+            "ancestors": [{"id": "89325641", "title": "Ege"}],
+            "space": {"key": "KIDICAPNEOPM", "type": "global", "id": 89751553},
+            "version": {"by": {"type": "known", "displayName": "Jane Doe"}},
+            "body": {"value": "Release 29.5.0 by Jane Doe, call 0170 1234567, born 18.2.13"}
+        });
+        let detected = set(&[
+            "700891277",
+            "89325641",
+            "89751553",
+            "KIDICAPNEOPM",
+            "global",
+            "29.5.0",
+            "Jane Doe",
+            "Doe",
+            "0170 1234567",
+            "18.2.13",
+            "Ege",
+        ]);
+        let kept = drop_non_personal(detected, &candidate, Some("kidicapneopm"));
+        assert_eq!(
+            kept,
+            set(&["0170 1234567", "18.2.13", "Doe", "Ege", "Jane Doe"])
+        );
+    }
+
+    #[test]
+    fn dropping_needs_the_whole_field_value_and_a_plain_shape() {
+        let candidate = json!({
+            "id": "700891277",
+            "title": "1234567",
+            "type": "Jane Doe",
+            "comment": {"id": "a1b2", "type": "global"},
+            "author": {"id": "Jane"}
+        });
+        // Digits elsewhere than in an `id`, a part of an `id`, a `type` value that is not one
+        // lower-case word, and an `id` value that is not digits all stay.
+        let detected = set(&["1234567", "70089", "Jane Doe", "Jane", "a1b2", "global"]);
+        let kept = drop_non_personal(detected, &candidate, None);
+        assert_eq!(kept, set(&["1234567", "70089", "Jane", "Jane Doe", "a1b2"]));
+    }
+
+    #[test]
+    fn a_personal_space_key_is_never_dropped() {
+        let candidate = json!({"space": {"key": "~JDOE"}});
+        let kept = drop_non_personal(set(&["~jdoe", "~JDOE"]), &candidate, Some("~JDOE"));
+        assert_eq!(kept, set(&["~JDOE", "~jdoe"]));
     }
 
     #[test]

@@ -120,6 +120,31 @@ async fn rule_release_masks_detected_pii() -> TestResult {
     Ok(())
 }
 
+/// Detected texts that are not personal data (the rule's own project key, an entity id) are
+/// not masked and not counted; the rest is.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn rule_release_keeps_the_target_key_and_ids() -> TestResult {
+    let pii = Arc::new(FixedPii::new(&["Jane Doe", "ABC", "10007"]));
+    let h = harness(Some(pii.clone())).await?;
+    mount(&h, &full_issue("ABC-7")).await?;
+    let (id, env) = decided(&h).await?;
+    assert_eq!(env.status, Status::Released, "{}", env.to_json_line());
+    let data = env.data.ok_or("no data")?.to_string();
+    assert!(!data.contains("Jane Doe"), "{data}");
+    assert!(
+        data.contains("\"ABC-7\"") && data.contains("\"10007\""),
+        "{data}"
+    );
+    let released = records(&h, &id, EventType::READ_RELEASED).await?;
+    assert_eq!(
+        released[0]["pii"],
+        json!({"detector": "fixed@test", "masked_texts": 1})
+    );
+    let ops = released[0]["redaction_ops"].to_string();
+    assert!(!ops.contains("10007") && !ops.contains("\"ABC\""), "{ops}");
+    Ok(())
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn rule_release_without_findings_is_unchanged() -> TestResult {
     let pii = Arc::new(NoPii::default());
