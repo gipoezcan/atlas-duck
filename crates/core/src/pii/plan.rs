@@ -398,10 +398,11 @@ fn slice_chars(s: &str, from: usize, to: usize) -> &str {
 /// and the masking expensive. Left out:
 ///
 /// - version numbers ([`is_version`]);
-/// - the key of the rule's own target (`target_key`, a project or space key, ASCII
-///   case-insensitive): the user's rule names it, and keys are identifiers the rules work on,
-///   like the issue keys [`Chunk::entity_texts`] leaves out. Never a personal space key (`~name`
-///   holds a user name);
+/// - the key of the rule's own target (`target_key`, a project or space key, compared exactly:
+///   rule targets are stored in upper case, and the same letters in another case, such as `Max`
+///   or `max` for the key `MAX`, can be a first name or a username): the user's rule names it,
+///   and keys are identifiers the rules work on, like the issue keys [`Chunk::entity_texts`]
+///   leaves out. Never a personal space key (`~name` holds a user name);
 /// - ASCII digits that are the whole value of an `id` field anywhere in `candidate` (a content
 ///   or entity id);
 /// - the whole value of a `type` field that is one lower-case ASCII word (an enum such as
@@ -421,7 +422,7 @@ pub fn drop_non_personal(
         .into_iter()
         .filter(|t| {
             !(is_version(t)
-                || target_key.is_some_and(|k| t.eq_ignore_ascii_case(k))
+                || target_key.is_some_and(|k| t == k)
                 || ids.contains(t.as_str())
                 || types.contains(t.as_str()))
         })
@@ -580,7 +581,7 @@ mod tests {
             "18.2.13",
             "Ege",
         ]);
-        let kept = drop_non_personal(detected, &candidate, Some("kidicapneopm"));
+        let kept = drop_non_personal(detected, &candidate, Some("KIDICAPNEOPM"));
         assert_eq!(
             kept,
             set(&["0170 1234567", "18.2.13", "Doe", "Ege", "Jane Doe"])
@@ -608,6 +609,37 @@ mod tests {
         let candidate = json!({"space": {"key": "~JDOE"}});
         let kept = drop_non_personal(set(&["~jdoe", "~JDOE"]), &candidate, Some("~JDOE"));
         assert_eq!(kept, set(&["~JDOE", "~jdoe"]));
+    }
+
+    /// R1-F1 (review loop 20261215-2004): only the target key exactly as `Target::parse` stores
+    /// it (upper case) is exempt. A first name or username that spells the key in another case
+    /// (project `MAX`, comment "Max, bitte prüfen", username `max`) stays personal data.
+    #[test]
+    fn r1_f1_target_key_in_another_case_stays_masked() {
+        let candidate = json!({
+            "key": "MAX-1",
+            "fields": {
+                "project": {"key": "MAX"},
+                "comment": {"body": "Max, bitte prüfen"},
+                "assignee": {"name": "max"}
+            }
+        });
+        let kept = drop_non_personal(set(&["Max", "max", "MAX"]), &candidate, Some("MAX"));
+        assert_eq!(kept, set(&["Max", "max"]));
+    }
+
+    /// R1-F1 verify probe: a Confluence space key, mixed-case spellings the first test does not
+    /// use, and the key alongside other exemptions. Only the exact upper-case key is dropped.
+    #[test]
+    fn r1_f1_probe_space_key_mixed_case_spellings_stay() {
+        let candidate = json!({
+            "id": "4711",
+            "space": {"key": "EVA", "type": "global"},
+            "body": {"value": "eVa and EvA wrote to eva@example.org; ask Eva"}
+        });
+        let detected = set(&["EVA", "Eva", "eva", "eVa", "EvA", "eVA", "4711"]);
+        let kept = drop_non_personal(detected, &candidate, Some("EVA"));
+        assert_eq!(kept, set(&["EvA", "Eva", "eVA", "eVa", "eva"]));
     }
 
     #[test]
