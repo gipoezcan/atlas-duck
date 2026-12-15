@@ -470,8 +470,9 @@ fn is_enum_word(s: &str) -> bool {
 
 /// A version number: an optional `v`, then 2 or 3 dot-separated groups of 1 to 3 ASCII digits,
 /// at most 7 digits in all. Never a shape that is also personal: 4 groups are an IPv4 address,
-/// more digits a phone number written with dots, and a day.month.year with a 2- or 4-digit year
-/// (`18.2.13`, `1.12.1985`) could be a birth date, so those stay masked.
+/// more digits a phone number written with dots, and a shape that also reads as a date
+/// ([`is_date`]: `18.2.13`, `1.12.1985`, `12.31.85`, `85.12.31`) could be a birth date, so those
+/// stay masked.
 fn is_version(t: &str) -> bool {
     let body = t.strip_prefix(['v', 'V']).unwrap_or(t);
     let groups: Vec<&str> = body.split('.').collect();
@@ -486,13 +487,20 @@ fn is_version(t: &str) -> bool {
     !is_date(&groups)
 }
 
-/// Day, month and a 2- or 4-digit year (`d.m.yy`, `d.m.yyyy`; the groups are digits).
+/// Three digit groups that read as a date in any common order: day.month or month.day, then a 2-
+/// or 4-digit year (`d.m.yy`, `m.d.yy`, `d.m.yyyy`), or a 2-digit year, a month and a 2-digit day
+/// (`yy.m.dd`). A one-digit last group is never a year or a `yy.mm.dd` day, so `10.10.1` is not
+/// a date.
 fn is_date(groups: &[&str]) -> bool {
-    let [d, m, y] = groups else {
+    let [a, b, c] = groups else {
         return false;
     };
     let num = |g: &str| g.parse::<u32>().unwrap_or(0);
-    (1..=31).contains(&num(d)) && (1..=12).contains(&num(m)) && matches!(y.len(), 2 | 4)
+    let day = |g: &str| (1..=31).contains(&num(g));
+    let month = |g: &str| (1..=12).contains(&num(g));
+    let day_month_year = ((day(a) && month(b)) || (month(a) && day(b))) && matches!(c.len(), 2 | 4);
+    let year_month_day = a.len() == 2 && month(b) && day(c) && c.len() == 2;
+    day_month_year || year_month_day
 }
 
 fn is_issue_key(s: &str) -> bool {
@@ -640,6 +648,43 @@ mod tests {
         let detected = set(&["EVA", "Eva", "eva", "eVa", "EvA", "eVA", "4711"]);
         let kept = drop_non_personal(detected, &candidate, Some("EVA"));
         assert_eq!(kept, set(&["EvA", "Eva", "eVA", "eVa", "eva"]));
+    }
+
+    /// R2-F1 (review loop 20261215-2004): a birth date written month.day.yy (US order) or
+    /// yy.mm.dd is also a date, not a version number, so it stays masked like d.m.yy does.
+    /// Version numbers whose last group has one digit stay versions.
+    #[test]
+    fn r2_f1_month_day_year_and_year_month_day_dates_stay_masked() {
+        for t in [
+            "12.31.85", // m.d.yy: 31 Dec 1985
+            "2.29.84",  // m.d.yy with a one-digit month
+            "85.12.31", // yy.mm.dd: 31 Dec 1985
+            "85.02.28", // yy.mm.dd with a leading zero
+        ] {
+            assert!(!is_version(t), "{t} reads as a date");
+        }
+        for v in ["29.5.0", "15.0.21", "10.10.1", "4.14.1", "1.8.1", "v28.3.6"] {
+            assert!(is_version(v), "{v}");
+        }
+        let candidate = json!({"body": {"value": "Jane Doe, born 12.31.85 (85.12.31), on 29.5.0"}});
+        let detected = set(&["12.31.85", "85.12.31", "29.5.0", "Jane Doe"]);
+        let kept = drop_non_personal(detected, &candidate, None);
+        assert_eq!(kept, set(&["12.31.85", "85.12.31", "Jane Doe"]));
+    }
+
+    /// R2-F1 verify probe: other m.d.yy and yy.m.dd dates (a month with one digit, a day only
+    /// valid in the second position, a V prefix) stay masked; versions with a one-digit last group
+    /// or an impossible month stay versions.
+    #[test]
+    fn r2_f1_probe_other_date_orders_stay_masked() {
+        for t in ["1.13.99", "7.4.21", "99.1.15", "03.6.30", "V11.30.92"] {
+            assert!(!is_version(t), "{t} reads as a date");
+        }
+        for v in ["11.0.3", "2.5", "12.31.5", "99.13.15", "v3.40.21"] {
+            assert!(is_version(v), "{v}");
+        }
+        let kept = drop_non_personal(set(&["1.13.99", "99.1.15", "11.0.3"]), &json!({}), None);
+        assert_eq!(kept, set(&["1.13.99", "99.1.15"]));
     }
 
     #[test]
