@@ -15,16 +15,16 @@ use atlas_duck_preview::CandidateRev;
 use serde_json::{Value, json};
 
 use super::{
-    DecisionError, DecisionOutcome, ReadContext, build_redacted, candidate, caution_count,
-    current_candidate_rev, dry_step, entry_normalizer, preview_model, read_context, release_as,
-    source_body, unchanged_failure,
+    DecisionError, DecisionOutcome, ReadContext, candidate, caution_count, current_candidate_rev,
+    dry_step, entry_normalizer, preview_model, read_context, release_as, source_body,
+    unchanged_failure,
 };
-use crate::engine::cache::RebuildError;
+use crate::engine::cache::{RebuildError, check_redacted};
 use crate::engine::{Engine, RequestEntry};
 use crate::lifecycle::model::{Event, ReleaseItem, is_pending};
 use crate::pii::plan::{self, Chunk};
 use crate::pii::{DEADLINE, PiiDetector, PiiError};
-use crate::redact::RedactionOp;
+use crate::redact::{BlockReason, RedactionOp};
 use crate::rules::ByRule;
 
 pub(super) async fn auto_release(
@@ -118,6 +118,13 @@ fn rules_unchanged(engine: &Engine, by: &ByRule) -> Result<(), DecisionError> {
     Err(DecisionError::NotDecidable)
 }
 
+/// The distinct names of `blocked`, sorted, comma-separated: why the masks block, for the log
+/// (never a path: it can hold a masked text).
+fn reason_names(blocked: &[BlockReason]) -> String {
+    let names: BTreeSet<&str> = blocked.iter().map(BlockReason::name).collect();
+    names.into_iter().collect::<Vec<_>>().join(",")
+}
+
 /// Resolves once the request is no longer pending (cancelled, expired, decided).
 async fn left_pending(entry: &RequestEntry) {
     let mut rx = entry.subscribe();
@@ -184,13 +191,26 @@ async fn apply_masks(
         Err(RebuildError::Transient(e)) => return Err(DecisionError::Audit(e)),
         Err(_) => return Err(DecisionError::NotDecidable),
     };
+    // `check_redacted` is what `build_redacted` decides on; it keeps the reasons, so the log
+    // can name why the masks block (names only: a reason's path can hold a masked text).
     let built = tokio::task::spawn_blocking(move || {
-        build_redacted(spec, base, &ops).map(|(c, report)| (c, report, ops))
+        check_redacted(spec, base, &ops).map(|check| (check, ops))
     })
     .await;
-    let Ok(Ok((c, report, ops))) = built else {
-        tracing::info!(event = "pii_mask_blocked");
-        return Err(DecisionError::NotDecidable);
+    let (c, report, ops) = match built {
+        Ok(Ok((check, ops))) if check.blocked.is_empty() => (check.candidate, check.report, ops),
+        Ok(Ok((check, _))) => {
+            tracing::info!(
+                event = "pii_mask_blocked",
+                reasons = %reason_names(&check.blocked),
+                blocked = check.blocked.len()
+            );
+            return Err(DecisionError::NotDecidable);
+        }
+        Ok(Err(_)) | Err(_) => {
+            tracing::info!(event = "pii_mask_blocked", reasons = "rebuild_failed");
+            return Err(DecisionError::NotDecidable);
+        }
     };
     let (redaction_meta, also_appears_in) = match report {
         Some(r) => (Some(r.meta), r.also_appears_in),
@@ -229,4 +249,24 @@ async fn apply_masks(
         return Err(DecisionError::NotDecidable);
     }
     Ok(now)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reason_names_are_distinct_sorted_and_without_paths() {
+        let blocked = [
+            BlockReason::UnstableEncoding {
+                path: "body.value".into(),
+            },
+            BlockReason::ReencodeAmbiguous {
+                path: "Jane Doe".into(),
+            },
+            BlockReason::ReencodeAmbiguous { path: "id".into() },
+        ];
+        assert_eq!(reason_names(&blocked), "ReencodeAmbiguous,UnstableEncoding");
+        assert_eq!(reason_names(&[]), "");
+    }
 }

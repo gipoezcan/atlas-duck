@@ -48,9 +48,13 @@ pub const TEXT_FACTOR: usize = 32;
 pub const TEXT_FLOOR: usize = 1 << 20;
 pub const TEXT_CEIL: usize = 256 << 20;
 pub const MAX_FORMS: usize = 512;
-/// Per `apply`: total work over all texts, relative to the candidate's text bytes.
+/// Per `apply`: total work over all texts, relative to the candidate's text bytes. The floor
+/// covers the every-occurrence masks of a rule release (ADR 0006) on a typical page: every mask
+/// that hits a large encoded value rewrites a part of it, which is then expanded again. A 17 KB
+/// Markdown page with 40 version masks and 4 name masks needs 8 to 16 MiB; 4 MiB queued a real
+/// release page for a person (2026-12-15).
 pub const APPLY_FACTOR: usize = 64;
-pub const APPLY_FLOOR: usize = 4 << 20;
+pub const APPLY_FLOOR: usize = 32 << 20;
 pub const APPLY_CEIL: usize = 1 << 30;
 
 /// The work budget shared by every text of one `apply` call.
@@ -1184,6 +1188,162 @@ pub(crate) fn mask_value(
     }
 }
 
+/// One part between placeholders of a value that several needles mask in turn, with what its
+/// expansion showed once it was made: the needles it hits and whether the expansion was over the
+/// budget. The facts depend only on the part's text, so they hold until a mask rewrites it.
+struct Part {
+    text: String,
+    known: Option<PartInfo>,
+}
+
+struct PartInfo {
+    /// One bit per needle of the run (`needles[i]` is bit `i`).
+    hits: Vec<u64>,
+    over: bool,
+}
+
+impl PartInfo {
+    fn hit(&self, i: usize) -> bool {
+        self.hits
+            .get(i / 64)
+            .is_some_and(|w| w & (1 << (i % 64)) != 0)
+    }
+}
+
+/// Expands `text` once and records which needles from `from` on it hits. The bit set is charged
+/// to the shared budget; when it does not fit, the part counts as over budget (fail closed).
+fn part_info(text: &str, needles: &[&Needle], from: usize, budget: &Budget) -> PartInfo {
+    let v = expand(text, &Meter::new(budget, text.len()));
+    let words = needles.len().div_ceil(64);
+    if v.over_budget || !budget.take(words.saturating_mul(8)) {
+        return PartInfo {
+            hits: Vec::new(),
+            over: true,
+        };
+    }
+    let mut hits = vec![0u64; words];
+    for (i, n) in needles.iter().enumerate().skip(from) {
+        if n.hit(text, &v) {
+            hits[i / 64] |= 1 << (i % 64);
+        }
+    }
+    PartInfo { hits, over: false }
+}
+
+/// [`mask_value`] (every occurrence) with each of `needles` in turn on one value: the same value
+/// and, per needle, the same spans and "a hit remains that no view could mask" as masking with
+/// one needle after the other. The difference is the work: there every needle expanded every part
+/// of the value again; here a part is expanded once for all needles, and again only when a mask
+/// rewrites it, so parts a needle does not hit cost it nothing (a 17 KB page and 60 masks spent
+/// the whole budget before, 2026-12-15).
+pub(crate) fn mask_value_every(
+    value: &str,
+    needles: &[&Needle],
+    budget: &Budget,
+) -> (String, Vec<(u64, bool)>) {
+    let fresh = |s: &str| -> Vec<Part> {
+        s.split(REDACTED)
+            .map(|p| Part {
+                text: p.to_owned(),
+                known: None,
+            })
+            .collect()
+    };
+    let join = |parts: &[Part]| -> String {
+        parts
+            .iter()
+            .map(|p| p.text.as_str())
+            .collect::<Vec<_>>()
+            .join(REDACTED)
+    };
+    let mut parts = fresh(value);
+    let mut results = Vec::with_capacity(needles.len());
+    for (i, needle) in needles.iter().enumerate() {
+        let mut spans = 0;
+        let mut ambiguous = false;
+        // A raw match across a placeholder, as `mask_value` does it; it moves the part
+        // boundaries, so every part is looked at again (only needles with a bracket get here).
+        let crossing_forms = needle.crossing_forms();
+        if !crossing_forms.is_empty() {
+            let value = join(&parts);
+            let crossing = crossing_matches(&value, &crossing_forms);
+            if !crossing.is_empty() {
+                let mut out = String::with_capacity(value.len());
+                let mut o = 0;
+                for r in &crossing {
+                    out.push_str(&value[o..r.start]);
+                    out.push_str(REDACTED);
+                    o = r.end;
+                    spans += 1;
+                }
+                out.push_str(&value[o..]);
+                parts = fresh(&out);
+            }
+        }
+        let mut next = Vec::with_capacity(parts.len());
+        for part in parts {
+            let (n, amb) = mask_part(part, needles, i, MAX_MASK_DEPTH, budget, &mut next);
+            spans += n;
+            ambiguous |= amb;
+        }
+        parts = next;
+        results.push((spans, ambiguous));
+    }
+    (join(&parts), results)
+}
+
+/// [`mask_segment`] for needle `i` of a run on one part, pushing the parts it leaves to `out` in
+/// order with what is known about them. Returns (spans, a hit remains that no view could mask).
+fn mask_part(
+    part: Part,
+    needles: &[&Needle],
+    i: usize,
+    depth: usize,
+    budget: &Budget,
+    out: &mut Vec<Part>,
+) -> (u64, bool) {
+    let Part { text, known } = part;
+    let info = known.unwrap_or_else(|| part_info(&text, needles, i, budget));
+    let keep = |out: &mut Vec<Part>, text: String, info: PartInfo| {
+        out.push(Part {
+            text,
+            known: Some(info),
+        });
+    };
+    if info.over {
+        keep(out, text, info);
+        return (0, true);
+    }
+    if !info.hit(i) {
+        keep(out, text, info);
+        return (0, false);
+    }
+    if depth == 0 {
+        keep(out, text, info);
+        return (0, true);
+    }
+    match mask_once(&text, needles[i], false, &Meter::new(budget, text.len())) {
+        None => {
+            keep(out, text, info);
+            (0, true)
+        }
+        Some((m, n)) => {
+            let mut spans = n;
+            let mut ambiguous = false;
+            for p in m.split(REDACTED) {
+                let fresh = Part {
+                    text: p.to_owned(),
+                    known: None,
+                };
+                let (k, a) = mask_part(fresh, needles, i, depth - 1, budget, out);
+                spans += k;
+                ambiguous |= a;
+            }
+            (spans, ambiguous)
+        }
+    }
+}
+
 /// One part between placeholders: mask the first view that maps, then each new part again.
 /// Returns (value, spans, a hit remains that no view could mask). A part whose views do not fit
 /// the work budget is not masked at all (its hits cannot be known).
@@ -1234,6 +1394,50 @@ mod tests {
         for b in 0u8..=0x7f {
             let c = char::from(b);
             assert_eq!(flagged(c), invisible::is_flagged(c), "U+{b:04X}");
+        }
+    }
+
+    /// The old way: [`mask_value`] with one needle after the other.
+    fn one_by_one(value: &str, needles: &[&Needle], budget: &Budget) -> (String, Vec<(u64, bool)>) {
+        let mut cur = value.to_owned();
+        let mut out = Vec::new();
+        for n in needles {
+            match mask_value(&cur, n, false, budget) {
+                Masked::NoHit => out.push((0, false)),
+                Masked::Done { value, spans } => {
+                    cur = value;
+                    out.push((spans, false));
+                }
+                Masked::Ambiguous { value, spans } => {
+                    cur = value;
+                    out.push((spans, true));
+                }
+            }
+        }
+        (cur, out)
+    }
+
+    proptest::proptest! {
+        /// `mask_value_every` gives what masking with each needle in turn gives: the value and,
+        /// per needle, the spans and whether a hit stayed. Pieces cover encodings (entities,
+        /// percent escapes, `+`, combining marks, invisible characters), placeholders and brackets
+        /// (matches across a placeholder).
+        #[test]
+        fn mask_value_every_equals_one_needle_after_another(
+            pieces in proptest::collection::vec(proptest::sample::select(vec![
+                "Ann", "Bo", "a", "n", " ", "&amp;", "&", "%41", "%2541", "%C3%BC", "+", "ü",
+                "u\u{308}", "\u{200b}", "[", "]", "[REDACTED]", "ED] x", "1.2", "-",
+            ]), 0..40),
+            texts in proptest::collection::vec(proptest::sample::select(vec![
+                "Ann", "Bo", "An", "ü", "A", "1.2", "x [", "] Bo", "ED]", "n B",
+            ]), 1..6),
+        ) {
+            let value: String = pieces.concat();
+            let needles: Vec<Needle> = texts.iter().filter_map(|t| Needle::new(t)).collect();
+            let refs: Vec<&Needle> = needles.iter().collect();
+            let a = mask_value_every(&value, &refs, &Budget::standalone());
+            let b = one_by_one(&value, &refs, &Budget::standalone());
+            proptest::prop_assert_eq!(a, b);
         }
     }
 

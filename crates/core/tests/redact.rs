@@ -2680,3 +2680,58 @@ proptest! {
         }
     }
 }
+
+/// A Confluence release page in Markdown: about 17 KB with percent-encoded `confluence:` links,
+/// entities, `+` and non-ASCII text, so no part of it is plain ASCII and every inspection of it
+/// expands. Synthetic names; the shape of the page that blocked on 2026-12-15.
+fn release_page() -> String {
+    let mut s = String::new();
+    for i in 0..120 {
+        s.push_str(&format!(
+            "- [29.{i}.1](https://git.example.invalid/x/-/tags/V29.{i}.1), Stand {i}.11.2026, \
+             veröffentlicht von Muster, Erika Jane; siehe [CWUI: Abgekündigte](confluence:SPACE/\
+             CWUI%3A%20Abgek%C3%BCndigte%20Komponenten) &amp; Grüße + Doe\n"
+        ));
+    }
+    s
+}
+
+/// Every-occurrence masks of many short texts on one large encoded value (version numbers and
+/// name parts, as the PII detector reports them) fit the default work budget: each part between
+/// placeholders is expanded once for all masks, and again only when a mask rewrites it, so the
+/// cost no longer grows with masks × value length. The result is the one masking with each text
+/// in turn gives (here: one `apply` per text, each with its own budget).
+#[test]
+fn many_masks_on_one_encoded_value_fit_the_default_budget() -> TestResult {
+    let page = release_page();
+    assert!(page.len() > 16_000, "{}", page.len());
+    // Every third line's version, as on the real page (versions of a few rows, names in all).
+    let mut texts: Vec<String> = (0..120).step_by(3).map(|i| format!("29.{i}.1")).collect();
+    texts.sort_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
+    texts.extend(["Muster", "Erika", "Jane", "Doe"].map(String::from));
+    let ops: Vec<RedactionOp> = texts.iter().map(|t| mask(t)).collect();
+    let candidate = json!({"body": {"value": page}, "title": "Release"});
+
+    let out = apply(&candidate, &NO_RULES, None, &ops);
+    assert!(out.blocked.is_empty(), "{:?}", out.blocked);
+
+    let mut one_by_one = candidate.clone();
+    let mut spans = 0;
+    for op in &ops {
+        let step = apply(&one_by_one, &NO_RULES, None, std::slice::from_ref(op));
+        assert!(step.blocked.is_empty(), "{:?}", step.blocked);
+        spans += step.meta.spans_masked;
+        one_by_one = step.released;
+    }
+    assert_eq!(out.released, one_by_one);
+    assert_eq!(out.meta.spans_masked, spans);
+    let body = out.released["body"]["value"].as_str().unwrap_or_default();
+    for t in &texts {
+        assert!(!body.contains(t.as_str()), "{t} left");
+    }
+    assert!(
+        body.contains("Abgek%C3%BCndigte"),
+        "unrelated encoded text kept"
+    );
+    Ok(())
+}

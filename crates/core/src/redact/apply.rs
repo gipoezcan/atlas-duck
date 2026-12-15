@@ -8,7 +8,7 @@ use serde_json::Value;
 
 use super::mirror::{self, Counterpart, DroppedOnEntry, Flagged};
 use super::path::{self, Ident, Loc, Pattern, Step};
-use super::views::{Budget, Masked, Needle, TextInfo, inspect, mask_value};
+use super::views::{Budget, Masked, Needle, TextInfo, inspect, mask_value, mask_value_every};
 use super::{
     BlockReason, DropScope, REDACTED, RedactionMeta, RedactionOp, RedactionOutcome,
     RedactionPreset, UrlMode,
@@ -620,9 +620,18 @@ impl Redactor<'_> {
                 continue;
             };
             let original = s.clone();
-            let mut cur = original.clone();
-            for i in hit {
-                cur = self.mask_at(&loc, cur, &needles[i], false).0;
+            // All hitting needles in one run: each part of the value is expanded once for all
+            // of them, not once per needle (the same result as masking with one after another).
+            let run: Vec<&Needle> = hit.iter().map(|&i| &needles[i]).collect();
+            let (cur, results) = mask_value_every(&original, &run, &self.budget);
+            for (spans, ambiguous) in results {
+                self.meta.spans_masked += spans;
+                if ambiguous {
+                    let at = path::display(&loc);
+                    self.also.push(at.clone());
+                    self.blocked
+                        .push(BlockReason::ReencodeAmbiguous { path: at });
+                }
             }
             if cur != original {
                 self.set_string(&loc, cur);

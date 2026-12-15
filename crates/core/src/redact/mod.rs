@@ -181,7 +181,9 @@ impl BlockReason {
         }
     }
 
-    fn name(&self) -> &'static str {
+    /// The variant's fixed name, without its path (a path can hold the masked string): safe
+    /// for logs.
+    pub fn name(&self) -> &'static str {
         match self {
             Self::MaskStillOccurs { .. } => "MaskStillOccurs",
             Self::UnstableEncoding { .. } => "UnstableEncoding",
