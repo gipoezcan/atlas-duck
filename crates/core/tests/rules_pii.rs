@@ -683,3 +683,64 @@ async fn r4_f2_probe_cancel_while_waiting_for_turn() -> TestResult {
     );
     Ok(())
 }
+
+const ALLOW_DOC: &str = r#"
+[[rules]]
+instance = "wiki"
+target = "confluence_space:DOC"
+applies = "read"
+effect = "allow"
+"#;
+
+/// A storage-format page read that an allow rule releases (measured 2026-12-16 on a Confluence
+/// release page): the detector reported the macro name `expand` of
+/// `<ac:structured-macro ac:name="expand">`, whose mask still occurred in every `_expandable`
+/// key and queued the read. The storage markup is no longer sent to the detector and macro
+/// names are not personal data, so the page is released with the person's name masked and its
+/// markup intact.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn storage_page_with_macros_is_released_by_rule() -> TestResult {
+    use common::confluence::{mount_page, page_with_storage};
+    let pii = Arc::new(FixedPii::new(&["expand", "panel", "Jane Doe"]));
+    let h = Harness::builder()
+        .confluence("wiki")
+        .extra_config(ALLOW_DOC)
+        .pii(pii.clone())
+        .start()
+        .await?;
+    let storage = "<ac:structured-macro ac:name=\"expand\" ac:schema-version=\"1\">\
+         <ac:parameter ac:name=\"title\">Notes</ac:parameter><ac:rich-text-body>\
+         <ac:structured-macro ac:name=\"panel\"><ac:rich-text-body>\
+         <p>Written by Jane Doe.</p></ac:rich-text-body></ac:structured-macro>\
+         </ac:rich-text-body></ac:structured-macro>";
+    let mut page = page_with_storage(storage);
+    page["_expandable"] = json!({"children": "/rest/api/content/65537/child"});
+    page["body"]["_expandable"] = json!({"view": "", "export_view": ""});
+    page["space"]["_expandable"] = json!({"description": ""});
+    let mock = h.mock("wiki").ok_or("no wiki mock")?;
+    mount_page(mock, "65537", &page).await;
+    let env = h
+        .submit(
+            "confluence.page.get",
+            json!({"id": "65537", "format": "storage"}),
+        )
+        .await;
+    assert_eq!(env.status, Status::Pending, "{}", env.to_json_line());
+    let id = request_id(&env)?;
+    let env = h.await_(&id, 20_000).await;
+    assert_eq!(env.status, Status::Released, "{}", env.to_json_line());
+    let data = env.data.ok_or("no data")?.to_string();
+    assert!(!data.contains("Jane Doe"), "{data}");
+    assert!(
+        data.contains(r#"ac:name=\"expand\""#) && data.contains(r#"ac:name=\"panel\""#),
+        "markup intact: {data}"
+    );
+    assert!(data.contains("_expandable"), "{data}");
+    let released = records(&h, &id, EventType::READ_RELEASED).await?;
+    assert_eq!(
+        released[0]["by_rule"]["rule"]["target"],
+        "confluence_space:DOC"
+    );
+    assert!(h.decisions().queue_get(&id).is_none(), "never in the queue");
+    Ok(())
+}

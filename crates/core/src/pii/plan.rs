@@ -321,7 +321,9 @@ pub fn string_values(v: &Value) -> Vec<&str> {
 }
 
 /// Depth first, each distinct string once, with the nearest object key as its label. Strings
-/// without a letter or digit carry nothing to find.
+/// without a letter or digit carry nothing to find. A Confluence storage body goes as its parts
+/// ([`storage_parts`]): its text runs with the body's label, and each attribute value that can
+/// name someone with the attribute's name as its label; its markup is never sent.
 fn collect<'a>(
     v: &'a Value,
     label: &'a str,
@@ -329,11 +331,20 @@ fn collect<'a>(
     seen: &mut HashSet<&'a str>,
 ) {
     match v {
-        Value::String(s) => {
-            if s.chars().any(char::is_alphanumeric) && seen.insert(s.as_str()) {
-                out.push((label, s.as_str()));
+        Value::String(s) => match storage_parts(s) {
+            Some(parts) => {
+                for part in parts {
+                    match part {
+                        Part::Text(t) => push_text(label, t, out, seen),
+                        Part::Attr { name, value } if !is_structural(name) => {
+                            push_text(name, value, out, seen);
+                        }
+                        Part::Attr { .. } => {}
+                    }
+                }
             }
-        }
+            None => push_text(label, s, out, seen),
+        },
         Value::Array(items) => {
             for i in items {
                 collect(i, label, out, seen);
@@ -346,6 +357,151 @@ fn collect<'a>(
         }
         Value::Null | Value::Bool(_) | Value::Number(_) => {}
     }
+}
+
+/// `s` with its label, unless it has no letter or digit or was sent already.
+fn push_text<'a>(
+    label: &'a str,
+    s: &'a str,
+    out: &mut Vec<(&'a str, &'a str)>,
+    seen: &mut HashSet<&'a str>,
+) {
+    if s.chars().any(char::is_alphanumeric) && seen.insert(s) {
+        out.push((label, s));
+    }
+}
+
+/// Attributes of Confluence storage markup whose values are a fixed vocabulary, never personal
+/// data: the names of macros, macro parameters and emoticons (`ac:name`), schema versions and
+/// generated ids. Their values are not sent to the detector, and a detected text that is
+/// exactly one of them is not masked ([`drop_non_personal`]). Every other attribute (a user key
+/// or user name of `ri:user`, a page title, a link) is sent, labelled with its name.
+const STRUCTURAL_ATTRS: &[&str] = &["ac:name", "ac:schema-version", "ac:macro-id", "ac:local-id"];
+
+fn is_structural(attr: &str) -> bool {
+    STRUCTURAL_ATTRS.contains(&attr)
+}
+
+/// One piece of a storage body: a text run (character data, CDATA content or a comment, all
+/// raw, entities undecoded) or an attribute value (raw, without its quotes). Both are slices of
+/// the body, so a text the detector finds in one occurs in the body as it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Part<'a> {
+    Text(&'a str),
+    Attr { name: &'a str, value: &'a str },
+}
+
+/// The parts of `s` when it is Confluence storage markup (it holds an `ac:` or `ri:` element)
+/// that scans: tags close, attribute values are quoted or bare, comments and CDATA sections
+/// end. `None` otherwise, and the value is sent whole as any other string (never less than
+/// before). Tag and attribute names are markup, not parts.
+fn storage_parts(s: &str) -> Option<Vec<Part<'_>>> {
+    if !(s.contains("<ac:") || s.contains("<ri:")) {
+        return None;
+    }
+    let b = s.as_bytes();
+    let mut parts = Vec::new();
+    let mut text_from = 0;
+    let mut i = 0;
+    while let Some(off) = s[i..].find('<') {
+        let lt = i + off;
+        let rest = &s[lt..];
+        let opens_markup = rest.starts_with("<!")
+            || rest.starts_with("<?")
+            || rest.starts_with("</")
+            || b.get(lt + 1).is_some_and(u8::is_ascii_alphabetic);
+        if !opens_markup {
+            // A `<` that opens no markup is text.
+            i = lt + 1;
+            continue;
+        }
+        push_run(&s[text_from..lt], &mut parts);
+        let end = if let Some(body) = rest.strip_prefix("<!--") {
+            let close = body.find("-->")?;
+            push_run(&body[..close], &mut parts);
+            lt + 4 + close + 3
+        } else if let Some(body) = rest.strip_prefix("<![CDATA[") {
+            let close = body.find("]]>")?;
+            push_run(&body[..close], &mut parts);
+            lt + 9 + close + 3
+        } else if rest.starts_with("<!") || rest.starts_with("<?") || rest.starts_with("</") {
+            lt + rest.find('>')? + 1
+        } else {
+            start_tag(s, lt, &mut parts)?
+        };
+        text_from = end;
+        i = end;
+    }
+    push_run(&s[text_from..], &mut parts);
+    Some(parts)
+}
+
+/// A text run, trimmed, if it holds anything.
+fn push_run<'a>(t: &'a str, parts: &mut Vec<Part<'a>>) {
+    let t = t.trim();
+    if !t.is_empty() {
+        parts.push(Part::Text(t));
+    }
+}
+
+/// Scans the start tag at `lt` (`<name attr="v" attr2='v' attr3=v />`), pushes its attribute
+/// values and returns the byte after its `>`. `None` when it does not close or an attribute
+/// value is malformed.
+fn start_tag<'a>(s: &'a str, lt: usize, parts: &mut Vec<Part<'a>>) -> Option<usize> {
+    let b = s.as_bytes();
+    let is_name_end = |c: u8| c.is_ascii_whitespace() || c == b'/' || c == b'>' || c == b'=';
+    let mut i = lt + 1;
+    while i < b.len() && !is_name_end(b[i]) {
+        i += 1;
+    }
+    loop {
+        while i < b.len() && b[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        match b.get(i)? {
+            b'>' => break,
+            b'/' if b.get(i + 1) == Some(&b'>') => {
+                i += 1;
+                break;
+            }
+            b'/' | b'=' => return None,
+            _ => {}
+        }
+        let name_from = i;
+        while i < b.len() && !is_name_end(b[i]) {
+            i += 1;
+        }
+        let name = &s[name_from..i];
+        while i < b.len() && b[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        if b.get(i) != Some(&b'=') {
+            // An attribute without a value.
+            continue;
+        }
+        i += 1;
+        while i < b.len() && b[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        let value = match b.get(i)? {
+            q @ (b'"' | b'\'') => {
+                let close = s[i + 1..].find(char::from(*q))?;
+                let v = &s[i + 1..i + 1 + close];
+                i += close + 2;
+                v
+            }
+            b'>' => return None,
+            _ => {
+                let from = i;
+                while i < b.len() && !b[i].is_ascii_whitespace() && b[i] != b'>' {
+                    i += 1;
+                }
+                &s[from..i]
+            }
+        };
+        parts.push(Part::Attr { name, value });
+    }
+    Some(i + 1)
 }
 
 /// `"{label}: "` (the label cut to [`LABEL_CHARS`]), or nothing for an empty or generic label.
@@ -406,7 +562,12 @@ fn slice_chars(s: &str, from: usize, to: usize) -> &str {
 /// - ASCII digits that are the whole value of an `id` field anywhere in `candidate` (a content
 ///   or entity id);
 /// - the whole value of a `type` field that is one lower-case ASCII word (an enum such as
-///   `page`, `global` or `known`).
+///   `page`, `global` or `known`);
+/// - the whole value of a structural attribute ([`STRUCTURAL_ATTRS`]: a macro, parameter or
+///   emoticon name, a schema version, a macro id) of Confluence storage markup anywhere in
+///   `candidate`, compared exactly. Measured on a Confluence release page (2026-12-16): the
+///   detector took the macro name `expand` for a name, and its mask then still occurred in
+///   every `_expandable` key, which queued the read.
 ///
 /// Each rule needs the whole text to have that shape, so a text with a name in it always stays.
 pub fn drop_non_personal(
@@ -417,6 +578,16 @@ pub fn drop_non_personal(
     let mut ids: HashSet<String> = HashSet::new();
     let mut types: HashSet<&str> = HashSet::new();
     field_values(candidate, &mut ids, &mut types);
+    let mut structural: HashSet<&str> = HashSet::new();
+    for s in string_values(candidate) {
+        for part in storage_parts(s).unwrap_or_default() {
+            if let Part::Attr { name, value } = part
+                && is_structural(name)
+            {
+                structural.insert(value);
+            }
+        }
+    }
     let target_key = target_key.filter(|k| !k.starts_with('~'));
     texts
         .into_iter()
@@ -424,7 +595,8 @@ pub fn drop_non_personal(
             !(is_version(t)
                 || target_key.is_some_and(|k| t == k)
                 || ids.contains(t.as_str())
-                || types.contains(t.as_str()))
+                || types.contains(t.as_str())
+                || structural.contains(t.as_str()))
         })
         .collect()
 }
@@ -1073,5 +1245,102 @@ mod tests {
     #[test]
     fn mask_ops_empty() {
         assert!(mask_ops(BTreeSet::new()).is_empty());
+    }
+
+    /// A storage body as the detector sees it: its text and the attribute values that can name
+    /// someone, never the markup itself. Measured on a Confluence release page (2026-12-16):
+    /// sent whole, `<ac:structured-macro ac:name="expand">` made the detector report `expand`,
+    /// whose mask then still occurred in every `_expandable` key and queued the read.
+    #[test]
+    fn storage_markup_sends_text_and_naming_attributes_only() {
+        let storage = "<ac:structured-macro ac:name=\"expand\" ac:schema-version=\"1\" \
+             ac:macro-id=\"0c774256-c34a-4e12-954a-9cf52272643c\">\
+             <ac:parameter ac:name=\"title\">Notes</ac:parameter><ac:rich-text-body>\n\
+             <p>Written by Jane Doe for <ac:link><ri:user ri:userkey=\"8a7f808a1\" /></ac:link> \
+             and <a href=\"mailto:alex@corp.example\">Alex</a>.</p>\n\
+             </ac:rich-text-body></ac:structured-macro>";
+        let c = only(&json!({"body": {"storage": {"value": storage}}}));
+        for sent in [
+            "Notes",
+            "Written by Jane Doe for",
+            "ri:userkey: 8a7f808a1",
+            "href: mailto:alex@corp.example",
+            "Alex",
+        ] {
+            assert!(c.text.contains(sent), "{sent} missing: {}", c.text);
+        }
+        for markup in [
+            "expand",
+            "ac:name",
+            "structured-macro",
+            "0c774256",
+            "<p>",
+            "title",
+        ] {
+            assert!(!c.text.contains(markup), "{markup} sent: {}", c.text);
+        }
+        // A detected span maps back to the text of the body, as for any value.
+        assert_eq!(c.entity_texts(&[at(&c, "Jane Doe")]), ["Jane Doe"]);
+        assert_eq!(c.entity_texts(&[at(&c, "8a7f808a1")]), ["8a7f808a1"]);
+    }
+
+    #[test]
+    fn storage_markup_cdata_and_comments_are_text() {
+        let storage = "<ac:structured-macro ac:name=\"code\"><ac:plain-text-body>\
+             <![CDATA[owner = \"Jane Doe\" <jdoe>]]></ac:plain-text-body>\
+             </ac:structured-macro><!-- asked by Alex Smith -->";
+        let c = only(&json!({"value": storage}));
+        assert!(c.text.contains("owner = \"Jane Doe\" <jdoe>"), "{}", c.text);
+        assert!(c.text.contains("asked by Alex Smith"), "{}", c.text);
+        assert!(!c.text.contains("code"), "{}", c.text);
+    }
+
+    /// Whatever does not scan as storage markup is sent whole, as before: never less.
+    #[test]
+    fn storage_markup_that_does_not_scan_is_sent_whole() {
+        for v in [
+            "<ac:link><ri:user ri:userkey=\"8a7f808a1\" /></ac:link><p unclosed=\"Jane Doe>",
+            "<ac:structured-macro ac:name=\"code\"><![CDATA[Jane Doe",
+            "<!-- Jane Doe <ac:x>",
+        ] {
+            let c = only(&json!({ "value": v }));
+            assert_eq!(c.text, format!("{v} | "));
+        }
+        // Not storage markup at all (no `ac:` or `ri:` element): prose with angle brackets.
+        let prose = "use <b>bold</b> for Jane Doe";
+        assert_eq!(only(&json!({ "value": prose })).text, format!("{prose} | "));
+    }
+
+    /// Macro, parameter and emoticon names, schema versions and macro ids of storage markup are
+    /// a fixed vocabulary: a detected text that is exactly one of them is not personal data. An
+    /// attribute that can name someone (a user key, a link) is not exempt, nor is a text that
+    /// only contains such a name.
+    #[test]
+    fn structural_storage_attribute_values_are_not_personal() {
+        let storage = "<ac:structured-macro ac:name=\"expand\" ac:schema-version=\"1\" \
+             ac:macro-id=\"0c774256-c34a-4e12-954a-9cf52272643c\">\
+             <ac:parameter ac:name=\"title\">Notes</ac:parameter><ac:rich-text-body>\
+             <p>Jane Doe <ac:emoticon ac:name=\"smile\" /> \
+             <ri:user ri:userkey=\"8a7f808a1\" /></p></ac:rich-text-body></ac:structured-macro>";
+        let candidate = json!({"body": {"storage": {"value": storage}}});
+        let detected = set(&[
+            "expand",
+            "title",
+            "smile",
+            "0c774256-c34a-4e12-954a-9cf52272643c",
+            "Expand",
+            "expand all",
+            "8a7f808a1",
+            "Jane Doe",
+        ]);
+        let kept = drop_non_personal(detected, &candidate, None);
+        assert_eq!(
+            kept,
+            set(&["8a7f808a1", "Expand", "Jane Doe", "expand all"])
+        );
+        // The same words outside storage markup stay.
+        let plain = json!({"value": "expand title smile"});
+        let detected = set(&["expand", "title", "smile"]);
+        assert_eq!(drop_non_personal(detected.clone(), &plain, None), detected);
     }
 }
