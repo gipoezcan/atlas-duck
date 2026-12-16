@@ -744,3 +744,22 @@ async fn storage_page_with_macros_is_released_by_rule() -> TestResult {
     assert!(h.decisions().queue_get(&id).is_none(), "never in the queue");
     Ok(())
 }
+
+/// R1-F1: a Jira description that quotes a Confluence macro and carries a mail address in angle
+/// brackets. The address is detected and masked before the rule releases the read; it is not
+/// taken for a tag name of storage markup and left out of the detector input.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn r1_f1_angle_bracketed_address_beside_macro_is_masked() -> TestResult {
+    let pii = Arc::new(FixedPii::new(&["jane.doe@corp.example"]));
+    let h = harness(Some(pii.clone())).await?;
+    let mut issue = full_issue("ABC-7");
+    issue["fields"]["description"] = json!(
+        "Macro <ac:structured-macro ac:name=\"jira\"/> broke.\nFrom: Jane Doe <jane.doe@corp.example>"
+    );
+    mount(&h, &issue).await?;
+    let (_id, env) = decided(&h).await?;
+    assert_eq!(env.status, Status::Released, "{}", env.to_json_line());
+    let data = env.data.ok_or("no data")?.to_string();
+    assert!(!data.contains("jane.doe@corp.example"), "{data}");
+    Ok(())
+}

@@ -391,32 +391,26 @@ enum Part<'a> {
     Attr { name: &'a str, value: &'a str },
 }
 
-/// The parts of `s` when it is Confluence storage markup (it holds an `ac:` or `ri:` element)
-/// that scans: tags close, attribute values are quoted or bare, comments and CDATA sections
-/// end. `None` otherwise, and the value is sent whole as any other string (never less than
-/// before). Tag and attribute names are markup, not parts.
+/// The parts of `s` when it is Confluence storage markup: it holds an `ac:` or `ri:` element and
+/// is well-formed XML as far as the scan can tell. Every `<` opens a comment, a CDATA section, a
+/// start tag or the end tag of the innermost open element; tag and attribute names are XML names
+/// (ASCII); every attribute has a quoted value without `<`, after whitespace; comments and CDATA
+/// sections end; every element closes. `None` otherwise, and the value is sent whole as any other
+/// string (never less than before): prose that quotes a macro next to `<jane.doe@corp.example>`,
+/// `<Jane Doe>` or `</home/jdoe>` does not scan, so no text of it is taken for markup. Tag and
+/// attribute names are markup, not parts.
 fn storage_parts(s: &str) -> Option<Vec<Part<'_>>> {
     if !(s.contains("<ac:") || s.contains("<ri:")) {
         return None;
     }
-    let b = s.as_bytes();
     let mut parts = Vec::new();
-    let mut text_from = 0;
+    let mut open: Vec<&str> = Vec::new();
     let mut i = 0;
     while let Some(off) = s[i..].find('<') {
         let lt = i + off;
+        push_run(&s[i..lt], &mut parts);
         let rest = &s[lt..];
-        let opens_markup = rest.starts_with("<!")
-            || rest.starts_with("<?")
-            || rest.starts_with("</")
-            || b.get(lt + 1).is_some_and(u8::is_ascii_alphabetic);
-        if !opens_markup {
-            // A `<` that opens no markup is text.
-            i = lt + 1;
-            continue;
-        }
-        push_run(&s[text_from..lt], &mut parts);
-        let end = if let Some(body) = rest.strip_prefix("<!--") {
+        i = if let Some(body) = rest.strip_prefix("<!--") {
             let close = body.find("-->")?;
             push_run(&body[..close], &mut parts);
             lt + 4 + close + 3
@@ -424,15 +418,25 @@ fn storage_parts(s: &str) -> Option<Vec<Part<'_>>> {
             let close = body.find("]]>")?;
             push_run(&body[..close], &mut parts);
             lt + 9 + close + 3
-        } else if rest.starts_with("<!") || rest.starts_with("<?") || rest.starts_with("</") {
-            lt + rest.find('>')? + 1
+        } else if let Some(body) = rest.strip_prefix("</") {
+            let n = name_len(body)?;
+            let after = body[n..].trim_start_matches(|c: char| c.is_ascii_whitespace());
+            if !after.starts_with('>') || open.pop() != Some(&body[..n]) {
+                return None;
+            }
+            s.len() - after.len() + 1
         } else {
-            start_tag(s, lt, &mut parts)?
+            let (end, name, closed) = start_tag(s, lt, &mut parts)?;
+            if !closed {
+                open.push(name);
+            }
+            end
         };
-        text_from = end;
-        i = end;
     }
-    push_run(&s[text_from..], &mut parts);
+    if !open.is_empty() {
+        return None;
+    }
+    push_run(&s[i..], &mut parts);
     Some(parts)
 }
 
@@ -444,64 +448,73 @@ fn push_run<'a>(t: &'a str, parts: &mut Vec<Part<'a>>) {
     }
 }
 
-/// Scans the start tag at `lt` (`<name attr="v" attr2='v' attr3=v />`), pushes its attribute
-/// values and returns the byte after its `>`. `None` when it does not close or an attribute
-/// value is malformed.
-fn start_tag<'a>(s: &'a str, lt: usize, parts: &mut Vec<Part<'a>>) -> Option<usize> {
+/// The byte length of the XML name (ASCII: `[A-Za-z_:][A-Za-z0-9._:-]*`) at the start of `s`,
+/// `None` when it does not start with one.
+fn name_len(s: &str) -> Option<usize> {
     let b = s.as_bytes();
-    let is_name_end = |c: u8| c.is_ascii_whitespace() || c == b'/' || c == b'>' || c == b'=';
-    let mut i = lt + 1;
-    while i < b.len() && !is_name_end(b[i]) {
-        i += 1;
+    if !b
+        .first()
+        .is_some_and(|c| c.is_ascii_alphabetic() || matches!(c, b'_' | b':'))
+    {
+        return None;
     }
-    loop {
+    Some(
+        b.iter()
+            .position(|c| !(c.is_ascii_alphanumeric() || matches!(c, b'.' | b'_' | b':' | b'-')))
+            .unwrap_or(b.len()),
+    )
+}
+
+/// Scans the start tag at `lt` (`<name attr="v" attr2='v' />`), pushes its attribute values and
+/// returns the byte after its `>`, its name and whether it closes itself. `None` when it is not
+/// a well-formed start tag: a name that is not an XML name or runs into another character, an
+/// attribute without whitespace before it, `=` or a quoted value, a value with `<` in it, or no
+/// `>`.
+fn start_tag<'a>(
+    s: &'a str,
+    lt: usize,
+    parts: &mut Vec<Part<'a>>,
+) -> Option<(usize, &'a str, bool)> {
+    let b = s.as_bytes();
+    let skip_ws = |mut i: usize| {
         while i < b.len() && b[i].is_ascii_whitespace() {
             i += 1;
         }
-        match b.get(i)? {
-            b'>' => break,
-            b'/' if b.get(i + 1) == Some(&b'>') => {
-                i += 1;
-                break;
+        i
+    };
+    let mut i = lt + 1 + name_len(&s[lt + 1..])?;
+    let tag = &s[lt + 1..i];
+    loop {
+        let after_ws = skip_ws(i);
+        match b.get(after_ws)? {
+            b'>' => return Some((after_ws + 1, tag, false)),
+            b'/' => {
+                return (b.get(after_ws + 1) == Some(&b'>')).then_some((after_ws + 2, tag, true));
             }
-            b'/' | b'=' => return None,
+            // An attribute needs whitespace before it.
+            _ if after_ws == i => return None,
             _ => {}
         }
-        let name_from = i;
-        while i < b.len() && !is_name_end(b[i]) {
-            i += 1;
-        }
+        let name_from = after_ws;
+        i = name_from + name_len(&s[name_from..])?;
         let name = &s[name_from..i];
-        while i < b.len() && b[i].is_ascii_whitespace() {
-            i += 1;
-        }
+        i = skip_ws(i);
         if b.get(i) != Some(&b'=') {
-            // An attribute without a value.
-            continue;
+            return None;
         }
-        i += 1;
-        while i < b.len() && b[i].is_ascii_whitespace() {
-            i += 1;
+        i = skip_ws(i + 1);
+        let q = *b.get(i)?;
+        if q != b'"' && q != b'\'' {
+            return None;
         }
-        let value = match b.get(i)? {
-            q @ (b'"' | b'\'') => {
-                let close = s[i + 1..].find(char::from(*q))?;
-                let v = &s[i + 1..i + 1 + close];
-                i += close + 2;
-                v
-            }
-            b'>' => return None,
-            _ => {
-                let from = i;
-                while i < b.len() && !b[i].is_ascii_whitespace() && b[i] != b'>' {
-                    i += 1;
-                }
-                &s[from..i]
-            }
-        };
+        let close = s[i + 1..].find(char::from(q))?;
+        let value = &s[i + 1..i + 1 + close];
+        if value.contains('<') {
+            return None;
+        }
+        i += close + 2;
         parts.push(Part::Attr { name, value });
     }
-    Some(i + 1)
 }
 
 /// `"{label}: "` (the label cut to [`LABEL_CHARS`]), or nothing for an empty or generic label.
@@ -1342,5 +1355,93 @@ mod tests {
         let plain = json!({"value": "expand title smile"});
         let detected = set(&["expand", "title", "smile"]);
         assert_eq!(drop_non_personal(detected.clone(), &plain, None), detected);
+    }
+
+    // R1-F1: a string that quotes an `ac:` element and also carries text in angle brackets
+    // (a mail address, a name, a path) must not lose that text: it is not a tag or attribute
+    // name of storage markup, so it reaches the detector.
+    #[test]
+    fn r1_f1_storage_angle_bracketed_address_is_sent() {
+        let v = "Macro <ac:structured-macro ac:name=\"jira\"/> broke.\n\
+                 From: Jane Doe <jane.doe@corp.example>";
+        let c = only(&json!({ "description": v }));
+        assert!(
+            c.text.contains("jane.doe@corp.example"),
+            "address not sent: {}",
+            c.text
+        );
+        assert_eq!(
+            c.entity_texts(&[at(&c, "jane.doe@corp.example")]),
+            ["jane.doe@corp.example"]
+        );
+    }
+
+    // R1-F1: `<Jane Doe>` is not a tag `Jane` with a value-less attribute `Doe`.
+    #[test]
+    fn r1_f1_storage_angle_bracketed_name_is_sent() {
+        let v = "<ac:x/> Jane <Jane Doe>";
+        let c = only(&json!({ "description": v }));
+        assert!(c.text.contains("Jane Doe"), "name not sent: {}", c.text);
+        assert_eq!(c.entity_texts(&[at(&c, "Jane Doe")]), ["Jane Doe"]);
+    }
+
+    // R1-F1: `</home/jdoe>` is not a closing tag.
+    #[test]
+    fn r1_f1_storage_path_like_closing_tag_is_sent() {
+        let v = "<ac:x/> see </home/jdoe> for the logs";
+        let c = only(&json!({ "description": v }));
+        assert!(c.text.contains("jdoe"), "path not sent: {}", c.text);
+        assert_eq!(c.entity_texts(&[at(&c, "jdoe")]), ["jdoe"]);
+    }
+
+    // R1-F1: prose comparisons around an `ac:` element are not attributes.
+    #[test]
+    fn r1_f1_storage_comparison_text_is_sent() {
+        let v = "<ac:x/> if x<y then Jane Doe> 3";
+        let c = only(&json!({ "description": v }));
+        assert!(c.text.contains("Jane Doe"), "name not sent: {}", c.text);
+        assert_eq!(c.entity_texts(&[at(&c, "Jane Doe")]), ["Jane Doe"]);
+    }
+
+    // R1-F1 probe: other prose shapes beside a storage element are sent whole: a mail trailer,
+    // unbalanced bracketed usernames, a mismatched end tag, a doctype and a processing
+    // instruction (the old scan skipped `<!…>`, `<?…>` and any `</…>`).
+    #[test]
+    fn r1_f1_storage_probe_other_prose_shapes_are_sent() {
+        for (v, needle) in [
+            (
+                "<ri:user ri:userkey=\"k1\" /> Co-Authored-By: Alex Smith <asmith@corp.example>",
+                "asmith@corp.example",
+            ),
+            ("<ac:x/> ask <jdoe> or <asmith>", "jdoe"),
+            ("<ac:x>hi</jdoe>", "jdoe"),
+            ("<ac:x/> see <!DOCTYPE jdoe> here", "jdoe"),
+            ("<ac:x/> run <?php echo $jdoe ?> now", "jdoe"),
+            ("<ac:x/> <p class=jdoe>t</p>", "jdoe"),
+        ] {
+            let c = only(&json!({ "description": v }));
+            assert!(
+                c.text.contains(needle),
+                "{needle} not sent for {v}: {}",
+                c.text
+            );
+            assert_eq!(c.entity_texts(&[at(&c, needle)]), [needle]);
+        }
+    }
+
+    // R1-F1 probe: genuine storage (nesting, single quotes, `<br />`, an entity) still goes as
+    // its parts, so the fix does not just send every body whole.
+    #[test]
+    fn r1_f1_storage_probe_genuine_storage_still_splits() {
+        let storage = "<p>Hi&nbsp;Jane <ac:emoticon ac:name='smile' /><br />\
+             <ac:link><ri:user ri:userkey=\"k1\" /></ac:link></p>\
+             <table><tbody><tr><td>Alex</td></tr></tbody></table>";
+        let c = only(&json!({"body": {"storage": {"value": storage}}}));
+        for sent in ["Hi&nbsp;Jane", "ri:userkey: k1", "Alex"] {
+            assert!(c.text.contains(sent), "{sent} missing: {}", c.text);
+        }
+        for markup in ["smile", "<p>", "emoticon", "tbody"] {
+            assert!(!c.text.contains(markup), "{markup} sent: {}", c.text);
+        }
     }
 }
