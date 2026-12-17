@@ -992,3 +992,98 @@ async fn rule_set_change_during_an_unmasked_release_queues() -> TestResult {
     assert!(by_rule.is_empty(), "released by the old set: {by_rule:?}");
     Ok(())
 }
+
+// R1-F1 (review loop 20261217-0843): a release is unmasked only if everything it carries comes from
+// projects under unmasked allow rules. Linked items of another project are not covered.
+
+/// ABC-7 (unmasked project) linking to `other` whose summary holds a person's name.
+fn issue_linking_to(other: &str) -> Value {
+    let mut issue = full_issue("ABC-7");
+    issue["fields"]["issuelinks"] = json!([{
+        "id": "1",
+        "type": {"name": "Blocks"},
+        "outwardIssue": {
+            "key": other,
+            "fields": {"summary": "Abmahnung Max Mustermann", "status": {"name": "Open"}}
+        }
+    }]);
+    issue
+}
+
+async fn asserts_linked_summary_masked(rules: &str, other: &str) -> TestResult {
+    let pii = Arc::new(FixedPii::new(&["Max Mustermann"]));
+    let h = unmasked_harness(Some(pii.clone()), true, rules, None).await?;
+    mount(&h, &issue_linking_to(other)).await?;
+    let (id, env) = decided(&h).await?;
+    assert_eq!(env.status, Status::Released, "{}", env.to_json_line());
+    let data = env.data.ok_or("no data")?.to_string();
+    assert!(
+        !data.contains("Max Mustermann"),
+        "linked item of {other} released unmasked: {data}"
+    );
+    assert!(pii.calls() >= 1, "the detector is never asked");
+    let r = released_record(&h, &id).await?;
+    assert!(r["pii"].get("skipped").is_none(), "{r}");
+    Ok(())
+}
+
+/// Link to a project without any rule.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn r1_f1_link_to_a_project_without_rule_is_masked() -> TestResult {
+    asserts_linked_summary_masked(ALLOW_ABC_UNMASKED, "HR-7").await
+}
+
+/// Link to a project with a masked allow rule.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn r1_f1_link_to_a_masked_project_is_masked() -> TestResult {
+    let rules = format!("{ALLOW_ABC_UNMASKED}{ALLOW_DEF}");
+    asserts_linked_summary_masked(&rules, "DEF-2").await
+}
+
+// R1-F1 probes: the other reference fields, and a link inside the unmasked project stays unmasked.
+async fn released_with(
+    rules: &str,
+    fields: Value,
+) -> Result<(Arc<FixedPii>, String, Value), TestError> {
+    let pii = Arc::new(FixedPii::new(&["Max Mustermann"]));
+    let h = unmasked_harness(Some(pii.clone()), true, rules, None).await?;
+    let mut issue = full_issue("ABC-7");
+    for (k, v) in fields.as_object().cloned().unwrap_or_default() {
+        issue["fields"][k] = v;
+    }
+    mount(&h, &issue).await?;
+    let (id, env) = decided(&h).await?;
+    assert_eq!(env.status, Status::Released, "{}", env.to_json_line());
+    let data = env.data.ok_or("no data")?.to_string();
+    let r = released_record(&h, &id).await?;
+    Ok((pii, data, r))
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn r1_f1_probe_parent_in_a_masked_project_is_masked() -> TestResult {
+    let rules = format!("{ALLOW_ABC_UNMASKED}{ALLOW_DEF}");
+    let parent = json!({"id": "9", "key": "DEF-1", "fields": {"summary": "Max Mustermann"}});
+    let (pii, data, r) = released_with(&rules, json!({"parent": parent})).await?;
+    assert!(!data.contains("Max Mustermann"), "{data}");
+    assert!(pii.calls() >= 1 && r["pii"].get("skipped").is_none(), "{r}");
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn r1_f1_probe_subtask_in_an_unruled_project_is_masked() -> TestResult {
+    let sub = json!([{"id": "9", "key": "HR-3", "fields": {"summary": "Max Mustermann"}}]);
+    let (pii, data, r) = released_with(ALLOW_ABC_UNMASKED, json!({"subtasks": sub})).await?;
+    assert!(!data.contains("Max Mustermann"), "{data}");
+    assert!(pii.calls() >= 1 && r["pii"].get("skipped").is_none(), "{r}");
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn r1_f1_probe_links_inside_the_unmasked_project_stay_unmasked() -> TestResult {
+    let sub = json!([{"id": "9", "key": "ABC-3", "fields": {"summary": "Max Mustermann"}}]);
+    let (pii, data, r) = released_with(ALLOW_ABC_UNMASKED, json!({"subtasks": sub})).await?;
+    assert!(data.contains("Max Mustermann"), "{data}");
+    assert_eq!(pii.calls(), 0);
+    assert_eq!(r["pii"], json!({"skipped": "unmasked_rule"}));
+    Ok(())
+}

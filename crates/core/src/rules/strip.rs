@@ -116,18 +116,27 @@ struct Ctx<'a> {
     class: OpClass,
 }
 
-impl Ctx<'_> {
-    /// The deny rule that covers the target, if any.
-    fn deny_of(&self, target: Option<Target>) -> Option<MatchedRule> {
-        match self.rules.verdict(self.instance, &target?, self.class) {
-            Verdict::Deny(m) => Some(m),
-            _ => None,
-        }
-    }
+/// How a nested reference fares under the rule set.
+enum RefVerdict {
+    /// Covered by a deny rule: the reference is removed (ADR 0005).
+    Denied(MatchedRule),
+    /// Kept, and its project or space is released unmasked by a user allow rule (ADR 0008).
+    Unmasked,
+    /// Kept, under any other verdict, or its project or space is unknown: the read stays masked.
+    Masked,
 }
 
-fn key_of(v: Option<&Value>) -> Option<&str> {
-    v.and_then(|i| i.get("key")).and_then(Value::as_str)
+impl Ctx<'_> {
+    fn ref_verdict(&self, target: Option<Target>) -> RefVerdict {
+        let Some(target) = target else {
+            return RefVerdict::Masked;
+        };
+        match self.rules.verdict(self.instance, &target, self.class) {
+            Verdict::Deny(m) => RefVerdict::Denied(m),
+            Verdict::Allow(m) if m.rule.unmasked => RefVerdict::Unmasked,
+            _ => RefVerdict::Masked,
+        }
+    }
 }
 
 fn is_jira(it: ItemTarget) -> bool {
@@ -146,42 +155,58 @@ fn push_unique(out: &mut Vec<String>, id: String) {
 
 /// Collects the denied nested references of one remaining item. Returns the deny rule of a
 /// denied reference that cannot be removed (no id): the read must then be denied as a whole.
+/// Clears `unmasked` when a kept reference is not in a project or space an unmasked user allow
+/// rule covers, or its project or space cannot be told (ADR 0008): its embedded fields (summary,
+/// title, ...) must not skip masking under the item's own rule.
 fn collect_refs(
     item: &Value,
     it: ItemTarget,
     ctx: &Ctx,
     out: &mut Vec<String>,
+    unmasked: &mut bool,
 ) -> Option<MatchedRule> {
     if is_jira(it) {
-        let mut check = |key: Option<&str>| {
-            if let Some(key) = key
-                && ctx.deny_of(issue_project(key)).is_some()
-            {
-                push_unique(out, key.to_string());
+        let mut check = |r: Option<&Value>| {
+            let Some(r) = r.filter(|r| !r.is_null()) else {
+                return;
+            };
+            let key = r.get("key").and_then(Value::as_str);
+            match ctx.ref_verdict(key.and_then(issue_project)) {
+                RefVerdict::Denied(_) => {
+                    if let Some(key) = key {
+                        push_unique(out, key.to_string());
+                    }
+                }
+                RefVerdict::Unmasked => {}
+                RefVerdict::Masked => *unmasked = false,
             }
         };
         for link in array_at(item, "fields.issuelinks") {
-            check(key_of(link.get("inwardIssue")));
-            check(key_of(link.get("outwardIssue")));
+            check(link.get("inwardIssue"));
+            check(link.get("outwardIssue"));
         }
         for sub in array_at(item, "fields.subtasks") {
-            check(key_of(Some(sub)));
+            check(Some(sub));
         }
-        check(key_of(get_path(item, "fields.parent")));
+        check(get_path(item, "fields.parent"));
     } else if is_page(it) {
         for entry in array_at(item, "ancestors")
             .iter()
             .chain(array_at(item, "children.page.results"))
         {
-            // An entry without a space is in the page's own space, which is not denied here.
-            let space = get_path(entry, "space.key")
-                .and_then(Value::as_str)
-                .and_then(confluence_space);
-            if let Some(m) = ctx.deny_of(space) {
-                match entry.get("id").and_then(id_string) {
+            // An entry without a space is in the page's own space (Confluence keeps a page tree
+            // within one space), which the item's own verdict covers.
+            let Some(space) = get_path(entry, "space.key") else {
+                continue;
+            };
+            let space = space.as_str().and_then(confluence_space);
+            match ctx.ref_verdict(space) {
+                RefVerdict::Denied(m) => match entry.get("id").and_then(id_string) {
                     Some(id) => push_unique(out, id),
                     None => return Some(m),
-                }
+                },
+                RefVerdict::Unmasked => {}
+                RefVerdict::Masked => *unmasked = false,
             }
         }
     }
@@ -313,9 +338,11 @@ pub fn plan(
                     Verdict::Ask(m) => plan_of(Outcome::Ask, m.into_iter().collect()),
                 },
             };
-            if let Some(m) = collect_refs(body, it, &ctx, &mut p.drop_refs) {
+            let mut refs_unmasked = true;
+            if let Some(m) = collect_refs(body, it, &ctx, &mut p.drop_refs, &mut refs_unmasked) {
                 return plan_of(Outcome::Deny, vec![m]);
             }
+            p.all_allows_unmasked &= refs_unmasked;
             p
         }
         Some(OpShape::List { items, item: it }) => {
@@ -343,11 +370,14 @@ pub fn plan(
             let Some(items) = items else {
                 return missing_container(p, drop_unclassified);
             };
+            let mut refs_unmasked = true;
             for item in items {
-                if let Some(m) = collect_refs(item, it, &ctx, &mut p.drop_refs) {
+                if let Some(m) = collect_refs(item, it, &ctx, &mut p.drop_refs, &mut refs_unmasked)
+                {
                     return plan_of(Outcome::Deny, vec![m]);
                 }
             }
+            p.all_allows_unmasked &= refs_unmasked;
             p
         }
     }
@@ -408,7 +438,8 @@ fn plan_list(items: &[Value], it: ItemTarget, ctx: &Ctx, drop_unclassified: bool
             }
             Some(Verdict::Deny(_)) | None => remaining_ask = true,
         }
-        if let Some(m) = collect_refs(item, it, ctx, &mut p.drop_refs) {
+        // Kept references outside an unmasked project or space mask the read (ADR 0008).
+        if let Some(m) = collect_refs(item, it, ctx, &mut p.drop_refs, &mut allows_unmasked) {
             return plan_of(Outcome::Deny, vec![m]);
         }
     }
@@ -561,6 +592,55 @@ mod tests {
         let p = find("ops");
         assert_eq!(p.outcome, Outcome::Allow);
         assert!(!p.all_allows_unmasked);
+    }
+
+    #[test]
+    fn kept_references_outside_unmasked_projects_mask_the_read() {
+        let with = |fields: Value| {
+            let mut i = issue("ABC-1");
+            i["fields"]
+                .as_object_mut()
+                .unwrap_or_else(|| panic!("fields"))
+                .extend(fields.as_object().cloned().unwrap_or_default());
+            i
+        };
+        let get = |i: &Value| mixed("jira.issue.get", json!({"key": "ABC-1"}), i);
+        let link = |k: &str| json!({"issuelinks": [{"inwardIssue": {"key": k}}]});
+        // Same unmasked project, or a denied (removed) one: still unmasked.
+        assert!(get(&with(link("ABC-2"))).all_allows_unmasked);
+        let p = get(&with(link("SEC-2")));
+        assert_eq!(p.drop_refs, vec!["SEC-2"]);
+        assert!(p.all_allows_unmasked);
+        // Masked allow, no rule, or no usable key: masked.
+        for refs in [
+            link("DEF-2"),
+            link("HR-2"),
+            json!({"issuelinks": [{"outwardIssue": {"fields": {"summary": "x"}}}]}),
+            json!({"parent": {"key": "DEF-1"}}),
+            json!({"subtasks": [{"key": "ABC-3"}, {"key": "HR-3"}]}),
+        ] {
+            let p = get(&with(refs.clone()));
+            assert_eq!(p.outcome, Outcome::Allow, "{refs}");
+            assert!(!p.all_allows_unmasked, "{refs}");
+        }
+        // A list item carrying such a reference masks the whole list.
+        let p = mixed(
+            "jira.search",
+            json!({}),
+            &json!({"issues": [issue("ABC-2"), with(json!({"parent": {"key": "HR-1"}}))]}),
+        );
+        assert_eq!(p.outcome, Outcome::Allow);
+        assert!(!p.all_allows_unmasked);
+        // Confluence: an ancestor in a masked space masks; one without a space is the page's own.
+        let page_get = |ancestor: Value| {
+            let mut pg = page("1", "DEV");
+            pg["ancestors"] = json!([ancestor]);
+            mixed("confluence.page.get", json!({"id": "1"}), &pg)
+        };
+        assert!(page_get(json!({"id": "2"})).all_allows_unmasked);
+        assert!(page_get(json!({"id": "2", "space": {"key": "DEV"}})).all_allows_unmasked);
+        assert!(!page_get(json!({"id": "2", "space": {"key": "OPS"}})).all_allows_unmasked);
+        assert!(!page_get(json!({"id": "2", "space": {"key": null}})).all_allows_unmasked);
     }
 
     fn rules() -> RuleSet {
