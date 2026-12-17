@@ -5,7 +5,9 @@ mod common;
 
 use atlas_duck_audit::EventType;
 use atlas_duck_core::config::{ConfigState, load_config};
-use atlas_duck_core::rules::{Applies, Effect, Rule, RuleError, RulesAdminError, Target, rule_id};
+use atlas_duck_core::rules::{
+    Applies, Effect, Rule, RuleError, RuleKey, RulesAdminError, Target, rule_id,
+};
 use atlas_duck_core::testing::Harness;
 use common::TestResult;
 use serde_json::{Value, json};
@@ -44,6 +46,7 @@ fn rule(instance: &str, key: &str, applies: Applies, effect: Effect) -> Rule {
         target: Target::JiraProject(key.into()),
         applies,
         effect,
+        unmasked: false,
     }
 }
 
@@ -75,7 +78,11 @@ async fn set_user_rules_writes_records_and_reloads() -> TestResult {
         rule("jira-main", "ABC", Applies::ReadWrite, Effect::Allow),
         rule("jira-main", "XYZ", Applies::Write, Effect::Deny),
     ];
-    let v = h.core().rules_admin().set_user_rules(new.clone()).await?;
+    let v = h
+        .core()
+        .rules_admin()
+        .set_user_rules(new.clone(), Vec::new())
+        .await?;
     assert_eq!(
         v.user.iter().map(|r| r.rule.clone()).collect::<Vec<_>>(),
         new
@@ -111,7 +118,11 @@ async fn set_user_rules_writes_records_and_reloads() -> TestResult {
     assert_eq!(loaded[1]["user"].as_array().map(Vec::len), Some(2));
 
     // Clearing the list removes the tables.
-    let v = h.core().rules_admin().set_user_rules(Vec::new()).await?;
+    let v = h
+        .core()
+        .rules_admin()
+        .set_user_rules(Vec::new(), Vec::new())
+        .await?;
     assert!(v.user.is_empty());
     assert!(h.engine().rules().user.is_empty());
     Ok(())
@@ -123,18 +134,22 @@ async fn set_user_rules_refuses_duplicate_and_bad_key() -> TestResult {
     let admin = h.core().rules_admin();
     let r = rule("jira-main", "ABC", Applies::Read, Effect::Allow);
 
-    let dup = admin.set_user_rules(vec![r.clone(), r.clone()]).await;
+    let dup = admin
+        .set_user_rules(vec![r.clone(), r.clone()], Vec::new())
+        .await;
     assert_eq!(dup, Err(RulesAdminError::Invalid(RuleError::Duplicate(1))));
 
     let ask = rule("jira-main", "ABC", Applies::Read, Effect::AlwaysAsk);
     assert!(matches!(
-        admin.set_user_rules(vec![ask]).await,
+        admin.set_user_rules(vec![ask], Vec::new()).await,
         Err(RulesAdminError::Invalid(RuleError::BadEffect { .. }))
     ));
 
     let empty = rule("", "ABC", Applies::Read, Effect::Allow);
     assert_eq!(
-        admin.set_user_rules(vec![r.clone(), empty]).await,
+        admin
+            .set_user_rules(vec![r.clone(), empty], Vec::new())
+            .await,
         Err(RulesAdminError::BadInstance(1))
     );
 
@@ -225,7 +240,7 @@ async fn allow_rules_saved_through_the_app_survive_restart() -> TestResult {
     let deny = rule("jira-main", "SEC", Applies::ReadWrite, Effect::Deny);
     h.core()
         .rules_admin()
-        .set_user_rules(vec![allow.clone(), deny.clone()])
+        .set_user_rules(vec![allow.clone(), deny.clone()], Vec::new())
         .await?;
     assert_eq!(h.engine().rules().user, vec![allow.clone(), deny.clone()]);
     assert!(!h.core().rules_admin().view().unconfirmed_allows);
@@ -260,7 +275,7 @@ async fn confirming_rules_honours_the_allows() -> TestResult {
     let view = h
         .core()
         .rules_admin()
-        .set_user_rules(listed.clone())
+        .set_user_rules(listed.clone(), Vec::new())
         .await?;
     assert!(!view.unconfirmed_allows);
     assert_eq!(h.engine().rules().user, listed);
@@ -310,7 +325,10 @@ async fn unreadable_rule_tables_are_reported_and_saving_the_list_fails_closed() 
     let saved = h
         .core()
         .rules_admin()
-        .set_user_rules(vec![rule("jira-main", "ABC", Applies::Read, Effect::Deny)])
+        .set_user_rules(
+            vec![rule("jira-main", "ABC", Applies::Read, Effect::Deny)],
+            Vec::new(),
+        )
         .await;
     assert_eq!(saved, Err(RulesAdminError::Unreadable));
     assert_eq!(h.engine().rules().admin.len(), 1);
@@ -335,5 +353,248 @@ async fn rules_is_a_reserved_app_change_key() -> TestResult {
         .record_app_change("rules", json!([]), json!([]));
     assert!(refused.is_err());
     assert!(config_changed(&h).await?.is_empty());
+    Ok(())
+}
+
+// ADR 0008: the acknowledgement of a newly unmasked allow rule.
+
+fn unmasked(r: Rule) -> Rule {
+    Rule {
+        unmasked: true,
+        ..r
+    }
+}
+
+fn key(k: &str, applies: Applies) -> RuleKey {
+    RuleKey {
+        instance: "jira-main".into(),
+        target: Target::JiraProject(k.into()),
+        applies,
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn newly_unmasked_rule_needs_its_acknowledgement() -> TestResult {
+    let h = harness("").await?;
+    let admin = h.core().rules_admin();
+    let masked = rule("jira-main", "XYZ", Applies::Read, Effect::Allow);
+    let open = unmasked(rule("jira-main", "ABC", Applies::ReadWrite, Effect::Allow));
+    let other = unmasked(rule("jira-main", "DEF", Applies::Read, Effect::Allow));
+    let list = vec![masked.clone(), open.clone(), other.clone()];
+    // No key, or a key for another rule: refused with every missing key, nothing written.
+    for ack in [
+        Vec::new(),
+        vec![key("ABC", Applies::Read)],
+        vec![key("ABC", Applies::ReadWrite)],
+    ] {
+        let refused = admin.set_user_rules(list.clone(), ack.clone()).await;
+        let mut missing = vec![key("ABC", Applies::ReadWrite), key("DEF", Applies::Read)];
+        missing.retain(|k| !ack.contains(k));
+        assert_eq!(
+            refused,
+            Err(RulesAdminError::UnmaskedUnacknowledged(missing)),
+            "{ack:?}"
+        );
+    }
+    assert!(config_changed(&h).await?.is_empty(), "nothing recorded");
+    assert!(h.engine().rules().user.is_empty(), "nothing in force");
+    assert!(!std::fs::read_to_string(h.config_path())?.contains("unmasked"));
+    // With both keys (and an extra one that matches nothing newly on): saved.
+    let extra = key("XYZ", Applies::Read);
+    let ack = vec![
+        key("DEF", Applies::Read),
+        extra.clone(),
+        key("ABC", Applies::ReadWrite),
+    ];
+    let view = admin.set_user_rules(list.clone(), ack).await?;
+    assert!(view.unmasked_allowed);
+    assert_eq!(
+        view.user
+            .iter()
+            .map(|r| r.rule.unmasked)
+            .collect::<Vec<_>>(),
+        vec![false, true, true]
+    );
+    assert_eq!(h.engine().rules().user, list);
+    let text = std::fs::read_to_string(h.config_path())?;
+    assert_eq!(text.matches("unmasked = true").count(), 2, "{text}");
+    // CONFIG_CHANGED records the keys that acknowledged a newly-on flag, beside `new`, in the
+    // order of the list; the extra key is not recorded.
+    let changes = config_changed(&h).await?;
+    let [c] = changes.as_slice() else {
+        return Err(format!("{} rules records", changes.len()).into());
+    };
+    assert_eq!(
+        c["acknowledged_unmasked"],
+        json!([
+            {"instance": "jira-main", "target": "jira_project:ABC", "applies": "read_write"},
+            {"instance": "jira-main", "target": "jira_project:DEF", "applies": "read"},
+        ])
+    );
+    assert_eq!(c["new"][1]["unmasked"], json!(true));
+    assert!(c["new"][0].get("unmasked").is_none());
+    assert!(
+        c["new"]
+            .as_array()
+            .is_some_and(|a| a.iter().all(|r| r.get("acknowledged_unmasked").is_none()))
+    );
+
+    // A flag that stays on needs no new key; a change without a newly-on flag records none.
+    let view = admin
+        .set_user_rules(vec![open.clone(), masked.clone()], Vec::new())
+        .await?;
+    assert_eq!(view.user.len(), 2);
+    let changes = config_changed(&h).await?;
+    assert_eq!(changes.len(), 2);
+    assert!(changes[1].get("acknowledged_unmasked").is_none());
+
+    // Turning the flag off needs nothing; turning it on again needs the key again.
+    let off = Rule {
+        unmasked: false,
+        ..open.clone()
+    };
+    admin.set_user_rules(vec![off], Vec::new()).await?;
+    assert_eq!(
+        admin.set_user_rules(vec![open.clone()], Vec::new()).await,
+        Err(RulesAdminError::UnmaskedUnacknowledged(vec![key(
+            "ABC",
+            Applies::ReadWrite
+        )]))
+    );
+    Ok(())
+}
+
+/// A flag that an agent wrote into `config.toml` is not in force (the provenance guard ignores
+/// the list's allows): confirming that list on the page asks for the acknowledgement.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn confirming_a_file_with_an_unmasked_rule_needs_the_acknowledgement() -> TestResult {
+    let h = untrusted(
+        "\n[[rules]]\ninstance = \"jira-main\"\ntarget = \"jira_project:ABC\"\napplies = \"read\"\neffect = \"allow\"\nunmasked = true\n",
+    )
+    .await?;
+    let listed: Vec<Rule> = h
+        .core()
+        .rules_admin()
+        .view()
+        .user
+        .into_iter()
+        .map(|r| r.rule)
+        .collect();
+    assert!(listed[0].unmasked);
+    assert_eq!(
+        h.core()
+            .rules_admin()
+            .set_user_rules(listed.clone(), Vec::new())
+            .await,
+        Err(RulesAdminError::UnmaskedUnacknowledged(vec![key(
+            "ABC",
+            Applies::Read
+        )]))
+    );
+    let view = h
+        .core()
+        .rules_admin()
+        .set_user_rules(listed.clone(), vec![key("ABC", Applies::Read)])
+        .await?;
+    assert!(!view.unconfirmed_allows);
+    assert_eq!(h.engine().rules().user, listed);
+    Ok(())
+}
+
+/// The deployment switch off: a newly-on flag is refused (whatever is acknowledged), a flag that
+/// is already on may stay.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn switch_off_refuses_a_newly_on_flag_but_keeps_an_existing_one() -> TestResult {
+    let h = Harness::builder()
+        .jira("jira-main")
+        .unmasked_rules(false)
+        .extra_config(
+            "\n[[rules]]\ninstance = \"jira-main\"\ntarget = \"jira_project:ABC\"\napplies = \"read\"\neffect = \"allow\"\nunmasked = true\n",
+        )
+        .start()
+        .await?;
+    let admin = h.core().rules_admin();
+    assert!(!admin.view().unmasked_allowed);
+    let existing = unmasked(rule("jira-main", "ABC", Applies::Read, Effect::Allow));
+    let new = unmasked(rule("jira-main", "DEF", Applies::Read, Effect::Allow));
+    assert_eq!(
+        admin
+            .set_user_rules(vec![existing.clone(), new], vec![key("DEF", Applies::Read)])
+            .await,
+        Err(RulesAdminError::UnmaskedDisabled)
+    );
+    assert_eq!(
+        config_changed(&h).await?.len(),
+        1,
+        "only the harness's seed"
+    );
+    let masked = rule("jira-main", "XYZ", Applies::Read, Effect::Deny);
+    let view = admin
+        .set_user_rules(vec![existing.clone(), masked.clone()], Vec::new())
+        .await?;
+    assert!(!view.unmasked_allowed);
+    assert_eq!(h.engine().rules().user, vec![existing, masked]);
+    Ok(())
+}
+
+#[test]
+fn unmasked_errors_serialize_with_their_kind_and_keys() -> Result<(), serde_json::Error> {
+    let e = RulesAdminError::UnmaskedUnacknowledged(vec![key("ABC", Applies::Read)]);
+    assert_eq!(
+        serde_json::to_value(&e)?,
+        json!({"kind": "unmasked_unacknowledged",
+               "keys": [{"instance": "jira-main", "target": "jira_project:ABC", "applies": "read"}]})
+    );
+    assert_eq!(
+        serde_json::to_value(RulesAdminError::UnmaskedDisabled)?,
+        json!({"kind": "unmasked_disabled"})
+    );
+    assert_eq!(
+        serde_json::to_value(RulesAdminError::Invalid(RuleError::UnmaskedNotAllowed(2)))?,
+        json!({"kind": "invalid", "reason": "unmasked_not_allowed", "index": 2})
+    );
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn set_user_rules_refuses_unmasked_where_not_allowed() -> TestResult {
+    let h = harness("").await?;
+    let write = unmasked(rule("jira-main", "ABC", Applies::Write, Effect::Allow));
+    assert_eq!(
+        h.core()
+            .rules_admin()
+            .set_user_rules(vec![write], vec![key("ABC", Applies::Write)])
+            .await,
+        Err(RulesAdminError::Invalid(RuleError::UnmaskedNotAllowed(0)))
+    );
+    Ok(())
+}
+
+/// ADR 0008 (provenance): the flag is part of the rule the guard compares, so an edit of
+/// `config.toml` that only sets `unmasked` turns every user allow off until the user confirms.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_file_edit_setting_unmasked_makes_the_allows_unconfirmed() -> TestResult {
+    let mut h = harness(FILE_ALLOW_AND_DENY).await?;
+    assert_eq!(h.engine().rules().user.len(), 2, "seeded as the app's list");
+    let path = h.config_path();
+    let text = std::fs::read_to_string(&path)?;
+    let edited = text.replacen(
+        "effect = \"allow\"\n",
+        "effect = \"allow\"\nunmasked = true\n",
+        1,
+    );
+    assert_ne!(edited, text);
+    std::fs::write(&path, edited)?;
+    h.restart().await?;
+    assert_eq!(user_effects(&h), vec![Effect::Deny]);
+    assert!(h.core().rules_admin().view().unconfirmed_allows);
+    let changes = config_changed(&h).await?;
+    let last = &changes[changes.len() - 1];
+    assert_eq!(last["source"], json!("file"));
+    assert_eq!(last["applied"], json!(false));
+    assert_eq!(last["new"][0]["unmasked"], json!(true));
+    // A reload while running does the same.
+    h.core().reload_rules().await?;
+    assert_eq!(user_effects(&h), vec![Effect::Deny]);
     Ok(())
 }

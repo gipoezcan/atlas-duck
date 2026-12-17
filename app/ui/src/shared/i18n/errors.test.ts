@@ -92,4 +92,10 @@ describe('createError', () => {
   it('answers in German with a German dictionary', () => {
     expect(createError('api_key/limit_reached', de)).not.toBe(createError('api_key/limit_reached', en));
   });
+
+  it('rules/unmasked_unacknowledged is a known server code with text in both languages (ADR 0008)', () => {
+    expect(SERVER_ERROR_CODES).toContain('rules/unmasked_unacknowledged');
+    expect(serverErrorText(en, 'rules/unmasked_unacknowledged', null)).toMatch(/acknowledgement/);
+    expect(serverErrorText(de, 'rules/unmasked_unacknowledged', null)).toMatch(/Bestätigung/);
+  });
 });

@@ -134,6 +134,7 @@ impl TestServer {
                 scripts,
                 journal: atlas_duck_audit::JournalMode::Delete,
                 pii: None,
+                unmasked_rules: true,
             },
             50,
         ));

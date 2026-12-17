@@ -95,6 +95,8 @@ export const errors = {
       'The rules were changed, but the change could not be recorded yet. It is recorded with the next change or the next start.',
     'rules/uncertain':
       'The change could not be confirmed and may take effect later. Reload to see the saved rules.',
+    'rules/unmasked_unacknowledged':
+      'Releasing reads without masking needs your acknowledgement. Nothing was changed.',
     'store/unavailable': 'The store is not available.',
     'oauth/disabled': 'OAuth is not enabled on this server.',
     'oauth/request_unknown': 'This authorization request is unknown.',

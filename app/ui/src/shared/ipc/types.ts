@@ -133,6 +133,8 @@ export interface RecentRule {
   applies?: string;
   /** `allow`, `deny` or `always_ask`. */
   effect?: string;
+  /** The release skipped PII masking (the record says so); absent otherwise. */
+  unmasked?: boolean;
 }
 
 /** A user or admin rule on the wire (core `Rule`): `target` is `jira_project:KEY` or `confluence_space:KEY`. */
@@ -141,6 +143,15 @@ export interface Rule {
   target: string;
   applies: 'read' | 'write' | 'read_write';
   effect: 'allow' | 'deny' | 'always_ask';
+  /** A user allow rule that releases reads without PII masking; absent when false. */
+  unmasked?: boolean;
+}
+
+/** The rule a save acknowledges as newly unmasked (core `RuleKey`). */
+export interface RuleKey {
+  instance: string;
+  target: string;
+  applies: 'read' | 'write' | 'read_write';
 }
 
 /** One rule as the rules page lists it (core `RuleRow`). */
@@ -163,6 +174,8 @@ export interface RulesView {
   unconfirmed_allows: boolean;
   /** The rule tables of `config.toml` could not be read. */
   unreadable: boolean;
+  /** False when the server's switch forbids unmasked rules (the desktop is always true). */
+  unmasked_allowed: boolean;
 }
 
 /** Why a release must not happen: a tagged object with the `name[3]` location. */

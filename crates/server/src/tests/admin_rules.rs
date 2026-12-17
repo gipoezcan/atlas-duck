@@ -256,6 +256,10 @@ fn rules_cli_argument_table() {
     };
     assert_eq!(run(&["rules", "list"]), Some(Request::RulesList(NoArgs {})));
     assert_eq!(
+        run(&["rules", "unmasked"]),
+        Some(Request::RulesUnmasked(NoArgs {}))
+    );
+    assert_eq!(
         run(&["rules", "remove", "--id", "abc"]),
         Some(Request::RulesRemove(IdArg { id: "abc".into() }))
     );
@@ -299,6 +303,8 @@ fn rules_cli_argument_table() {
     for bad in [
         &["rules"][..],
         &["rules", "list", "--x"],
+        &["rules", "unmasked", "--x"],
+        &["rules", "unmasked", "extra"],
         &["rules", "remove"],
         &["rules", "remove", "--id"],
         &["rules", "add", "--instance", "work"],
@@ -331,4 +337,88 @@ fn rules_cli_argument_table() {
     ] {
         assert_eq!(parse(&a(bad)), None, "{bad:?}");
     }
+}
+
+fn unmasked_rule(instance: &str, target: &str) -> atlas_duck_core::rules::Rule {
+    serde_json::from_value(json!({
+        "instance": instance, "target": target, "applies": "read", "effect": "allow",
+        "unmasked": true,
+    }))
+    .unwrap()
+}
+
+/// ADR 0008: `rules unmasked` lists the stored rows of users who are not deactivated, and its
+/// listing is anchored (role `admin`, viewer `cli`) before the rows are answered.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn rules_unmasked_lists_rows_and_anchors_the_listing() {
+    use crate::store::UserRecord;
+    let t = harness();
+    for (id, name) in [("a", "alice"), ("b", "bob")] {
+        t.env
+            .store
+            .upsert_user(&UserRecord {
+                user_id: id.into(),
+                username: name.into(),
+                display_name: Some(format!("{name} Display")),
+                roles: vec!["user".into()],
+                data_key_wrapped: "{}".into(),
+                created_at: 1,
+            })
+            .unwrap();
+    }
+    let now = 1_800_000_000;
+    t.env
+        .store
+        .user_rules_replace("b", &[unmasked_rule("work", "jira_project:ABC")], now)
+        .unwrap();
+    t.env
+        .store
+        .user_rules_replace("a", &[unmasked_rule("work", "confluence_space:DOCS")], now)
+        .unwrap();
+
+    let listed = call(&t.ctx, json!({"op": "rules_unmasked"})).await;
+    assert!(listed.ok, "{listed:?}");
+    let rows = listed.data.unwrap();
+    assert_eq!(
+        rows,
+        json!({"rules": [
+            {"username": "alice", "display_name": "alice Display", "instance": "work",
+             "target": "confluence_space:DOCS", "applies": "read",
+             "since": crate::clock::rfc3339(now)},
+            {"username": "bob", "display_name": "bob Display", "instance": "work",
+             "target": "jira_project:ABC", "applies": "read",
+             "since": crate::clock::rfc3339(now)}
+        ]})
+    );
+    assert!(!rows.to_string().contains("user_id"));
+    assert_eq!(
+        anchor_rows(&t, "unmasked_rules_listed"),
+        [json!({"viewer": "cli", "role": "admin"})]
+    );
+    assert!(crate::anchor::verify(t.env.store.as_ref()).is_ok());
+
+    // A deactivated user drops out of the list.
+    t.env
+        .store
+        .user_deactivate("a", now, "admin", now + 1)
+        .unwrap();
+    let listed = call(&t.ctx, json!({"op": "rules_unmasked"})).await;
+    let users: Vec<Value> = listed.data.unwrap()["rules"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["username"].clone())
+        .collect();
+    assert_eq!(users, ["bob"]);
+
+    // Without the anchor row there are no rows either.
+    t.env.memory.fail_anchor_appends(true);
+    let refused = call(&t.ctx, json!({"op": "rules_unmasked"})).await;
+    assert_eq!(
+        refused.error.as_deref(),
+        Some(ApiError::AUDIT_READ_NOT_RECORDED.code),
+        "{refused:?}"
+    );
+    assert!(refused.data.is_none());
+    assert_eq!(anchor_rows(&t, "unmasked_rules_listed").len(), 2);
 }

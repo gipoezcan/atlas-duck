@@ -74,7 +74,7 @@ export const admin: Dict['admin'] = {
   rules: {
     title: 'Regeln für alle Benutzer',
     intro:
-      'Eine hier gesetzte Regel gilt für jeden Benutzer und jeden Agenten, und kein Benutzer kann sie aufheben. Sie können eine Anfrage ablehnen oder dafür sorgen, dass jedes Mal eine Person entscheidet; zulassen können Sie nichts. Die Liste zeigt nur die hier gesetzten Regeln: nie die eigenen Regeln der Benutzer und nie, welche Anfragen eine Regel entschieden hat.',
+      'Eine hier gesetzte Regel gilt für jeden Benutzer und jeden Agenten, und kein Benutzer kann sie aufheben. Sie können eine Anfrage ablehnen oder dafür sorgen, dass jedes Mal eine Person entscheidet; zulassen können Sie nichts. Die Liste zeigt nur die hier gesetzten Regeln und nie, welche Anfragen eine Regel entschieden hat. Von den Regeln der Benutzer sehen Administratoren nur die unmaskierten Regeln zum Erlauben im Abschnitt darunter.',
     loading: 'Die Regeln werden geladen…',
     load_failed: 'Die Regeln konnten nicht geladen werden.',
     none: 'Es ist keine Administrator-Regel gesetzt.',
@@ -95,6 +95,20 @@ export const admin: Dict['admin'] = {
       role: 'Nur für Administratoren.',
       failed: 'Die Änderung ist fehlgeschlagen. Versuchen Sie es erneut.',
     },
+  },
+  unmasked: {
+    title: 'Unmaskierte Regeln zum Erlauben',
+    intro:
+      'Diese Benutzer haben festgelegt, dass Agenten in den folgenden Projekten und Bereichen personenbezogene Daten ungeschwärzt lesen. Die Liste zeigt, dass die Regel besteht und seit wann, nie, was sie freigegeben hat. Das Öffnen wird in Ihrer Audit-Kette festgehalten.',
+    loading: 'Wird geladen…',
+    load_failed: 'Die unmaskierten Regeln zum Erlauben konnten nicht geladen werden.',
+    none: 'Kein Benutzer hat eine unmaskierte Regel zum Erlauben.',
+    list_label: 'Unmaskierte Regeln zum Erlauben',
+    col_user: 'Benutzer',
+    col_instance: 'Instanz',
+    col_target: 'Projekt oder Bereich',
+    col_applies: 'Gilt für',
+    col_since: 'Seit',
   },
   auditor: {
     title: 'Auditor',

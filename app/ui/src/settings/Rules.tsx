@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { HelpLink } from '../shared/HelpLink';
 import { useText } from '../shared/i18n/context';
 import { rulesGet, rulesSet } from '../shared/ipc/invoke';
-import type { InstanceView, Rule, RulesView } from '../shared/ipc/types';
+import type { InstanceView, Rule, RuleKey, RulesView } from '../shared/ipc/types';
 import { type RulesChange, RulesEditor } from '../shared/rules/RulesEditor';
 import { rulesNoticeText } from '../shared/rules/target';
 import { errorText } from './text';
@@ -62,12 +62,12 @@ export function Rules({ instances, reloadKey, readOnly }: RulesProps) {
     };
   }, [reloadKey, nonce]);
 
-  const save = async (rules: Rule[], change: RulesChange): Promise<void> => {
+  const save = async (rules: Rule[], change: RulesChange, acknowledged?: RuleKey[]): Promise<void> => {
     setError(null);
     setNotice(null);
     let applied = false;
     const v = await action.run(
-      () => rulesSet(rules),
+      () => rulesSet(rules, acknowledged),
       (e) => {
         if (isNotRecorded(e)) {
           // The change is in force; only its record is missing. Say so, and re-read.
@@ -113,6 +113,7 @@ export function Rules({ instances, reloadKey, readOnly }: RulesProps) {
           notice={notice === null ? null : rulesNoticeText(t, notice)}
           unconfirmedAllows={view.unconfirmed_allows}
           unreadable={view.unreadable}
+          unmaskedAllowed={view.unmasked_allowed}
         />
       )}
     </section>

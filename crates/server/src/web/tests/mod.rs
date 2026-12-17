@@ -53,6 +53,7 @@ const STUB: &str = r#"{"users": [
   {"username": "bob", "password": "pw-bob", "groups": ["cn=users,dc=t", "cn=admins,dc=t"]},
   {"username": "audrey", "password": "pw-audrey", "groups": ["cn=auditors,dc=t"]},
   {"username": "vera", "password": "pw-vera", "groups": ["cn=users,dc=t", "cn=auditors,dc=t"]},
+  {"username": "ada", "password": "pw-ada", "groups": ["cn=users,dc=t", "cn=admins,dc=t", "cn=auditors,dc=t"]},
   {"username": "ursula", "password": "pw-ursula", "groups": ["cn=other,dc=t"]},
   {"username": "dora", "password": "pw-dora", "groups": ["cn=users,dc=t"], "disabled": true}
 ]}"#;
@@ -88,6 +89,8 @@ struct Opts {
     scripts: Option<Arc<crate::scripts::ServerScripts>>,
     /// How long the store may fail before `/healthz` fails (`None`: the production default).
     store_dead_after: Option<Duration>,
+    /// ADR 0008: `ATLAS_DUCK_UNMASKED_RULES=disabled`.
+    unmasked_off: bool,
 }
 
 impl Default for Opts {
@@ -96,6 +99,7 @@ impl Default for Opts {
             oauth: crate::oauth::OAuthConfig::DEFAULT,
             scripts: None,
             store_dead_after: None,
+            unmasked_off: false,
         }
     }
 }
@@ -171,6 +175,7 @@ impl H {
             oauth,
             scripts,
             store_dead_after,
+            unmasked_off,
         } = opts;
         let stub = Arc::new(StubDirectory::from_json(STUB).unwrap());
         let sink = Arc::new(RecSink::default());
@@ -238,6 +243,7 @@ impl H {
                 scripts,
                 journal: atlas_duck_audit::JournalMode::Delete,
                 pii: None,
+                unmasked_rules: !unmasked_off,
             },
             10,
         ));

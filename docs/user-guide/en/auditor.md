@@ -21,6 +21,12 @@ Open "Auditor" in the header. The page "Users" lists every user, including deact
 
 Choose a user to open their log. The banner reminds you: "You are viewing NAME's audit chain. Every view is recorded in your own audit chain." The view is the same as in "My audit": filters, the list of records, the trail of a request and the decrypted payloads. How to read it is described in [What the audit log records](audit#audit-log). "Back to the users" returns to the list.
 
+## Unmasked allow rules {#auditor-unmasked-rules}
+
+Besides the audit logs, an auditor can see which users let an allow rule release reads without masking personal data, see [Release reads without masking](rules#unmasked). The section "Unmasked allow rules" on the "Auditor" page lists them: user, instance, project or space, what the rule applies to and since when. It shows no other rule of the user and never what a rule released; to see what an agent read, open the user's audit log. Deactivated users are not listed. Admins see the same list and the same details are described in [Unmasked allow rules](admin#unmasked-rules).
+
+Like all auditing, this is audited: each time you open the list, atlas-duck writes a record (`UNMASKED_RULES_LISTED`, with your role and the number of rules) in your own audit chain and an entry in the server's anchor chain. If either cannot be written, the server returns nothing. You cannot change a user's rule.
+
 ## Exports {#auditor-exports}
 
 An auditor can export any user's log as a tar archive, for example for the compliance owner. In the user's view, choose "All records" or "From date (UTC)" and then "Start export". When "The export is ready" appears, use "Download". The file is available for a limited time (24 hours by default) and the page says that it can be downloaded once. Only the auditor who started an export can see and download it, and only while they still hold the role.

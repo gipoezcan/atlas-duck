@@ -76,6 +76,10 @@ pub struct CoreDeps {
     /// ADR 0006: the PII detector a rule's release of a read masks with. `None`: reads an allow
     /// rule covers wait in the queue, as without the rule (never released unmasked).
     pub pii: Option<crate::pii::PiiClient>,
+    /// ADR 0008: the deployment allows unmasked allow rules (`true` on the desktop, which has no
+    /// switch; the server passes `ATLAS_DUCK_UNMASKED_RULES`). `false`: an unmasked rule's reads
+    /// are masked as for any allow rule, and no rule's flag can be newly turned on.
+    pub unmasked_rules: bool,
 }
 
 /// Why `Core::start` refused.
@@ -305,6 +309,9 @@ pub struct TestHooks {
     /// The card build behind a write's queue-row caution count holds on its blocking thread
     /// once armed (T23b: what the entry lock does not wait for).
     pub hold_caution_build: Option<Arc<BuildPause>>,
+    /// ADR 0008: a release by an unmasked allow rule holds before its rule-set check (a test
+    /// changes the rules there; the read must then wait for a person).
+    pub pause_before_unmasked_release: Option<Arc<Pause>>,
 }
 
 #[cfg(feature = "testing")]
@@ -508,6 +515,7 @@ impl Core {
             scripts: deps.scripts,
             rules,
             pii: deps.pii,
+            unmasked_rules: deps.unmasked_rules,
             #[cfg(feature = "testing")]
             hooks: opts.hooks,
         }));

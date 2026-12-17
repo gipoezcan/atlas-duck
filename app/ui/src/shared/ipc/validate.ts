@@ -170,8 +170,13 @@ export const isDenyCount = (v: unknown): v is DenyCount => fields(v, { denied: i
 /** A key that core omits when it has nothing to say (`skip_serializing_if`): absent or valid. */
 const optionalStr = (rec: Rec, key: string): boolean => !(key in rec) || isStr(rec[key]);
 
-const isRecentRule = (v: unknown): v is RecentRule =>
-  fields(v, { layer: isStr }) && ['target', 'applies', 'effect'].every((k) => optionalStr(v, k));
+/** A flag core writes only when true: absent or a boolean. */
+const optionalBool = (rec: Rec, key: string): boolean => !(key in rec) || typeof rec[key] === 'boolean';
+
+const isRecentRule =(v: unknown): v is RecentRule =>
+  fields(v, { layer: isStr }) &&
+  ['target', 'applies', 'effect'].every((k) => optionalStr(v, k)) &&
+  optionalBool(v, 'unmasked');
 
 export const isRecentItem = (v: unknown): v is RecentItem =>
   fields(v, {
@@ -442,7 +447,7 @@ export const isRuleRow = (v: unknown): v is RuleRow =>
         target: isStr,
         applies: oneOf('read', 'write', 'read_write'),
         effect: oneOf('allow', 'deny', 'always_ask'),
-      }),
+      }) && optionalBool(r, 'unmasked'),
     instance_known: isBool,
   });
 
@@ -453,6 +458,7 @@ export const isRulesView = (v: unknown): v is RulesView =>
     user: arrayOf(isRuleRow),
     unconfirmed_allows: isBool,
     unreadable: isBool,
+    unmasked_allowed: isBool,
   });
 
 export const isPruneReport = (v: unknown): v is PruneReport => {

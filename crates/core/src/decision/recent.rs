@@ -67,6 +67,11 @@ pub struct RecentRule {
     pub applies: Option<Applies>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub effect: Option<Effect>,
+    /// ADR 0008: the release skipped PII masking, as its record says (`pii.skipped ==
+    /// "unmasked_rule"`), never as the rule's flag says: a release masked because the deployment
+    /// switch was off is not labelled unmasked. Serialized only when `true`.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub unmasked: bool,
 }
 
 /// Whether a record of type `t` can name a rule (`by_rule`): the only types whose payload is
@@ -102,6 +107,9 @@ pub(crate) fn rule_of(t: EventType, payload: &Value) -> Option<RecentRule> {
             target: field("target").and_then(|v| v.as_str().map(str::to_owned)),
             applies: field("applies").and_then(|v| serde_json::from_value(v).ok()),
             effect: field("effect").and_then(|v| serde_json::from_value(v).ok()),
+            unmasked: t == EventType::READ_RELEASED
+                && payload.pointer("/pii/skipped").and_then(Value::as_str)
+                    == Some(crate::payloads::PII_SKIPPED_UNMASKED_RULE),
         });
     }
     if !rejected {
@@ -113,6 +121,7 @@ pub(crate) fn rule_of(t: EventType, payload: &Value) -> Option<RecentRule> {
         target: None,
         applies: None,
         effect: Some(Effect::Deny),
+        unmasked: false,
     })
 }
 
@@ -270,8 +279,45 @@ mod tests {
                 target: Some("confluence_space:DOC".into()),
                 applies: Some(Applies::ReadWrite),
                 effect: Some(Effect::Allow),
+                unmasked: false,
             })
         );
+    }
+
+    /// ADR 0008: the label comes from the record's `pii.skipped`, not from the rule's flag.
+    #[test]
+    fn unmasked_only_from_the_record() -> Result<(), serde_json::Error> {
+        let mut flagged = by_rule();
+        flagged["rule"]["unmasked"] = json!(true);
+        let skipped = json!({"skipped": "unmasked_rule"});
+        let masked = json!({"detector": "d@1", "masked_texts": 0});
+        let of = |by: &Value, pii: &Value| {
+            rule_of(
+                EventType::READ_RELEASED,
+                &json!({"by_rule": by, "pii": pii}),
+            )
+            .is_some_and(|r| r.unmasked)
+        };
+        assert!(of(&flagged, &skipped));
+        assert!(of(&by_rule(), &skipped));
+        // The rule is flagged but the release was masked (the switch was off): no label.
+        assert!(!of(&flagged, &masked));
+        assert!(
+            !rule_of(EventType::READ_RELEASED, &json!({"by_rule": flagged}))
+                .is_some_and(|r| r.unmasked)
+        );
+        let r = rule_of(
+            EventType::READ_RELEASED,
+            &json!({"by_rule": by_rule(), "pii": skipped}),
+        );
+        let json = serde_json::to_value(&r)?;
+        assert_eq!(json["unmasked"], json!(true));
+        let r = rule_of(
+            EventType::READ_RELEASED,
+            &json!({"by_rule": by_rule(), "pii": masked}),
+        );
+        assert!(serde_json::to_value(&r)?.get("unmasked").is_none());
+        Ok(())
     }
 
     #[test]
@@ -302,6 +348,7 @@ mod tests {
                 target: None,
                 applies: None,
                 effect: Some(Effect::Deny),
+                unmasked: false,
             })
         );
     }

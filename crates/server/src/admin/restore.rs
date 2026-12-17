@@ -126,6 +126,7 @@ async fn verify_staged(
         scripts: None,
         journal: deps.journal,
         pii: None,
+        unmasked_rules: true,
     };
     let mut heads = Vec::new();
     for (u, _) in users.iter().filter(|(u, s)| live(u, s)) {

@@ -150,6 +150,56 @@ pub struct Rule {
     pub target: Target,
     pub applies: Applies,
     pub effect: Effect,
+    /// ADR 0008: the reads this user allow rule releases skip PII masking. Valid only on a user
+    /// `allow` rule that covers reads ([`validate`]). Omitted from the wire form when `false`, so
+    /// every form of a rule without it (records, the rule-set hash) stays as it was; not part of
+    /// [`rule_id`].
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub unmasked: bool,
+}
+
+// serde's `skip_serializing_if` passes a reference.
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+
+impl Rule {
+    /// The (instance, target, applies, effect) of the rule: what makes two rules the same rule,
+    /// whatever their `unmasked` flag says.
+    pub(crate) fn same_rule(&self, other: &Rule) -> bool {
+        self.instance == other.instance
+            && self.target == other.target
+            && self.applies == other.applies
+            && self.effect == other.effect
+    }
+
+    /// The key an acknowledgement of this rule's `unmasked` flag names.
+    pub fn key(&self) -> RuleKey {
+        RuleKey {
+            instance: self.instance.clone(),
+            target: self.target.clone(),
+            applies: self.applies,
+        }
+    }
+}
+
+/// ADR 0008: names one user allow rule in an acknowledgement of its `unmasked` flag. Wire form
+/// `{"instance", "target", "applies"}`, the target in its wire form.
+#[derive(Serialize, Deserialize, Clone, PartialEq, Eq, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct RuleKey {
+    pub instance: String,
+    pub target: Target,
+    pub applies: Applies,
+}
+
+/// Whether a rule of this layer, effect and scope may carry `unmasked = true`: a user allow
+/// rule that covers reads.
+pub(crate) fn unmasked_allowed(layer: Layer, effect: Effect, applies: Applies) -> bool {
+    layer == Layer::User
+        && effect == Effect::Allow
+        && matches!(applies, Applies::Read | Applies::ReadWrite)
 }
 
 /// A stable 16-hex-char id of a rule (SHA-256 over the NUL-joined wire strings).
@@ -283,8 +333,23 @@ pub enum RuleError {
         layer: Layer,
         effect: Effect,
     },
-    /// Index of the later of two identical rules.
+    /// Index of the later of two identical rules (the `unmasked` flag aside).
     Duplicate(usize),
+    /// ADR 0008: the rule at this index is `unmasked` but is not a user allow rule covering
+    /// reads.
+    UnmaskedNotAllowed(usize),
+}
+
+impl RuleError {
+    /// The reason a refusal names on the wire.
+    pub fn reason(&self) -> &'static str {
+        match self {
+            Self::BadTarget(_) => "bad_target",
+            Self::BadEffect { .. } => "bad_effect",
+            Self::Duplicate(_) => "duplicate",
+            Self::UnmaskedNotAllowed(_) => "unmasked_not_allowed",
+        }
+    }
 }
 
 impl fmt::Display for RuleError {
@@ -301,6 +366,10 @@ impl fmt::Display for RuleError {
                 }
             ),
             Self::Duplicate(i) => write!(f, "rule {i} duplicates an earlier rule"),
+            Self::UnmaskedNotAllowed(i) => write!(
+                f,
+                "rule {i} is unmasked but is not a user allow rule that covers reads"
+            ),
         }
     }
 }
@@ -314,7 +383,8 @@ pub(crate) fn effect_allowed(layer: Layer, effect: Effect) -> bool {
     }
 }
 
-/// The effect is allowed for the layer and no rule repeats exactly.
+/// The effect is allowed for the layer, only a user allow rule covering reads is `unmasked`,
+/// and no rule repeats (compared without the `unmasked` flag).
 pub fn validate(rules: &[Rule], layer: Layer) -> Result<(), RuleError> {
     for (i, r) in rules.iter().enumerate() {
         if !effect_allowed(layer, r.effect) {
@@ -323,7 +393,10 @@ pub fn validate(rules: &[Rule], layer: Layer) -> Result<(), RuleError> {
                 effect: r.effect,
             });
         }
-        if rules[..i].contains(r) {
+        if r.unmasked && !unmasked_allowed(layer, r.effect, r.applies) {
+            return Err(RuleError::UnmaskedNotAllowed(i));
+        }
+        if rules[..i].iter().any(|earlier| earlier.same_rule(r)) {
             return Err(RuleError::Duplicate(i));
         }
     }
@@ -340,6 +413,14 @@ mod tests {
             target: Target::JiraProject(key.into()),
             applies,
             effect,
+            unmasked: false,
+        }
+    }
+
+    fn unmasked(r: Rule) -> Rule {
+        Rule {
+            unmasked: true,
+            ..r
         }
     }
 
@@ -566,6 +647,113 @@ mod tests {
         assert_ne!(ab.sha256(), ba.sha256());
         assert_ne!(ab.sha256(), a_only.sha256());
         assert_ne!(a_only.sha256(), in_admin.sha256());
+    }
+
+    #[test]
+    fn unmasked_is_valid_only_on_a_user_allow_rule_that_covers_reads() {
+        for applies in [Applies::Read, Applies::ReadWrite] {
+            let ok = [unmasked(rule("j", "ABC", applies, Effect::Allow))];
+            assert_eq!(validate(&ok, Layer::User), Ok(()), "{applies:?}");
+        }
+        let write = [
+            rule("j", "ABC", Applies::Read, Effect::Allow),
+            unmasked(rule("j", "ABC", Applies::Write, Effect::Allow)),
+        ];
+        assert_eq!(
+            validate(&write, Layer::User),
+            Err(RuleError::UnmaskedNotAllowed(1))
+        );
+        let deny = [unmasked(rule("j", "ABC", Applies::Read, Effect::Deny))];
+        assert_eq!(
+            validate(&deny, Layer::User),
+            Err(RuleError::UnmaskedNotAllowed(0))
+        );
+        for effect in [Effect::Deny, Effect::AlwaysAsk] {
+            let admin = [unmasked(rule("j", "ABC", Applies::Read, effect))];
+            assert_eq!(
+                validate(&admin, Layer::Admin),
+                Err(RuleError::UnmaskedNotAllowed(0)),
+                "{effect:?}"
+            );
+        }
+        assert_eq!(
+            RuleError::UnmaskedNotAllowed(0).reason(),
+            "unmasked_not_allowed"
+        );
+    }
+
+    #[test]
+    fn duplicate_ignores_the_unmasked_flag() {
+        let a = rule("j", "ABC", Applies::Read, Effect::Allow);
+        assert_eq!(
+            validate(&[a.clone(), unmasked(a.clone())], Layer::User),
+            Err(RuleError::Duplicate(1))
+        );
+        assert_eq!(
+            validate(&[unmasked(a.clone()), a], Layer::User),
+            Err(RuleError::Duplicate(1))
+        );
+    }
+
+    #[test]
+    fn unmasked_false_is_left_out_of_the_wire_form() -> Result<(), serde_json::Error> {
+        let r = rule("j", "ABC", Applies::Read, Effect::Allow);
+        assert!(!serde_json::to_string(&r)?.contains("unmasked"));
+        let u = unmasked(r.clone());
+        let json = serde_json::to_string(&u)?;
+        assert_eq!(
+            json,
+            r#"{"instance":"j","target":"jira_project:ABC","applies":"read","effect":"allow","unmasked":true}"#
+        );
+        assert_eq!(serde_json::from_str::<Rule>(&json)?, u);
+        let explicit_false = r#"{"instance":"j","target":"jira_project:ABC","applies":"read","effect":"allow","unmasked":false}"#;
+        assert_eq!(serde_json::from_str::<Rule>(explicit_false)?, r);
+        assert!(
+            serde_json::from_str::<Rule>(
+                r#"{"instance":"j","target":"jira_project:ABC","applies":"read","effect":"allow","unmasked":"yes"}"#
+            )
+            .is_err()
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn rule_id_ignores_the_unmasked_flag() {
+        let r = rule("j", "ABC", Applies::ReadWrite, Effect::Allow);
+        assert_eq!(rule_id(&unmasked(r)), "a83de0873310dcb2");
+    }
+
+    /// The hash of a rule set without any `unmasked` flag is the one it had before the flag
+    /// existed (the `rule_set_sha256` of old records stays valid); with a flag it differs.
+    #[test]
+    fn sha256_of_a_set_without_flags_is_unchanged() {
+        let s = set(
+            vec![rule("j", "ABC", Applies::Write, Effect::Deny)],
+            vec![rule("j", "XYZ", Applies::Read, Effect::Allow)],
+        );
+        let canonical = br#"{"admin":[{"instance":"j","target":"jira_project:ABC","applies":"write","effect":"deny"}],"user":[{"instance":"j","target":"jira_project:XYZ","applies":"read","effect":"allow"}]}"#;
+        let expected: [u8; 32] = Sha256::digest(canonical).into();
+        assert_eq!(s.sha256(), expected);
+        let flagged = set(
+            s.admin.clone(),
+            vec![unmasked(rule("j", "XYZ", Applies::Read, Effect::Allow))],
+        );
+        assert_ne!(flagged.sha256(), expected);
+    }
+
+    #[test]
+    fn rule_key_wire_form() -> Result<(), serde_json::Error> {
+        let k = unmasked(rule("j", "ABC", Applies::ReadWrite, Effect::Allow)).key();
+        let json = serde_json::to_string(&k)?;
+        assert_eq!(
+            json,
+            r#"{"instance":"j","target":"jira_project:ABC","applies":"read_write"}"#
+        );
+        let parsed: RuleKey = serde_json::from_str(
+            r#"{"instance":"j","target":"jira_project:xyz","applies":"read"}"#,
+        )?;
+        assert_eq!(parsed.target, jira("XYZ"));
+        Ok(())
     }
 
     #[test]

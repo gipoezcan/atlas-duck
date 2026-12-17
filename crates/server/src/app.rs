@@ -288,6 +288,7 @@ async fn run(config: Config) -> u8 {
             scripts: scripts.clone(),
             journal: config.sqlite_journal,
             pii: pii_detector(&config),
+            unmasked_rules: config.unmasked_rules,
         },
         config.max_open_users,
     ));

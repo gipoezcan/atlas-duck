@@ -88,6 +88,9 @@ event_types!(
     OAUTH_GRANT_REVOKED,
     // M18 allow/deny rules: the rule set a run started with or reloaded, appended last.
     RULES_LOADED,
+    // ADR 0008: an admin or auditor listed the users' unmasked allow rules, recorded in the
+    // viewer's own chain; appended last.
+    UNMASKED_RULES_LISTED,
 );
 
 /// The `flags` column (F.2): a u64 bitset. Bits above `INTEGRITY_INCIDENT` are never valid.

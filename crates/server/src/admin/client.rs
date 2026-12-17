@@ -24,6 +24,7 @@ pub const USAGE: &str = "usage: atlas-duck-server admin <command>
   instances remove --alias A
   instances default --alias A   (make A the default of its product; PATs are kept)
   rules list
+  rules unmasked   (users' unmasked allow rules; recorded in the anchor chain)
   rules add --instance A --target jira_project:KEY|confluence_space:KEY
             --applies read|write|read_write --effect deny|always_ask
   rules remove --id ID
@@ -69,6 +70,7 @@ pub fn parse(args: &[String]) -> Option<Parsed> {
         }
         ["instances", "add", flags @ ..] => parse_add(flags).map(Parsed::Run),
         ["rules", "list"] => Some(Parsed::Run(Request::RulesList(NoArgs {}))),
+        ["rules", "unmasked"] => Some(Parsed::Run(Request::RulesUnmasked(NoArgs {}))),
         ["rules", "remove", "--id", id] => Some(Parsed::Run(Request::RulesRemove(IdArg {
             id: (*id).to_owned(),
         }))),

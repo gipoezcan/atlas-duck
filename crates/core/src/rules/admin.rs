@@ -16,6 +16,14 @@
 //! The user's allow rules are honoured only when this `CONFIG_CHANGED {source: app}` record
 //! exists for the same list (the provenance guard, `rules::provenance`): saving is also how a
 //! list written outside the app is confirmed (the page's Confirm button saves the file's list).
+//!
+//! ADR 0008: a rule whose `unmasked` flag is newly on (no unmasked rule with the same instance,
+//! target, applies and effect is in force) needs its [`RuleKey`] in `acknowledged_unmasked`, and
+//! the deployment switch must allow unmasked rules; otherwise nothing is recorded or written.
+//! "In force" rather than the file's list: a flag an agent wrote into `config.toml` is not in
+//! force (the provenance guard ignores that list's allows), so confirming the file's list asks
+//! for the acknowledgement too. The keys that acknowledged a newly-on flag are recorded in the
+//! `CONFIG_CHANGED` record (`acknowledged_unmasked`, beside `new`).
 
 use std::path::Path;
 use std::sync::Arc;
@@ -26,7 +34,7 @@ use serde::ser::SerializeMap;
 use serde::{Serialize, Serializer};
 use serde_json::Value;
 
-use super::{Effect, Layer, Rule, RuleError, RuleSet, rule_id, validate};
+use super::{Effect, Layer, Rule, RuleError, RuleKey, RuleSet, rule_id, validate};
 use crate::config::instances::MAX_ALIAS_CHARS;
 use crate::config::rules::{KEY_RULES, rule_set, write_user_rules};
 use crate::config::{ConfigState, ConfigWriteError, load_config, update_config};
@@ -59,6 +67,9 @@ pub struct RulesView {
     /// The rule tables of `config.toml` could not be read: the rules in force are not the file's
     /// (all requests ask at the start; a running core keeps its previous set).
     pub unreadable: bool,
+    /// ADR 0008: the deployment allows unmasked allow rules (always on the desktop). While it is
+    /// off an unmasked rule's reads are masked and no flag can be newly turned on.
+    pub unmasked_allowed: bool,
 }
 
 /// Why [`Core::reload_rules`] did not swap in the file's rules.
@@ -110,6 +121,12 @@ pub enum RulesAdminError {
     /// The list was saved and recorded, but `config.toml` has a part that cannot be read (another
     /// rules table is malformed), so the rules in force did not change.
     Unreadable,
+    /// ADR 0008: these rules' `unmasked` flag is newly on without an acknowledgement in the same
+    /// request: nothing was changed.
+    UnmaskedUnacknowledged(Vec<RuleKey>),
+    /// ADR 0008: a flag is newly on while the deployment does not allow unmasked rules: nothing
+    /// was changed.
+    UnmaskedDisabled,
 }
 
 impl RulesAdminError {
@@ -125,6 +142,8 @@ impl RulesAdminError {
             Self::Write => "write_failed",
             Self::NotRecorded(_) => "not_recorded",
             Self::Unreadable => "unreadable",
+            Self::UnmaskedUnacknowledged(_) => "unmasked_unacknowledged",
+            Self::UnmaskedDisabled => "unmasked_disabled",
         }
     }
 }
@@ -137,22 +156,26 @@ impl std::fmt::Display for RulesAdminError {
 
 impl std::error::Error for RulesAdminError {}
 
-/// `{kind, reason?, index?}`: `reason` (`bad_target`, `bad_effect`, `duplicate`) and `index`
-/// (the offending rule) for `invalid` / `bad_instance`; never an `AuditError` message.
+/// `{kind, reason?, index?, keys?}`: `reason` (`bad_target`, `bad_effect`, `duplicate`,
+/// `unmasked_not_allowed`) and `index` (the offending rule) for `invalid` / `bad_instance`;
+/// `keys` (the unacknowledged rules, [`RuleKey`] wire form) for `unmasked_unacknowledged`; never
+/// an `AuditError` message.
 impl Serialize for RulesAdminError {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         let mut m = s.serialize_map(None)?;
         m.serialize_entry("kind", self.kind())?;
         match self {
-            Self::Invalid(RuleError::BadTarget(_)) => m.serialize_entry("reason", "bad_target")?,
-            Self::Invalid(RuleError::BadEffect { .. }) => {
-                m.serialize_entry("reason", "bad_effect")?;
-            }
-            Self::Invalid(RuleError::Duplicate(i)) => {
-                m.serialize_entry("reason", "duplicate")?;
-                m.serialize_entry("index", i)?;
+            Self::Invalid(e) => {
+                m.serialize_entry("reason", e.reason())?;
+                match e {
+                    RuleError::Duplicate(i) | RuleError::UnmaskedNotAllowed(i) => {
+                        m.serialize_entry("index", i)?;
+                    }
+                    RuleError::BadTarget(_) | RuleError::BadEffect { .. } => {}
+                }
             }
             Self::BadInstance(i) => m.serialize_entry("index", i)?,
+            Self::UnmaskedUnacknowledged(keys) => m.serialize_entry("keys", keys)?,
             _ => {}
         }
         m.end()
@@ -166,8 +189,50 @@ pub trait RulesAdmin: Send + Sync {
     fn view(&self) -> RulesView;
 
     /// Replaces the user's rules with `rules` (target keys are normalized by their parser).
-    /// `Ok` carries the view after the change.
-    async fn set_user_rules(&self, rules: Vec<Rule>) -> Result<RulesView, RulesAdminError>;
+    /// `acknowledged_unmasked` names the rules whose `unmasked` flag the user acknowledged in
+    /// this request (ADR 0008); a key that matches no newly-on flag is ignored. `Ok` carries the
+    /// view after the change.
+    async fn set_user_rules(
+        &self,
+        rules: Vec<Rule>,
+        acknowledged_unmasked: Vec<RuleKey>,
+    ) -> Result<RulesView, RulesAdminError>;
+}
+
+/// ADR 0008: the keys of the rules of `new` whose `unmasked` flag is newly on (`in_force` has no
+/// unmasked rule with the same instance, target, applies and effect), in the order of `new`.
+fn newly_unmasked(new: &[Rule], in_force: &[Rule]) -> Vec<RuleKey> {
+    new.iter()
+        .filter(|r| r.unmasked && !in_force.iter().any(|o| o.unmasked && o.same_rule(r)))
+        .map(Rule::key)
+        .collect()
+}
+
+/// The acknowledgement check of a change: the keys to record in `CONFIG_CHANGED`
+/// (`acknowledged_unmasked`), or why the change is refused.
+fn check_unmasked(
+    new: &[Rule],
+    in_force: &[Rule],
+    acknowledged: &[RuleKey],
+    allowed: bool,
+) -> Result<Vec<RuleKey>, RulesAdminError> {
+    let newly = newly_unmasked(new, in_force);
+    if newly.is_empty() {
+        return Ok(newly);
+    }
+    if !allowed {
+        return Err(RulesAdminError::UnmaskedDisabled);
+    }
+    let missing: Vec<RuleKey> = newly
+        .iter()
+        .filter(|k| !acknowledged.contains(k))
+        .cloned()
+        .collect();
+    if missing.is_empty() {
+        Ok(newly)
+    } else {
+        Err(RulesAdminError::UnmaskedUnacknowledged(missing))
+    }
 }
 
 fn rows(rules: &[Rule], known: &[String]) -> Vec<RuleRow> {
@@ -202,8 +267,14 @@ fn current_set(path: Option<&Path>, engine: &Engine) -> (RuleSet, bool) {
     }
 }
 
-/// The blocking half of a change: the records and the file write.
-fn write_rules(engine: &Engine, path: &Path, new: &[Rule]) -> Result<(), RulesAdminError> {
+/// The blocking half of a change: the records and the file write. `acknowledged` goes into the
+/// `CONFIG_CHANGED` record (omitted when empty).
+fn write_rules(
+    engine: &Engine,
+    path: &Path,
+    new: &[Rule],
+    acknowledged: &[RuleKey],
+) -> Result<(), RulesAdminError> {
     let cfg = load_config(path).map_err(|_| RulesAdminError::Write)?;
     if matches!(
         cfg,
@@ -214,7 +285,12 @@ fn write_rules(engine: &Engine, path: &Path, new: &[Rule]) -> Result<(), RulesAd
     let old = rule_set(&cfg).map_or_else(|_| engine.rules().user.clone(), |s| s.user);
     let (old_json, new_json) = (rules_json(&old), rules_json(new));
     let port = engine.port();
-    let ev = payloads::config_changed(ConfigSource::App, KEY_RULES, &old_json, &new_json, true);
+    let mut ev = payloads::config_changed(ConfigSource::App, KEY_RULES, &old_json, &new_json, true);
+    if !acknowledged.is_empty()
+        && let (Value::Object(o), Ok(keys)) = (&mut ev.payload, serde_json::to_value(acknowledged))
+    {
+        o.insert(payloads::KEY_ACKNOWLEDGED_UNMASKED.into(), keys);
+    }
     port.append(ev).map_err(RulesAdminError::Audit)?;
     let written = update_config(path, |doc| {
         write_user_rules(doc, new);
@@ -263,10 +339,15 @@ impl RulesAdmin for Core {
             user: rows(&set.user, &known),
             unconfirmed_allows,
             unreadable,
+            unmasked_allowed: self.engine.unmasked_rules(),
         }
     }
 
-    async fn set_user_rules(&self, rules: Vec<Rule>) -> Result<RulesView, RulesAdminError> {
+    async fn set_user_rules(
+        &self,
+        rules: Vec<Rule>,
+        acknowledged_unmasked: Vec<RuleKey>,
+    ) -> Result<RulesView, RulesAdminError> {
         if rules.len() > MAX_USER_RULES {
             return Err(RulesAdminError::TooMany);
         }
@@ -277,6 +358,12 @@ impl RulesAdmin for Core {
             return Err(RulesAdminError::BadInstance(i));
         }
         validate(&rules, Layer::User).map_err(RulesAdminError::Invalid)?;
+        let acknowledged = check_unmasked(
+            &rules,
+            &self.engine.rules().user,
+            &acknowledged_unmasked,
+            self.engine.unmasked_rules(),
+        )?;
         let _job = self
             .settings
             .enter()
@@ -286,7 +373,7 @@ impl RulesAdmin for Core {
             .clone()
             .ok_or(RulesAdminError::NoConfigFile)?;
         let engine: Arc<Engine> = self.engine.clone();
-        tokio::task::spawn_blocking(move || write_rules(&engine, &path, &rules))
+        tokio::task::spawn_blocking(move || write_rules(&engine, &path, &rules, &acknowledged))
             .await
             .unwrap_or(Err(RulesAdminError::Write))?;
         self.reload_rules().await.map_err(|e| match e {

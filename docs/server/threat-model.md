@@ -25,7 +25,8 @@ ADR 0003 (SQLite, one replica).
 - **An agent** holds an API key. It can read and propose writes, but never approve (SM-3.4).
   Approvals need a browser session.
 - **An admin** (directory group) manages instances and runs the admin CLI. An admin has no route
-  to another user's PATs, decrypted audit contents or approvals (SM-2.5).
+  to another user's PATs, decrypted audit contents or approvals (SM-2.5). Admins and auditors
+  see which users have unmasked allow rules, and where (ADR 0008).
 - **An auditor** (M14) reads and exports chains; every read is itself audited.
 - **A namespace cluster admin** of `team-dux` can read Secrets and exec into the pod.
 - **A node admin, or anyone with access to the PV backend.**

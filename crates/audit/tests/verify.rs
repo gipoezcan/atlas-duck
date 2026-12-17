@@ -1738,6 +1738,11 @@ fn server_kinds_verify_clean() {
             EventType::OAUTH_GRANT_REVOKED,
             json!({"by": "user", "client_id": "adc_x", "grant_id": "grt_1"}),
         ),
+        // ADR 0008.
+        (
+            EventType::UNMASKED_RULES_LISTED,
+            json!({"count": 2, "role": "auditor"}),
+        ),
     ] {
         store
             .append(ev(t, None, payload))

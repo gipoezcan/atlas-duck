@@ -27,6 +27,29 @@ use crate::pii::{DEADLINE, PiiDetector, PiiError};
 use crate::redact::{BlockReason, RedactionOp};
 use crate::rules::{ByRule, Target};
 
+/// ADR 0008: the release of a read whose every releasing allow rule is unmasked. No detector,
+/// no chunks, no masks (and no need for a detector at all); everything else as for a masked
+/// release: a revision a person already redacted is theirs, the rule set must still be the one
+/// the decision was made under, and the release goes through [`release_as`] with
+/// `pii = {"skipped": "unmasked_rule"}`.
+pub(super) async fn auto_release_unmasked(
+    engine: &Arc<Engine>,
+    entry: &Arc<RequestEntry>,
+    by: ByRule,
+) -> Result<DecisionOutcome, DecisionError> {
+    let rev = current_candidate_rev(entry);
+    if !entry.state().redaction_ops.is_empty() {
+        return Err(DecisionError::NotDecidable);
+    }
+    let note = crate::payloads::pii_skipped_unmasked();
+    #[cfg(feature = "testing")]
+    if let Some(pause) = engine.hooks().pause_before_unmasked_release.clone() {
+        pause.hold().await;
+    }
+    rules_unchanged(engine, &by)?;
+    release_as(engine, entry, rev, Some((&by, &note))).await
+}
+
 pub(super) async fn auto_release(
     engine: &Arc<Engine>,
     entry: &Arc<RequestEntry>,

@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { Dict } from '../../shared/i18n';
 import { useText } from '../../shared/i18n/context';
 import { serverErrorText } from '../../shared/i18n/errors';
-import type { Rule, RulesView } from '../../shared/ipc/types';
+import type { Rule, RuleKey, RulesView } from '../../shared/ipc/types';
 import { isRulesView } from '../../shared/ipc/validate';
 import { rulesNoticeText } from '../../shared/rules/target';
 import { type RulesChange, RulesEditor } from '../../shared/rules/RulesEditor';
@@ -14,7 +14,13 @@ import { api, arrayOf, isInstancePatRow } from '../http';
  * dictionary has, the server's code text for every other code.
  */
 export function rulesErrorText(t: Dict, code: string | null, reason: string | null): string {
-  if (code === 'rules/invalid' && (reason === 'bad_instance' || reason === 'too_many')) {
+  if (
+    code === 'rules/invalid' &&
+    (reason === 'bad_instance' ||
+      reason === 'too_many' ||
+      reason === 'unmasked_not_allowed' ||
+      reason === 'unmasked_disabled')
+  ) {
     return t.rules.errors[reason];
   }
   if (code === null) return t.rules.errors.other;
@@ -56,10 +62,13 @@ export function RulesPage() {
     void load();
   }, [load]);
 
-  const save = async (rules: Rule[], change: RulesChange): Promise<void> => {
+  const save = async (rules: Rule[], change: RulesChange, acknowledged?: RuleKey[]): Promise<void> => {
     setError(null);
     setNotice(null);
-    const r = await api('PUT', '/api/me/rules', isRulesView, { rules });
+    const r = await api('PUT', '/api/me/rules', isRulesView, {
+      rules,
+      ...(acknowledged === undefined ? {} : { acknowledged_unmasked: acknowledged }),
+    });
     if (r.ok) {
       setView(r.value);
       setNotice(change);
@@ -102,6 +111,8 @@ export function RulesPage() {
           headingLevel={2}
           unconfirmedAllows={view.unconfirmed_allows}
           unreadable={view.unreadable}
+          unmaskedAllowed={view.unmasked_allowed}
+          unmaskedVisible
         />
       )}
     </main>

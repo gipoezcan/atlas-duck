@@ -12,8 +12,8 @@ Der Server kennt drei Rollen: Benutzer, Administrator und Auditor. atlas-duck f�
 | Rolle | Darf |
 | --- | --- |
 | Benutzer | Die Warteschlange verwenden, eigene Tokens speichern, API-Schlüssel erstellen und das eigene Audit-Protokoll lesen. |
-| Administrator | Alles, was ein Benutzer darf, und auf der Seite „Administration“ die Instanzen verwalten. |
-| Auditor | Das Audit-Protokoll jedes Benutzers lesen, siehe [Die Rolle Auditor](auditor#auditor-role). |
+| Administrator | Alles, was ein Benutzer darf, und auf der Seite „Administration“ die Instanzen verwalten. Sie sehen außerdem, welche Benutzer unmaskierte Regeln zum Erlauben haben, siehe [Unmaskierte Regeln zum Erlauben](admin#unmasked-rules). |
+| Auditor | Das Audit-Protokoll jedes Benutzers lesen, siehe [Die Rolle Auditor](auditor#auditor-role). Sieht außerdem die Liste der unmaskierten Regeln zum Erlauben. |
 
 Administratoren haben keinen Zugriff auf die Audit-Protokolle anderer Benutzer. Ein Administrator sieht auch kein gespeichertes Token; das kann niemand, denn atlas-duck zeigt ein gespeichertes Token nie an.
 
@@ -43,6 +43,16 @@ Wählen Sie „Instanz hinzufügen“. Die Meldungen sagen Ihnen, was nicht stim
 Instanzen lassen sich auch in der Befehlszeile im Server-Container verwalten, mit `admin instances list`, `add` und `remove`.
 
 Auf derselben Seite können Sie unter „Regeln für alle Benutzer“ ein Jira-Projekt oder einen Confluence-Bereich für alle ablehnen oder dafür sorgen, dass jeder Benutzer selbst entscheiden muss; siehe [Regeln für alle Benutzer](rules#admin-rules).
+
+## Unmaskierte Regeln zum Erlauben {#unmasked-rules}
+
+Ein Benutzer kann festlegen, dass eine seiner Regeln zum Erlauben Lesezugriffe ohne Schwärzung personenbezogener Daten freigibt, siehe [Lesezugriffe ohne Maskierung freigeben](rules#unmasked). Weil dabei personenbezogene Daten an Agents gehen, ohne dass eine Person oder die Erkennung sie ansieht, können Administratoren und Auditoren sehen, welche Regeln das tun. Auf der Seite „Administration“ listet der Abschnitt „Unmaskierte Regeln zum Erlauben“ sie in einer Tabelle auf: Benutzer, Instanz, Projekt oder Bereich, wofür die Regel gilt und seit wann sie unmaskiert ist. Gibt es keine, sagt die Seite das.
+
+Die Liste zeigt sonst nichts: keine anderen Regeln des Benutzers, keine Anfragen und nie, was eine Regel freigegeben hat. Deaktivierte Benutzer stehen nicht in der Liste. Benachrichtigungen gibt es nicht; die Liste öffnen Sie selbst. In der Befehlszeile im Server-Container gibt `rules unmasked` dieselbe Liste aus.
+
+**Das Ansehen wird festgehalten.** Jedes Mal, wenn Sie die Liste öffnen, schreibt atlas-duck einen Datensatz darüber (das Ereignis `UNMASKED_RULES_LISTED` mit Ihrer Rolle und der Anzahl der Regeln) in Ihre eigene Audit-Kette und einen Eintrag in die Ankerkette des Servers. Lässt sich eines von beiden nicht schreiben, weist der Server die Anfrage zurück und zeigt nichts, siehe `audit/read_not_recorded` in der [Fehlerreferenz](error-reference#err-audit-read-not-recorded).
+
+**Was Sie tun können.** Die Regel eines Benutzers können Sie weder ändern noch entfernen. Wollen Sie verhindern, dass Agents ein Projekt oder einen Bereich lesen, legen Sie eine Regel für alle Benutzer fest, die es ablehnt oder immer fragt, siehe [Regeln für alle Benutzer](rules#admin-rules): Sie gewinnt gegen die Regel des Benutzers zum Erlauben. Ihr Betreiber kann die Funktion auch für den ganzen Server abschalten; die Regeln bleiben dann bestehen, ihre Lesezugriffe werden aber geschwärzt, siehe die Betriebsdokumente.
 
 ## Wartung {#maintenance}
 

@@ -8,7 +8,9 @@ use std::fmt;
 use toml_edit::{ArrayOfTables, DocumentMut, Item, Table, value};
 
 use super::ConfigState;
-use crate::rules::{Applies, Effect, Layer, Rule, RuleSet, Target, effect_allowed};
+use crate::rules::{
+    Applies, Effect, Layer, Rule, RuleSet, Target, effect_allowed, unmasked_allowed,
+};
 
 /// The user rule tables.
 pub const KEY_RULES: &str = "rules";
@@ -40,7 +42,7 @@ fn text<'a>(t: &'a Table, key: &str) -> Option<&'a str> {
 
 fn entry(t: &Table, layer: Layer) -> Option<Rule> {
     if t.iter()
-        .any(|(k, _)| !matches!(k, "instance" | "target" | "applies" | "effect"))
+        .any(|(k, _)| !matches!(k, "instance" | "target" | "applies" | "effect" | "unmasked"))
     {
         return None;
     }
@@ -58,7 +60,15 @@ fn entry(t: &Table, layer: Layer) -> Option<Rule> {
         "always_ask" => Effect::AlwaysAsk,
         _ => return None,
     };
-    if instance.is_empty() || !effect_allowed(layer, effect) {
+    // ADR 0008: optional, a bool; `true` only on a user allow rule that covers reads.
+    let unmasked = match t.get("unmasked") {
+        None => false,
+        Some(item) => item.as_bool()?,
+    };
+    if instance.is_empty()
+        || !effect_allowed(layer, effect)
+        || (unmasked && !unmasked_allowed(layer, effect, applies))
+    {
         return None;
     }
     Some(Rule {
@@ -66,6 +76,7 @@ fn entry(t: &Table, layer: Layer) -> Option<Rule> {
         target,
         applies,
         effect,
+        unmasked,
     })
 }
 
@@ -103,7 +114,7 @@ pub fn rule_set(cfg: &ConfigState) -> Result<RuleSet, RulesConfigError> {
 }
 
 /// Replaces the `[[rules]]` tables with `rules`; other tables are untouched. An empty list
-/// removes the key.
+/// removes the key. `unmasked = true` is written only for a rule that has it.
 pub fn write_user_rules(doc: &mut DocumentMut, rules: &[Rule]) {
     if rules.is_empty() {
         doc.remove(KEY_RULES);
@@ -116,6 +127,9 @@ pub fn write_user_rules(doc: &mut DocumentMut, rules: &[Rule]) {
         t.insert("target", value(r.target.to_string()));
         t.insert("applies", value(r.applies.as_str()));
         t.insert("effect", value(r.effect.as_str()));
+        if r.unmasked {
+            t.insert("unmasked", value(true));
+        }
         tables.push(t);
     }
     doc.insert(KEY_RULES, Item::ArrayOfTables(tables));

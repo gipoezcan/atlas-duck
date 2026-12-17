@@ -991,16 +991,22 @@ async fn release(
 }
 
 /// A read the rules decided to release: its personal data masked first ([`pii::auto_release`],
-/// ADR 0006), then the manual release's machinery (the same candidate, hash check,
-/// `READ_RELEASED` and delivery), as [`Event::AutoRelease`] (no opened check) with `by_rule` and
-/// `pii` in the record. A step that is refused records nothing: no person submitted anything,
-/// and the item stays for one.
+/// ADR 0006), or, for an unmasked allow rule (`unmasked`, ADR 0008), released without the
+/// detector ([`pii::auto_release_unmasked`]); then the manual release's machinery (the same
+/// candidate, hash check, `READ_RELEASED` and delivery), as [`Event::AutoRelease`] (no opened
+/// check) with `by_rule` and `pii` in the record. A step that is refused records nothing: no
+/// person submitted anything, and the item stays for one.
 pub(crate) async fn auto_release(
     engine: &Arc<Engine>,
     entry: &Arc<RequestEntry>,
     by: ByRule,
+    unmasked: bool,
 ) -> Result<DecisionOutcome, DecisionError> {
-    pii::auto_release(engine, entry, by).await
+    if unmasked {
+        pii::auto_release_unmasked(engine, entry, by).await
+    } else {
+        pii::auto_release(engine, entry, by).await
+    }
 }
 
 /// The revision a decision made without a person binds to: the one current now.

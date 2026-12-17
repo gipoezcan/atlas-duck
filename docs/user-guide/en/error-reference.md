@@ -365,6 +365,12 @@ HTTP 400. Choose at least one scope, and only known ones.
 
 HTTP 400. The rules were refused and nothing was saved. A key is not a valid Jira project or Confluence space key, an effect is not allowed for your rules (you can only allow or deny), a rule appears twice, a rule names no instance or one that is too long, or there are too many rules (more than 200). Check the list on the [Rules](rules#rules) page.
 
+Two more reasons concern [Release reads without masking](rules#unmasked). `unmasked_not_allowed`: the option is set on a rule that is not an allow rule of yours for reading (it exists only for allow rules that apply to read or read and write). `unmasked_disabled`: your organisation has switched unmasked allow rules off, so the option cannot be turned on for a rule; a rule that already has it can stay in the list.
+
+### `rules/unmasked_unacknowledged` {#err-rules-unmasked-unacknowledged}
+
+HTTP 400. The list turns on "Release reads without masking" for a rule without your acknowledgement for that rule, so nothing was saved. Personal data would reach agents unmasked, and admins and auditors could see the rule, so the page asks you to acknowledge that first. Add or edit the rule on the [Rules](rules#unmasked) page and tick the acknowledgement in the warning. If the error appears although you did, reload the page and try again. A rule that is already unmasked needs no new acknowledgement.
+
 ### `rules/duplicate` {#err-rules-duplicate}
 
 HTTP 409. An administrator rule with the same instance, target, scope and effect exists already. Nothing was changed.

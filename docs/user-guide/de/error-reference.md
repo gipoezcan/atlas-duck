@@ -365,6 +365,12 @@ HTTP 400. Wählen Sie mindestens eine Berechtigung, und nur bekannte.
 
 HTTP 400. Die Regeln wurden zurückgewiesen, es wurde nichts gespeichert. Ein Schlüssel ist kein gültiger Jira-Projekt- oder Confluence-Bereichsschlüssel, eine Wirkung ist für Ihre Regeln nicht erlaubt (Sie können nur zulassen oder ablehnen), eine Regel kommt doppelt vor, eine Regel nennt keine oder eine zu lange Instanz, oder es sind zu viele Regeln (mehr als 200). Prüfen Sie die Liste auf der Seite [Regeln](rules#rules).
 
+Zwei weitere Gründe betreffen [Lesezugriffe ohne Maskierung freigeben](rules#unmasked). `unmasked_not_allowed`: Die Option ist an einer Regel gesetzt, die keine Ihrer Regeln zum Erlauben für Lesezugriffe ist (sie gibt es nur für Regeln zum Erlauben, die für Lesen oder Lesen und Schreiben gelten). `unmasked_disabled`: Ihre Organisation hat unmaskierte Regeln zum Erlauben ausgeschaltet, die Option lässt sich daher für keine Regel einschalten; eine Regel, die sie schon hat, darf in der Liste bleiben.
+
+### `rules/unmasked_unacknowledged` {#err-rules-unmasked-unacknowledged}
+
+HTTP 400. Die Liste schaltet „Ohne Maskierung freigeben“ für eine Regel ein, ohne dass Sie dies für diese Regel bestätigt haben; es wurde nichts gespeichert. Personenbezogene Daten würden ungeschwärzt bei Agents ankommen, und Administratoren und Auditoren könnten die Regel sehen, deshalb verlangt die Seite zuerst Ihre Bestätigung. Legen Sie die Regel auf der Seite [Regeln](rules#unmasked) an oder bearbeiten Sie sie und kreuzen Sie in der Warnung die Bestätigung an. Erscheint der Fehler trotzdem, laden Sie die Seite neu und versuchen Sie es erneut. Eine Regel, die schon unmaskiert ist, braucht keine neue Bestätigung.
+
 ### `rules/duplicate` {#err-rules-duplicate}
 
 HTTP 409. Eine Administrator-Regel mit derselben Instanz, demselben Ziel, demselben Geltungsbereich und derselben Wirkung gibt es schon. Es wurde nichts geändert.

@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { LangProvider } from '../i18n/context';
-import type { Rule, RuleRow } from '../ipc/types';
+import type { Rule, RuleKey, RuleRow } from '../ipc/types';
 import { type RulesChange, RulesEditor, type RulesEditorProps } from './RulesEditor';
 
 /** The message the editor or page just showed: field errors and notices are focused, no live region. */
@@ -26,7 +26,7 @@ const INSTANCES = [
 ];
 
 function setup(over: Partial<RulesEditorProps> = {}) {
-  const onSave = vi.fn((_: Rule[], _change: RulesChange) => Promise.resolve());
+  const onSave = vi.fn((_: Rule[], _change: RulesChange, _ack?: RuleKey[]) => Promise.resolve());
   const props: RulesEditorProps = {
     admin: [],
     user: [row('a', ABC)],
@@ -150,7 +150,7 @@ describe('RulesEditor', () => {
     expect(within(table).queryByRole('columnheader', { name: 'Actions' })).toBeNull();
     // The user's own table still has its remove buttons.
     const own = screen.getByRole('table', { name: 'Your rules' });
-    expect(within(own).getAllByRole('button')).toHaveLength(1);
+    expect(within(own).getAllByRole('button', { name: /^Remove/ })).toHaveLength(1);
   });
 
   it('marks unknown instance', () => {
@@ -471,5 +471,287 @@ describe('RulesEditor', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Remove rule' }));
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
     expect(onSave).not.toHaveBeenCalled();
+  });
+});
+
+describe('RulesEditor: unmasked allow rules (ADR 0008)', () => {
+  const UNMASKED: Rule = { ...ABC, unmasked: true };
+  const ACK_DESKTOP =
+    'I understand that personal data (names, user names, email addresses and anything else in this project or space) reaches agents unmasked.';
+  const ACK_SERVER = `${ACK_DESKTOP.slice(0, -1)}, and that admins and auditors can see this rule.`;
+  const box = () => screen.queryByRole('checkbox', { name: 'Release reads without masking' });
+  const UNMASKED_SEC: Rule = { ...SEC, effect: 'allow', unmasked: true };
+
+  it('asks for the acknowledgement before confirming a list that holds an unmasked rule (ADR 0008)', async () => {
+    const onSave = setup({ user: [row('a', ABC), row('u', UNMASKED_SEC)], unconfirmedAllows: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm the rules' }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(onSave).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: ACK_DESKTOP }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Release unmasked' }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(onSave).toHaveBeenCalledWith([ABC, UNMASKED_SEC], 'confirm', [
+      { instance: UNMASKED_SEC.instance, target: UNMASKED_SEC.target, applies: UNMASKED_SEC.applies },
+    ]);
+  });
+
+  it('confirms nothing when the acknowledgement for an unmasked rule is cancelled', async () => {
+    const onSave = setup({ user: [row('u', UNMASKED_SEC)], unconfirmedAllows: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm the rules' }));
+    const dialog = await screen.findByRole('alertdialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+
+  it('shows the checkbox only for an allow rule that covers reads', () => {
+    setup({ user: [] });
+    expect(box()).not.toBeNull();
+    fireEvent.change(screen.getByLabelText('Applies to'), { target: { value: 'read_write' } });
+    expect(box()).not.toBeNull();
+    fireEvent.change(screen.getByLabelText('Applies to'), { target: { value: 'write' } });
+    expect(box()).toBeNull();
+    fireEvent.change(screen.getByLabelText('Applies to'), { target: { value: 'read' } });
+    fireEvent.change(screen.getByLabelText('Effect'), { target: { value: 'deny' } });
+    expect(box()).toBeNull();
+  });
+
+  it('hides the checkbox and the row action while the server does not allow unmasked rules', () => {
+    setup({ unmaskedAllowed: false });
+    expect(box()).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Release unmasked/ })).toBeNull();
+  });
+
+  it('adds a rule without the box ticked as before: no flag, no dialog, no acknowledgement', async () => {
+    const onSave = setup({ user: [] });
+    fireEvent.change(screen.getByLabelText('Project key'), { target: { value: 'abc' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add rule' }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(onSave).toHaveBeenCalledWith([{ ...ABC }], 'add');
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+
+  it('asks for the acknowledgement; Confirm stays disabled until it is ticked, then saves it with the key', async () => {
+    const onSave = setup({ user: [] });
+    fireEvent.change(screen.getByLabelText('Project key'), { target: { value: 'abc' } });
+    fireEvent.click(box()!);
+    fireEvent.click(screen.getByRole('button', { name: 'Add rule' }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(within(dialog).getByText('Release reads of Jira project ABC on work without masking?')).toBeTruthy();
+    const confirm = within(dialog).getByRole('button', { name: 'Release unmasked' }) as HTMLButtonElement;
+    expect(confirm.disabled).toBe(true);
+    // The cancel button has the focus: Enter never confirms.
+    expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(confirm);
+    expect(onSave).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: ACK_DESKTOP }));
+    expect(confirm.disabled).toBe(false);
+    fireEvent.click(confirm);
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(onSave).toHaveBeenCalledWith(
+      [UNMASKED],
+      'add',
+      [{ instance: 'work', target: 'jira_project:ABC', applies: 'read' }],
+    );
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+  });
+
+  it('saves nothing when the warning is cancelled, and the form keeps its values', async () => {
+    const onSave = setup({ user: [] });
+    fireEvent.change(screen.getByLabelText('Project key'), { target: { value: 'abc' } });
+    fireEvent.click(box()!);
+    fireEvent.click(screen.getByRole('button', { name: 'Add rule' }));
+    const dialog = await screen.findByRole('alertdialog');
+    fireEvent.click(within(dialog).getByRole('checkbox'));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(onSave).not.toHaveBeenCalled();
+    expect((screen.getByLabelText('Project key') as HTMLInputElement).value).toBe('abc');
+    expect((box() as HTMLInputElement).checked).toBe(true);
+    // Asking again starts with an unticked acknowledgement.
+    fireEvent.click(screen.getByRole('button', { name: 'Add rule' }));
+    const again = await screen.findByRole('alertdialog');
+    expect((within(again).getByRole('checkbox') as HTMLInputElement).checked).toBe(false);
+  });
+
+  it('names admins and auditors in the acknowledgement on the server only', async () => {
+    setup({ user: [], unmaskedVisible: true });
+    fireEvent.change(screen.getByLabelText('Project key'), { target: { value: 'abc' } });
+    fireEvent.click(box()!);
+    fireEvent.click(screen.getByRole('button', { name: 'Add rule' }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(within(dialog).getByRole('checkbox', { name: ACK_SERVER })).toBeTruthy();
+  });
+
+  it('asks the write-allow confirmation first and the acknowledgement second for read & write', async () => {
+    const onSave = setup({ user: [] });
+    fireEvent.change(screen.getByLabelText('Project key'), { target: { value: 'abc' } });
+    fireEvent.change(screen.getByLabelText('Applies to'), { target: { value: 'read_write' } });
+    fireEvent.click(box()!);
+    fireEvent.click(screen.getByRole('button', { name: 'Add rule' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Allow writes without asking' }));
+    const dialog = await screen.findByRole('alertdialog');
+    fireEvent.click(within(dialog).getByRole('checkbox'));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Release unmasked' }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(onSave).toHaveBeenCalledWith(
+      [{ ...ABC, applies: 'read_write', unmasked: true }],
+      'add',
+      [{ instance: 'work', target: 'jira_project:ABC', applies: 'read_write' }],
+    );
+  });
+
+  it('marks an unmasked rule with a badge and shows a banner with the count', () => {
+    setup({ user: [row('a', UNMASKED), row('b', { ...SEC, effect: 'allow', unmasked: true }), row('c', DOC)] });
+    expect(screen.getAllByRole('note', { name: 'Unmasked' })).toHaveLength(2);
+    expect(
+      screen.getByText(
+        '2 of your allow rules release reads without masking. Agents receive personal data from these projects and spaces unmasked.',
+      ),
+    ).toBeTruthy();
+  });
+
+  it('adds that admins and auditors can see the rules on the server', () => {
+    setup({ user: [row('a', UNMASKED)], unmaskedVisible: true });
+    expect(
+      screen.getByText(
+        'One of your allow rules releases reads without masking. Agents receive personal data from this project or space unmasked. Admins and auditors can see these rules.',
+      ),
+    ).toBeTruthy();
+  });
+
+  it('shows no banner and no badge without an unmasked rule', () => {
+    setup({ user: [row('a', ABC)] });
+    expect(document.querySelector('.rules-unmasked-banner')).toBeNull();
+    expect(screen.queryByRole('note', { name: 'Unmasked' })).toBeNull();
+  });
+
+  it('says that reads are masked while the server does not allow unmasked rules', () => {
+    setup({ user: [row('a', UNMASKED)], unmaskedAllowed: false });
+    expect(
+      screen.getByText(
+        'The server does not allow unmasked rules. Reads under your unmasked rule are masked until it does.',
+      ),
+    ).toBeTruthy();
+    expect(screen.getByRole('note', { name: 'Unmasked' })).toBeTruthy();
+    expect(
+      screen.getByText('The server does not allow unmasked rules, so reads under this rule are masked.'),
+    ).toBeTruthy();
+    // Turning masking back on stays possible.
+    expect(screen.getByRole('button', { name: /^Mask reads again/ })).toBeTruthy();
+  });
+
+  it('offers "Release unmasked…" only on allow rules that cover reads', () => {
+    setup({ user: [row('a', ABC), row('b', DOC), row('c', SEC)] });
+    expect(screen.getAllByRole('button', { name: /^Release unmasked/ })).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: /^Mask reads again/ })).toBeNull();
+  });
+
+  it('releases an existing rule unmasked after the acknowledgement, keeping the other rules', async () => {
+    const onSave = setup({ user: [row('a', ABC), row('b', DOC)] });
+    fireEvent.click(screen.getByRole('button', { name: 'Release unmasked: the rule for jira_project:ABC on work' }));
+    const dialog = await screen.findByRole('alertdialog');
+    fireEvent.click(within(dialog).getByRole('checkbox'));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Release unmasked' }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(onSave).toHaveBeenCalledWith(
+      [UNMASKED, DOC],
+      'unmask',
+      [{ instance: 'work', target: 'jira_project:ABC', applies: 'read' }],
+    );
+  });
+
+  it('masks reads again without a dialog and without an acknowledgement', async () => {
+    const onSave = setup({ user: [row('a', UNMASKED), row('b', DOC)] });
+    fireEvent.click(screen.getByRole('button', { name: 'Mask reads again: the rule for jira_project:ABC on work' }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    // Exactly two arguments: no acknowledgement list.
+    expect(onSave.mock.calls[0]).toEqual([[ABC, DOC], 'mask']);
+  });
+
+  it('keeps the flag of an unmasked rule when another rule is removed, without an acknowledgement', async () => {
+    const onSave = setup({ user: [row('a', UNMASKED), row('b', DOC)] });
+    fireEvent.click(screen.getByRole('button', { name: 'Remove the rule for confluence_space:DOC on wiki' }));
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove rule' }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(onSave.mock.calls[0]).toEqual([[UNMASKED], 'remove']);
+  });
+
+  // R2-F1: while the allows are unconfirmed, core counts every unmasked rule of a saved list as newly on.
+  const keyOf = (r: Rule): RuleKey => ({ instance: r.instance, target: r.target, applies: r.applies });
+  const SEC_KEY = keyOf(UNMASKED_SEC);
+
+  /** Tick and confirm the acknowledgement dialog that is open now. */
+  async function acknowledgeOpenDialog() {
+    const dialog = await screen.findByRole('alertdialog');
+    fireEvent.click(within(dialog).getByRole('checkbox'));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Release unmasked' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+  }
+
+  it('r2_f1: removing another rule on an unconfirmed list acknowledges the unmasked rule that stays', async () => {
+    const onSave = setup({ user: [row('u', UNMASKED_SEC), row('a', ABC)], unconfirmedAllows: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Remove the rule for jira_project:ABC on work' }));
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove rule' }));
+    await acknowledgeOpenDialog();
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(onSave).toHaveBeenCalledWith([UNMASKED_SEC], 'remove', [SEC_KEY]);
+  });
+
+  it('r2_f1: cancelling the acknowledgement on a remove saves nothing', async () => {
+    const onSave = setup({ user: [row('u', UNMASKED_SEC), row('a', ABC)], unconfirmedAllows: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Remove the rule for jira_project:ABC on work' }));
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove rule' }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(within(dialog).getByRole('checkbox')).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it('r2_f1: removing the only unmasked rule on an unconfirmed list needs no acknowledgement', async () => {
+    const onSave = setup({ user: [row('u', UNMASKED_SEC), row('a', ABC)], unconfirmedAllows: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Remove the rule for jira_project:SEC on work' }));
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove rule' }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(onSave.mock.calls[0]).toEqual([[ABC], 'remove']);
+  });
+
+  it('r2_f1: adding a rule on an unconfirmed list acknowledges the unmasked rule already in it', async () => {
+    const onSave = setup({ user: [row('u', UNMASKED_SEC)], unconfirmedAllows: true });
+    fireEvent.change(screen.getByLabelText('Project key'), { target: { value: 'xyz' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add rule' }));
+    await acknowledgeOpenDialog();
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(onSave).toHaveBeenCalledWith(
+      [UNMASKED_SEC, { ...ABC, target: 'jira_project:XYZ' }],
+      'add',
+      [SEC_KEY],
+    );
+  });
+
+  it('r2_f1: releasing one rule unmasked acknowledges the other unmasked rule too', async () => {
+    const onSave = setup({ user: [row('u', UNMASKED_SEC), row('a', ABC)], unconfirmedAllows: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Release unmasked: the rule for jira_project:ABC on work' }));
+    await acknowledgeOpenDialog();
+    // One dialog for the new rule, one for the unmasked rule that stays: both before the save.
+    if (onSave.mock.calls.length === 0) await acknowledgeOpenDialog();
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    const [list, change, keys] = onSave.mock.calls[0]!;
+    expect(list).toEqual([UNMASKED_SEC, UNMASKED]);
+    expect(change).toBe('unmask');
+    expect(keys).toHaveLength(2);
+    expect(keys).toEqual(expect.arrayContaining([SEC_KEY, keyOf(UNMASKED)]));
+  });
+
+  it('r2_f1: masking one of two unmasked rules acknowledges the one that stays unmasked', async () => {
+    const onSave = setup({ user: [row('u', UNMASKED_SEC), row('a', UNMASKED)], unconfirmedAllows: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Mask reads again: the rule for jira_project:ABC on work' }));
+    await acknowledgeOpenDialog();
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(onSave).toHaveBeenCalledWith([UNMASKED_SEC, ABC], 'mask', [SEC_KEY]);
   });
 });

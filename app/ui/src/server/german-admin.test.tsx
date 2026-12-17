@@ -222,16 +222,21 @@ describe('the server admin, auditor and export pages in German (M15 T9)', () => 
 
   it('the_auditor_list_says_load_failed_and_none_in_german', async () => {
     vi.mocked(loadSession).mockResolvedValue(session(['user', 'auditor']));
-    fetchMock.mockResolvedValue(json(500, { error: { code: 'api/internal', message: 'x' } }));
+    fetchMock.mockImplementation(() => Promise.resolve(json(500, { error: { code: 'api/internal', message: 'x' } })));
     german(
       <RequireSession>
         <AuditorPage />
       </RequireSession>,
     );
     await flush();
-    expect(screen.getByRole('alert').textContent).toBe('Die Benutzer konnten nicht geladen werden.');
+    expect(screen.getAllByRole('alert').map((a) => a.textContent)).toEqual([
+      'Die Benutzer konnten nicht geladen werden.',
+      'Die unmaskierten Regeln zum Erlauben konnten nicht geladen werden.',
+    ]);
     cleanup();
-    fetchMock.mockResolvedValue(json(200, []));
+    fetchMock.mockImplementation((url: string) =>
+      Promise.resolve(json(200, url.endsWith('/unmasked-rules') ? { rules: [] } : [])),
+    );
     german(
       <RequireSession>
         <AuditorPage />

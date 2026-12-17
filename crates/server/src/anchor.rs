@@ -34,6 +34,9 @@ pub const KIND_INSTANCE_DEFAULT_SET: &str = "INSTANCE_DEFAULT_SET";
 /// M18: an admin rule change, `{rule_id, instance, target, applies, effect}`.
 pub const KIND_RULE_ADDED: &str = "RULE_ADDED";
 pub const KIND_RULE_REMOVED: &str = "RULE_REMOVED";
+/// ADR 0008: an admin or auditor listed the users' unmasked allow rules, `{viewer_user_id, role}`
+/// (the admin CLI: `{viewer: "cli", role: "admin"}`). Recorded before the answer.
+pub const KIND_UNMASKED_RULES_LISTED: &str = "unmasked_rules_listed";
 /// M13 Δ-M13-1: a deactivation (`{"leaf"}` of the user's final head, with its `anchor_heads`
 /// entry, as `RUNTIME_CLOSED`), and the operational kinds of the admin CLI.
 pub const KIND_USER_DEACTIVATED: &str = "USER_DEACTIVATED";

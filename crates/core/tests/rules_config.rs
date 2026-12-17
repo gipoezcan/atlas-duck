@@ -40,6 +40,7 @@ effect = "always_ask"
             target: Target::JiraProject("ABC".into()),
             applies: Applies::ReadWrite,
             effect: Effect::Allow,
+            unmasked: false,
         }]
     );
     assert_eq!(
@@ -49,6 +50,7 @@ effect = "always_ask"
             target: Target::ConfluenceSpace("DOC".into()),
             applies: Applies::Write,
             effect: Effect::AlwaysAsk,
+            unmasked: false,
         }]
     );
     Ok(())
@@ -124,12 +126,14 @@ effect = "deny"
             target: Target::JiraProject("ABC".into()),
             applies: Applies::ReadWrite,
             effect: Effect::Allow,
+            unmasked: false,
         },
         Rule {
             instance: "w".into(),
             target: Target::ConfluenceSpace("~ME".into()),
             applies: Applies::Read,
             effect: Effect::Deny,
+            unmasked: false,
         },
     ];
     write_user_rules(&mut doc, &new);
@@ -145,4 +149,62 @@ effect = "deny"
     assert!(set.user.is_empty());
     assert_eq!(set.admin.len(), 1);
     Ok(())
+}
+
+/// ADR 0008: `unmasked = true` is read and written back; a rule without it is written without
+/// the key.
+#[test]
+fn unmasked_round_trips_and_is_written_only_when_set() -> TestResult {
+    let state = cfg(r#"
+[[rules]]
+instance = "j"
+target = "jira_project:ABC"
+applies = "read_write"
+effect = "allow"
+unmasked = true
+
+[[rules]]
+instance = "j"
+target = "jira_project:XYZ"
+applies = "read"
+effect = "allow"
+unmasked = false
+"#);
+    let set = rule_set(&state)?;
+    assert!(set.user[0].unmasked);
+    assert!(!set.user[1].unmasked);
+    let mut doc = doc_of(&state)?;
+    write_user_rules(&mut doc, &set.user);
+    let text = doc.to_string();
+    assert_eq!(text.matches("unmasked").count(), 1, "{text}");
+    assert!(text.contains("unmasked = true"), "{text}");
+    assert_eq!(rule_set(&parse_config(text.as_bytes()))?.user, set.user);
+    Ok(())
+}
+
+/// A non-bool `unmasked`, or `unmasked = true` where it is not allowed (a deny, a write-only or
+/// an admin rule), is malformed: the whole set fails closed.
+#[test]
+fn unmasked_where_not_allowed_or_not_a_bool_is_malformed() {
+    for (table, applies, effect, value) in [
+        ("rules", "read", "allow", "\"yes\""),
+        ("rules", "read", "allow", "1"),
+        ("rules", "write", "allow", "true"),
+        ("rules", "read", "deny", "true"),
+        ("admin_rules", "read", "deny", "true"),
+        ("admin_rules", "read", "always_ask", "true"),
+    ] {
+        let state = cfg(&format!(
+            "[[{table}]]\ninstance = \"j\"\ntarget = \"jira_project:ABC\"\napplies = \"{applies}\"\neffect = \"{effect}\"\nunmasked = {value}\n"
+        ));
+        let Err(err) = rule_set(&state) else {
+            panic!("{table} {applies} {effect} unmasked = {value} must be malformed");
+        };
+        assert_eq!(err.index, Some(0));
+    }
+    // `unmasked = false` is accepted anywhere.
+    let state = cfg(
+        "[[admin_rules]]\ninstance = \"j\"\ntarget = \"jira_project:ABC\"\napplies = \"read\"\neffect = \"deny\"\nunmasked = false\n",
+    );
+    assert!(rule_set(&state).is_ok());
 }

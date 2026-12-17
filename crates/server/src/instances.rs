@@ -57,6 +57,11 @@ fn write_rules(s: &mut String, table: &str, rules: &[Rule]) {
             quoted(r.applies.as_str()),
             quoted(r.effect.as_str())
         );
+        // ADR 0008: written unchanged whatever the deployment switch says (provenance compares
+        // the lists; dropping the flag would turn every allow off).
+        if r.unmasked {
+            s.push_str("unmasked = true\n");
+        }
     }
 }
 
@@ -396,13 +401,21 @@ mod tests {
             .unwrap()
         };
         let admin = vec![rule("work", "jira_project:ABC", "write", "deny")];
+        let unmasked = Rule {
+            unmasked: true,
+            ..rule("work", "confluence_space:OPEN", "read_write", "allow")
+        };
         let user = vec![
             rule("work", "jira_project:ZED", "read", "allow"),
             rule("wi\"ki", "confluence_space:DOCS", "read_write", "deny"),
+            unmasked,
         ];
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("config.toml");
-        std::fs::write(&path, config_toml(&[], None, &admin, &user)).unwrap();
+        let text = config_toml(&[], None, &admin, &user);
+        assert_eq!(text.matches("unmasked = true").count(), 1, "{text}");
+        assert!(!text.contains("unmasked = false"), "{text}");
+        std::fs::write(&path, text).unwrap();
         let cfg = atlas_duck_core::config::load_config(&path).unwrap();
         let set = atlas_duck_core::config::rules::rule_set(&cfg).unwrap();
         assert_eq!(set.admin, admin);

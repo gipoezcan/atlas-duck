@@ -8,6 +8,9 @@ image:
 scripts:
   runsMax: 1
   dryRunsMax: 1
+# ADR 0008: the switch off, so the matrix renders both values.
+rules:
+  unmaskedAllowed: false
 resources:
   requests:
     cpu: 100m

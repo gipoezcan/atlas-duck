@@ -232,6 +232,9 @@
 <p>HTTP 400. Choose at least one scope, and only known ones.</p>
 <h3 id="err-rules-invalid"><code>rules/invalid</code></h3>
 <p>HTTP 400. The rules were refused and nothing was saved. A key is not a valid Jira project or Confluence space key, an effect is not allowed for your rules (you can only allow or deny), a rule appears twice, a rule names no instance or one that is too long, or there are too many rules (more than 200). Check the list on the <a href="/docs/en/rules#rules">Rules</a> page.</p>
+<p>Two more reasons concern <a href="/docs/en/rules#unmasked">Release reads without masking</a>. <code>unmasked_not_allowed</code>: the option is set on a rule that is not an allow rule of yours for reading (it exists only for allow rules that apply to read or read and write). <code>unmasked_disabled</code>: your organisation has switched unmasked allow rules off, so the option cannot be turned on for a rule; a rule that already has it can stay in the list.</p>
+<h3 id="err-rules-unmasked-unacknowledged"><code>rules/unmasked_unacknowledged</code></h3>
+<p>HTTP 400. The list turns on &quot;Release reads without masking&quot; for a rule without your acknowledgement for that rule, so nothing was saved. Personal data would reach agents unmasked, and admins and auditors could see the rule, so the page asks you to acknowledge that first. Add or edit the rule on the <a href="/docs/en/rules#unmasked">Rules</a> page and tick the acknowledgement in the warning. If the error appears although you did, reload the page and try again. A rule that is already unmasked needs no new acknowledgement.</p>
 <h3 id="err-rules-duplicate"><code>rules/duplicate</code></h3>
 <p>HTTP 409. An administrator rule with the same instance, target, scope and effect exists already. Nothing was changed.</p>
 <h3 id="err-rules-not-found"><code>rules/not_found</code></h3>

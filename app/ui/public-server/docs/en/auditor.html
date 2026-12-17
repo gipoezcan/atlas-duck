@@ -42,6 +42,7 @@
 <ul>
 <li><a href="#auditor-role">The auditor role</a></li>
 <li><a href="#reading-the-audit">Read the audit log</a></li>
+<li><a href="#auditor-unmasked-rules">Unmasked allow rules</a></li>
 <li><a href="#auditor-exports">Exports</a></li>
 </ul>
 </li>
@@ -60,6 +61,9 @@
 <h2 id="reading-the-audit">Read the audit log</h2>
 <p>Open &quot;Auditor&quot; in the header. The page &quot;Users&quot; lists every user, including deactivated ones. &quot;Search by username&quot; finds a person, and &quot;State&quot; narrows the list to &quot;Active&quot; or &quot;Deactivated&quot; (&quot;All&quot; shows everybody). A deactivated user's log stays readable until the retention period has ended, see <a href="/docs/en/audit#retention">Retention and legal hold</a>.</p>
 <p>Choose a user to open their log. The banner reminds you: &quot;You are viewing NAME's audit chain. Every view is recorded in your own audit chain.&quot; The view is the same as in &quot;My audit&quot;: filters, the list of records, the trail of a request and the decrypted payloads. How to read it is described in <a href="/docs/en/audit#audit-log">What the audit log records</a>. &quot;Back to the users&quot; returns to the list.</p>
+<h2 id="auditor-unmasked-rules">Unmasked allow rules</h2>
+<p>Besides the audit logs, an auditor can see which users let an allow rule release reads without masking personal data, see <a href="/docs/en/rules#unmasked">Release reads without masking</a>. The section &quot;Unmasked allow rules&quot; on the &quot;Auditor&quot; page lists them: user, instance, project or space, what the rule applies to and since when. It shows no other rule of the user and never what a rule released; to see what an agent read, open the user's audit log. Deactivated users are not listed. Admins see the same list and the same details are described in <a href="/docs/en/admin#unmasked-rules">Unmasked allow rules</a>.</p>
+<p>Like all auditing, this is audited: each time you open the list, atlas-duck writes a record (<code>UNMASKED_RULES_LISTED</code>, with your role and the number of rules) in your own audit chain and an entry in the server's anchor chain. If either cannot be written, the server returns nothing. You cannot change a user's rule.</p>
 <h2 id="auditor-exports">Exports</h2>
 <p>An auditor can export any user's log as a tar archive, for example for the compliance owner. In the user's view, choose &quot;All records&quot; or &quot;From date (UTC)&quot; and then &quot;Start export&quot;. When &quot;The export is ready&quot; appears, use &quot;Download&quot;. The file is available for a limited time (24 hours by default) and the page says that it can be downloaded once. Only the auditor who started an export can see and download it, and only while they still hold the role.</p>
 <p>The page shows what the recipient needs to verify the export: the &quot;Manifest SHA-256&quot; and the &quot;Anchor head&quot;. Use &quot;Copy&quot; to copy them. &quot;Give the recipient the manifest SHA-256 and the anchor head by another channel than the archive.&quot; Without them the recipient cannot be sure that the archive is the real one.</p>

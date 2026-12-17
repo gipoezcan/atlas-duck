@@ -2,7 +2,7 @@ use atlas_duck_audit::error::AuditError;
 use atlas_duck_audit::keystore::KeyStoreError;
 use atlas_duck_audit::types::{DecisionColumn, EventFlags, EventType, UtcInstant};
 
-const C3_NAMES: [&str; 56] = [
+const C3_NAMES: [&str; 57] = [
     "REQUEST_RECEIVED",
     "REQUEST_REJECTED",
     "REQUEST_FAILED",
@@ -62,11 +62,13 @@ const C3_NAMES: [&str; 56] = [
     "OAUTH_GRANT_REVOKED",
     // M18, appended.
     "RULES_LOADED",
+    // ADR 0008, appended.
+    "UNMASKED_RULES_LISTED",
 ];
 
 #[test]
 fn event_type_names_round_trip() {
-    assert_eq!(EventType::ALL.len(), 56);
+    assert_eq!(EventType::ALL.len(), 57);
     for t in EventType::ALL {
         assert_eq!(EventType::parse(t.as_str()), Some(t));
     }
@@ -114,13 +116,23 @@ fn oauth_kinds_round_trip() {
     assert_eq!(&EventType::ALL[53..55], oauth.map(|(t, _)| t).as_slice());
 }
 
-/// M18: `RULES_LOADED` is the last kind and round-trips.
+/// M18: `RULES_LOADED` follows the OAuth kinds and round-trips.
 #[test]
 fn rules_loaded_kind_round_trips() {
     let t = EventType::RULES_LOADED;
     assert_eq!(t.as_str(), "RULES_LOADED");
     assert_eq!(EventType::parse("RULES_LOADED"), Some(t));
     assert!(t > EventType::OAUTH_GRANT_REVOKED);
+    assert_eq!(EventType::ALL[55], t);
+}
+
+/// ADR 0008: `UNMASKED_RULES_LISTED` is the last kind and round-trips.
+#[test]
+fn unmasked_rules_listed_kind_round_trips() {
+    let t = EventType::UNMASKED_RULES_LISTED;
+    assert_eq!(t.as_str(), "UNMASKED_RULES_LISTED");
+    assert_eq!(EventType::parse("UNMASKED_RULES_LISTED"), Some(t));
+    assert!(t > EventType::RULES_LOADED);
     assert_eq!(EventType::ALL.last(), Some(&t));
 }
 

@@ -92,6 +92,8 @@ pub fn core_deps(i: CoreInputs) -> io::Result<CoreDeps> {
         // C.0: the real `ScriptRunner` (M8 Task 20). It creates no spawner until a script runs.
         scripts: Some(Arc::new(ScriptGlue::new(i.scripts))),
         pii,
+        // ADR 0008: the desktop has no switch (the agent could edit a `config.toml` setting).
+        unmasked_rules: true,
     })
 }
 

@@ -10,7 +10,8 @@ use super::{
     AccessRecord, AnchorHasher, AnchorHead, AnchorRow, ApiKeyRecord, CLIENT_ENDED_SECS,
     CLIENT_UNUSED_SECS, CodeRecord, ConsentRequestRecord, ExportJobRecord, GrantRecord,
     InstanceRecord, JobState, LangPref, OAuthClientRecord, PatRecord, Redeem, RefreshRecord,
-    Rotate, Sealed, ServerStore, SessionRecord, StoreError, StoreResult, UserRecord, UserState,
+    Rotate, Sealed, ServerStore, SessionRecord, StoreError, StoreResult, UnmaskedRuleRow,
+    UserRecord, UserState,
 };
 
 #[derive(Default)]
@@ -37,8 +38,8 @@ struct Inner {
     lang_prefs: BTreeMap<String, LangPref>,
     /// M18 T14: `admin_rules`, keyed by `rule_id`.
     admin_rules: BTreeMap<String, Rule>,
-    /// M18 T14: `user_rules`, in order.
-    user_rules: BTreeMap<String, Vec<Rule>>,
+    /// M18 T14: `user_rules`, in order; with ADR 0008's `unmasked_since` (set while unmasked).
+    user_rules: BTreeMap<String, Vec<(Rule, Option<i64>)>>,
 }
 
 #[derive(Default)]
@@ -443,18 +444,76 @@ impl ServerStore for MemoryStore {
             .lock()
             .user_rules
             .get(user_id)
-            .cloned()
+            .map(|v| v.iter().map(|(r, _)| r.clone()).collect())
             .unwrap_or_default())
     }
 
-    fn user_rules_replace(&self, user_id: &str, rules: &[Rule]) -> StoreResult<()> {
+    fn user_rules_replace(&self, user_id: &str, rules: &[Rule], now: i64) -> StoreResult<()> {
         let mut g = self.lock();
         if rules.is_empty() {
             g.user_rules.remove(user_id);
-        } else {
-            g.user_rules.insert(user_id.to_owned(), rules.to_vec());
+            return Ok(());
         }
+        let previous = g.user_rules.get(user_id).cloned().unwrap_or_default();
+        let new = rules
+            .iter()
+            .map(|r| {
+                let since = r.unmasked.then(|| {
+                    previous
+                        .iter()
+                        .find_map(|(p, since)| {
+                            let same = p.unmasked
+                                && p.instance == r.instance
+                                && p.target == r.target
+                                && p.applies == r.applies
+                                && p.effect == r.effect;
+                            same.then_some(*since).flatten()
+                        })
+                        .unwrap_or(now)
+                });
+                (r.clone(), since)
+            })
+            .collect();
+        g.user_rules.insert(user_id.to_owned(), new);
         Ok(())
+    }
+
+    fn unmasked_rules(&self) -> StoreResult<Vec<UnmaskedRuleRow>> {
+        let g = self.lock();
+        let mut rows = Vec::new();
+        for (user_id, rules) in &g.user_rules {
+            let Some(u) = g.users.get(user_id) else {
+                continue;
+            };
+            let live = g
+                .states
+                .get(user_id)
+                .is_none_or(|s| s.deactivated_at.is_none() && s.chain_deleted_at.is_none());
+            if !live {
+                continue;
+            }
+            for (r, since) in rules {
+                if let (true, Some(since)) = (r.unmasked, since) {
+                    rows.push(UnmaskedRuleRow {
+                        user_id: user_id.clone(),
+                        username: u.username.clone(),
+                        display_name: u.display_name.clone(),
+                        instance: r.instance.clone(),
+                        target: r.target.clone(),
+                        applies: r.applies,
+                        since: *since,
+                    });
+                }
+            }
+        }
+        rows.sort_by(|a, b| {
+            (&a.username, &a.instance, a.target.to_string()).cmp(&(
+                &b.username,
+                &b.instance,
+                b.target.to_string(),
+            ))
+        });
+        Ok(rows)
     }
 
     fn anchor_append(

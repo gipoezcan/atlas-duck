@@ -44,6 +44,8 @@ stored in `server.db`.
 | Q5 | Master key | created out of band before the first production deploy ("Production master key") |
 | Q6 | Service bind | not approved yet: offboarding is manual ([offboarding.md](offboarding.md)) |
 
+Chart value `rules.unmaskedAllowed` (boolean, default `true`) sets `ATLAS_DUCK_UNMASKED_RULES` to `enabled` or `disabled`. When `false`, users' unmasked allow rules stay stored but their reads are masked and the flag cannot be newly set (ADR 0008, [operations-runbook.md](operations-runbook.md#unmasked-allow-rules)). A value that is not a boolean fails the chart's schema check.
+
 The CI variables and cluster objects needed before the first pipeline are listed in
 `deployment/README.md`. The deploy jobs still refuse any `CHANGE-ME` left in their files.
 

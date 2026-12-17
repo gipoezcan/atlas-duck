@@ -365,6 +365,7 @@ export const approvals: Dict['approvals'] = {
   },
   by_rule_labels: {
     released: 'Durch Regel freigegeben',
+    released_unmasked: 'Durch Regel freigegeben (unmaskiert)',
     approved: 'Durch Regel genehmigt',
     denied: 'Durch Regel abgelehnt',
   },
