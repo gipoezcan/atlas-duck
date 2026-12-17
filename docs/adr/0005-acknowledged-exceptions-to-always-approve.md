@@ -8,7 +8,7 @@ We accept this as a deliberate, narrow break with the original "always approve" 
 - **No unreleased delivery.** A rule's release is a release: the agent receives what a person could have released, and nothing is auto-released that a person could not release (no blocked redaction, no unapprovable candidate, no possible duplicate or conflict).
 - **Every decision is audited.** An automatic decision is recorded in the user's own chain with the deciding rule (`by_rule`) and a hash of the effective rule set. `RULES_LOADED` records the effective set at start and whenever it changes, user edits record `CONFIG_CHANGED` (key `rules`), and admin edits are anchored in the server anchor chain as `RULE_ADDED` and `RULE_REMOVED`. History shows "Approved by rule", "Released by rule" or "Denied by rule" with the rule.
 - **Fail closed.** When the target of a request or of a result item cannot be determined, a rule never decides yes. In script data an item that cannot be classified is dropped whenever the instance has any deny rule.
-- **Admins see no users' data.** They manage admin rules only, never users' rules or which requests a rule decided (SM-2.5).
+- **Admins see no users' data.** They manage admin rules only, never users' rules or which requests a rule decided (SM-2.5); the one exception is that admins and auditors see every user's unmasked allow rules (ADR 0008).
 
 We considered deciding from the request alone (nothing denied is fetched, but searches, lists and page-id reads cannot be classified) and from the fetched result alone (classifies everything, but fetches denied data first). We chose both: deny before fetching when the request itself names a denied project or space, and decide on the fetched result or the write preview for everything else.
 
