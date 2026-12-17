@@ -95,8 +95,9 @@ impl<'de> Deserialize<'de> for AckList {
 #[serde(deny_unknown_fields)]
 pub struct RulesSetArgs {
     pub rules: RuleList,
-    #[serde(default)]
-    pub acknowledged_unmasked: AckList,
+    /// Optional; absent (or null) is no acknowledgement. An `Option`, not `#[serde(default)]`:
+    /// a default around a bounded newtype breaks the refused-field naming (`ci/check-commands`).
+    pub acknowledged_unmasked: Option<AckList>,
 }
 
 /// `rules_set` over core's `RulesAdmin`: its errors pass through nested (`{"kind": "rules",
@@ -138,7 +139,12 @@ pub async fn rules_set<R: Runtime>(
         rules,
         acknowledged_unmasked,
     }) = args;
-    let (rules, acknowledged) = (rules.into_vec(), acknowledged_unmasked.into_vec());
+    let (rules, acknowledged) = (
+        rules.into_vec(),
+        acknowledged_unmasked
+            .map(AckList::into_vec)
+            .unwrap_or_default(),
+    );
     let response = match core(&app) {
         Ok(core) => rules_set_dto(core.rules_admin(), rules, acknowledged).await,
         Err(e) => Err(e),

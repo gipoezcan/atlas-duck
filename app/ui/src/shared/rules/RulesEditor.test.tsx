@@ -480,6 +480,30 @@ describe('RulesEditor: unmasked allow rules (ADR 0008)', () => {
     'I understand that personal data (names, user names, email addresses and anything else in this project or space) reaches agents unmasked.';
   const ACK_SERVER = `${ACK_DESKTOP.slice(0, -1)}, and that admins and auditors can see this rule.`;
   const box = () => screen.queryByRole('checkbox', { name: 'Release reads without masking' });
+  const UNMASKED_SEC: Rule = { ...SEC, effect: 'allow', unmasked: true };
+
+  it('asks for the acknowledgement before confirming a list that holds an unmasked rule (ADR 0008)', async () => {
+    const onSave = setup({ user: [row('a', ABC), row('u', UNMASKED_SEC)], unconfirmedAllows: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm the rules' }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(onSave).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: ACK_DESKTOP }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Release unmasked' }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(onSave).toHaveBeenCalledWith([ABC, UNMASKED_SEC], 'confirm', [
+      { instance: UNMASKED_SEC.instance, target: UNMASKED_SEC.target, applies: UNMASKED_SEC.applies },
+    ]);
+  });
+
+  it('confirms nothing when the acknowledgement for an unmasked rule is cancelled', async () => {
+    const onSave = setup({ user: [row('u', UNMASKED_SEC)], unconfirmedAllows: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm the rules' }));
+    const dialog = await screen.findByRole('alertdialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
 
   it('shows the checkbox only for an allow rule that covers reads', () => {
     setup({ user: [] });

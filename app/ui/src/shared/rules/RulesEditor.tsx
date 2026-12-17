@@ -295,8 +295,17 @@ export function RulesEditor({
 
   const confirmAll = async () => {
     if (pending || readOnly) return;
+    // ADR 0008: a list that was edited outside the app may have turned a flag on; confirming it
+    // takes the same acknowledgement as turning it on here (core refuses it otherwise). One dialog
+    // per unmasked rule; extra keys for flags that were already on are ignored by core.
+    const rules = user.map((r) => r.rule);
+    const acknowledged: RuleKey[] = [];
+    for (const rule of rules.filter((r) => r.unmasked === true)) {
+      if (!(await askUnmasked(rule)) || latestReadOnly.current) return;
+      acknowledged.push(keyOf(rule));
+    }
     // The banner (and its focused button) goes away on success.
-    if (await save(user.map((r) => r.rule), 'confirm')) afterListSave();
+    if (await save(rules, 'confirm', acknowledged.length === 0 ? undefined : acknowledged)) afterListSave();
   };
 
   /** After a remove or confirm the focus goes to the list (unless an error takes it, see above). */
