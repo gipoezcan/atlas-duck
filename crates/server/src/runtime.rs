@@ -120,6 +120,9 @@ pub struct RuntimeDeps {
     /// ADR 0006: the one PII detector every user's core masks rule releases with; `None`: reads
     /// an allow rule covers wait in the queue.
     pub pii: Option<atlas_duck_core::pii::PiiClient>,
+    /// ADR 0008: the deployment switch for unmasked allow rules (`ATLAS_DUCK_UNMASKED_RULES`),
+    /// the same for every user's core.
+    pub unmasked_rules: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -392,7 +395,7 @@ impl UserRuntime {
             pats_deleted: Vec::new(),
             scripts,
             pii: deps.pii.clone(),
-            unmasked_rules: true,
+            unmasked_rules: deps.unmasked_rules,
         };
         let core = start_core(core_deps, &store, deps.allow_http)
             .await

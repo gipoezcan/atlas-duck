@@ -73,6 +73,7 @@ impl Env {
             scripts: self.scripts.clone(),
             journal: atlas_duck_audit::JournalMode::Delete,
             pii: None,
+            unmasked_rules: true,
         }
     }
 }

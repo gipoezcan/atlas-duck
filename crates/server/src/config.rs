@@ -109,6 +109,9 @@ pub struct Config {
     /// ADR 0006: the PII detector's base URL (`ATLAS_DUCK_PII_URL`, default the organisation's
     /// duck-detective); `https://` (plain `http://` in dev mode only).
     pub pii_url: Url,
+    /// ADR 0008: `ATLAS_DUCK_UNMASKED_RULES` (`enabled`, the default, or `disabled`): whether a
+    /// user's allow rule may release reads without PII masking.
+    pub unmasked_rules: bool,
 }
 
 /// A refused configuration: a fixed code and the key it concerns. Never carries a value.
@@ -161,6 +164,8 @@ pub const OAUTH_MAX_CLIENTS: &str = "ATLAS_DUCK_OAUTH_MAX_CLIENTS";
 pub const SCRIPTS: &str = "ATLAS_DUCK_SCRIPTS";
 /// ADR 0006: the PII detector (duck-detective) a rule's release of a read masks with.
 pub const PII_URL: &str = "ATLAS_DUCK_PII_URL";
+/// ADR 0008: the deployment switch for unmasked allow rules.
+pub const UNMASKED_RULES: &str = "ATLAS_DUCK_UNMASKED_RULES";
 pub const SANDBOX_BIN: &str = "ATLAS_DUCK_SANDBOX_BIN";
 pub const SCRIPT_RUNS_MAX: &str = "ATLAS_DUCK_SCRIPT_RUNS_MAX";
 pub const SCRIPT_DRY_RUNS_MAX: &str = "ATLAS_DUCK_SCRIPT_DRY_RUNS_MAX";
@@ -339,6 +344,11 @@ impl Config {
         };
         let anchor = positive(ANCHOR_INTERVAL_SECS, MAX_ANCHOR_INTERVAL_SECS)?;
         let oauth = oauth_config(&get, &num)?;
+        let unmasked_rules = match get(UNMASKED_RULES).as_deref() {
+            None | Some("enabled") => true,
+            Some("disabled") => false,
+            Some(_) => return Err(err("config/invalid_value", UNMASKED_RULES)),
+        };
         let scripts = scripts_config(&get, &num)?;
         let in_range = |k: &'static str, default: u64, lo: u64, hi: u64| match num(k, default)? {
             v if (lo..=hi).contains(&v) => Ok(v),
@@ -386,6 +396,7 @@ impl Config {
             )?,
             sqlite_journal,
             pii_url,
+            unmasked_rules,
             service_bind,
             admin_socket: PathBuf::from(
                 get(ADMIN_SOCKET).unwrap_or_else(|| DEFAULT_ADMIN_SOCKET.into()),
@@ -623,6 +634,22 @@ mod tests {
         assert_eq!(c.public_origin(), "https://duck.example.test");
         assert!(c.cookie_secure());
         assert!(matches!(c.directory, DirectoryConfig::Ldap { .. }));
+    }
+
+    #[test]
+    fn unmasked_rules_switch_defaults_on_and_refuses_other_values() {
+        assert!(Env::ok().load().unwrap().unmasked_rules);
+        let on = Env::ok().set(UNMASKED_RULES, "enabled").load().unwrap();
+        assert!(on.unmasked_rules);
+        let off = Env::ok().set(UNMASKED_RULES, "disabled").load().unwrap();
+        assert!(!off.unmasked_rules);
+        for bad in ["on", "true", "false", "Disabled", "0"] {
+            assert_eq!(
+                code(Env::ok().set(UNMASKED_RULES, bad)),
+                ("config/invalid_value", UNMASKED_RULES),
+                "{bad}"
+            );
+        }
     }
 
     #[test]

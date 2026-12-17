@@ -61,6 +61,12 @@ resources:
 pii:
   url: https://duck-detective.dux.intern.gipmbh.de
 
+# ADR 0008: a user may let an allow rule release reads without PII masking; false turns the
+# feature off for the whole server (ATLAS_DUCK_UNMASKED_RULES=disabled): stored flags stay, their
+# reads are masked, and no flag can be newly set.
+rules:
+  unmaskedAllowed: true
+
 scripts:
   # ATLAS_DUCK_SCRIPTS: false is the operator's kill switch.
   enabled: true

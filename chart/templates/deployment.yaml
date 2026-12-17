@@ -141,6 +141,9 @@ spec:
             # ADR 0006: the PII detector rule releases of reads are masked with.
             - name: ATLAS_DUCK_PII_URL
               value: {{ required "atlas-duck: pii.url is required" .Values.pii.url | quote }}
+            # ADR 0008: whether a user's allow rule may release reads without PII masking.
+            - name: ATLAS_DUCK_UNMASKED_RULES
+              value: {{ ternary "enabled" "disabled" .Values.rules.unmaskedAllowed | quote }}
             # M14 PD-246..PD-249: scripts in the pod; the worker is the image's.
             - name: ATLAS_DUCK_SCRIPTS
               value: {{ ternary "enabled" "disabled" .Values.scripts.enabled | quote }}
