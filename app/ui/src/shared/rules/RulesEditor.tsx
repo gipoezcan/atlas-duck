@@ -175,7 +175,21 @@ export function RulesEditor({
     if (shownNotice !== null) noticeRef.current?.scrollIntoView?.({ block: 'nearest' });
   }, [shownNotice]);
 
-  const save = async (rules: Rule[], change: RulesChange, acknowledged?: RuleKey[]): Promise<boolean> => {
+  const save = async (rules: Rule[], change: RulesChange, acknowledgedIn?: RuleKey[]): Promise<boolean> => {
+    let acknowledged = acknowledgedIn;
+    if (unconfirmedAllows) {
+      // ADR 0008: saving confirms the whole list, including a flag that an edit outside the app
+      // turned on, so every unmasked rule that stays needs the acknowledgement (core refuses
+      // otherwise). Cancelling any dialog saves nothing.
+      const keys = [...(acknowledgedIn ?? [])];
+      for (const rule of rules.filter((r) => r.unmasked === true)) {
+        const key = keyOf(rule);
+        if (keys.some((k) => k.instance === key.instance && k.target === key.target && k.applies === key.applies)) continue;
+        if (!(await askUnmasked(rule)) || latestReadOnly.current) return false;
+        keys.push(key);
+      }
+      if (keys.length > 0) acknowledged = keys;
+    }
     setPending(true);
     setFailed(false);
     setDismissed(false);

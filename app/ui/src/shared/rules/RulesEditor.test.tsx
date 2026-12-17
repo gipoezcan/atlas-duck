@@ -678,4 +678,80 @@ describe('RulesEditor: unmasked allow rules (ADR 0008)', () => {
     await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
     expect(onSave.mock.calls[0]).toEqual([[UNMASKED], 'remove']);
   });
+
+  // R2-F1: while the allows are unconfirmed, core counts every unmasked rule of a saved list as newly on.
+  const keyOf = (r: Rule): RuleKey => ({ instance: r.instance, target: r.target, applies: r.applies });
+  const SEC_KEY = keyOf(UNMASKED_SEC);
+
+  /** Tick and confirm the acknowledgement dialog that is open now. */
+  async function acknowledgeOpenDialog() {
+    const dialog = await screen.findByRole('alertdialog');
+    fireEvent.click(within(dialog).getByRole('checkbox'));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Release unmasked' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+  }
+
+  it('r2_f1: removing another rule on an unconfirmed list acknowledges the unmasked rule that stays', async () => {
+    const onSave = setup({ user: [row('u', UNMASKED_SEC), row('a', ABC)], unconfirmedAllows: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Remove the rule for jira_project:ABC on work' }));
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove rule' }));
+    await acknowledgeOpenDialog();
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(onSave).toHaveBeenCalledWith([UNMASKED_SEC], 'remove', [SEC_KEY]);
+  });
+
+  it('r2_f1: cancelling the acknowledgement on a remove saves nothing', async () => {
+    const onSave = setup({ user: [row('u', UNMASKED_SEC), row('a', ABC)], unconfirmedAllows: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Remove the rule for jira_project:ABC on work' }));
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove rule' }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(within(dialog).getByRole('checkbox')).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it('r2_f1: removing the only unmasked rule on an unconfirmed list needs no acknowledgement', async () => {
+    const onSave = setup({ user: [row('u', UNMASKED_SEC), row('a', ABC)], unconfirmedAllows: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Remove the rule for jira_project:SEC on work' }));
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove rule' }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(onSave.mock.calls[0]).toEqual([[ABC], 'remove']);
+  });
+
+  it('r2_f1: adding a rule on an unconfirmed list acknowledges the unmasked rule already in it', async () => {
+    const onSave = setup({ user: [row('u', UNMASKED_SEC)], unconfirmedAllows: true });
+    fireEvent.change(screen.getByLabelText('Project key'), { target: { value: 'xyz' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add rule' }));
+    await acknowledgeOpenDialog();
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(onSave).toHaveBeenCalledWith(
+      [UNMASKED_SEC, { ...ABC, target: 'jira_project:XYZ' }],
+      'add',
+      [SEC_KEY],
+    );
+  });
+
+  it('r2_f1: releasing one rule unmasked acknowledges the other unmasked rule too', async () => {
+    const onSave = setup({ user: [row('u', UNMASKED_SEC), row('a', ABC)], unconfirmedAllows: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Release unmasked: the rule for jira_project:ABC on work' }));
+    await acknowledgeOpenDialog();
+    // One dialog for the new rule, one for the unmasked rule that stays: both before the save.
+    if (onSave.mock.calls.length === 0) await acknowledgeOpenDialog();
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    const [list, change, keys] = onSave.mock.calls[0]!;
+    expect(list).toEqual([UNMASKED_SEC, UNMASKED]);
+    expect(change).toBe('unmask');
+    expect(keys).toHaveLength(2);
+    expect(keys).toEqual(expect.arrayContaining([SEC_KEY, keyOf(UNMASKED)]));
+  });
+
+  it('r2_f1: masking one of two unmasked rules acknowledges the one that stays unmasked', async () => {
+    const onSave = setup({ user: [row('u', UNMASKED_SEC), row('a', UNMASKED)], unconfirmedAllows: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Mask reads again: the rule for jira_project:ABC on work' }));
+    await acknowledgeOpenDialog();
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(onSave).toHaveBeenCalledWith([UNMASKED_SEC, ABC], 'mask', [SEC_KEY]);
+  });
 });

@@ -97,9 +97,18 @@ describe('Settings > Rules', () => {
       await screen.findByText('Rules were changed outside atlas-duck. Allow rules stay off until you confirm them here.'),
     ).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Confirm the rules' }));
+    // The fixture's list holds an unmasked rule that the file turned on: confirming asks the acknowledgement (ADR 0008).
+    const dialog = await screen.findByRole('alertdialog');
+    fireEvent.click(within(dialog).getByRole('checkbox'));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Release unmasked' }));
     await waitFor(() => expect(rulesSet).toHaveBeenCalledTimes(1));
     // The file's own list goes back unchanged: that save is what records it as the user's.
     expect(vi.mocked(rulesSet).mock.calls[0]?.[0]).toEqual(VIEW.user.map((r) => r.rule));
+    const unmasked = VIEW.user.map((r) => r.rule).filter((r) => r.unmasked === true);
+    expect(unmasked.length).toBeGreaterThan(0);
+    expect(vi.mocked(rulesSet).mock.calls[0]?.[1]).toEqual(
+      unmasked.map((r) => ({ instance: r.instance, target: r.target, applies: r.applies })),
+    );
     expect(await screen.findByText('The rules were confirmed.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Confirm the rules' })).toBeNull();
   });
