@@ -90,6 +90,8 @@ export const errors: Dict['errors'] = {
       'Die Regeln wurden geändert, die Änderung konnte aber noch nicht protokolliert werden. Sie wird mit der nächsten Änderung oder dem nächsten Start protokolliert.',
     'rules/uncertain':
       'Die Änderung konnte nicht bestätigt werden und wird möglicherweise später wirksam. Laden Sie neu, um die gespeicherten Regeln zu sehen.',
+    'rules/unmasked_unacknowledged':
+      'Für die Freigabe ohne Maskierung ist Ihre Bestätigung nötig. Es wurde nichts geändert.',
     'store/unavailable': 'Der Speicher ist nicht verfügbar.',
     'oauth/disabled': 'OAuth ist auf diesem Server nicht aktiviert.',
     'oauth/request_unknown': 'Diese Autorisierungsanfrage ist unbekannt.',

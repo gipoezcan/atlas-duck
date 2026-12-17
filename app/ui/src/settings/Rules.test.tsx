@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { rulesGet, rulesSet } from '../shared/ipc/invoke';
@@ -25,7 +25,7 @@ const instances = instanceFixtures as unknown as InstanceView[];
 const alias = instances.find((i) => i.product === 'jira')?.alias ?? 'jira-main';
 const VIEW = rulesFixtures[0] as unknown as RulesView;
 const UNREADABLE = rulesFixtures[1] as unknown as RulesView;
-const EMPTY: RulesView = { admin: [], user: [], unconfirmed_allows: false, unreadable: false };
+const EMPTY: RulesView = { admin: [], user: [], unconfirmed_allows: false, unreadable: false, unmasked_allowed: true };
 
 beforeEach(() => {
   vi.mocked(rulesGet).mockReset().mockResolvedValue(VIEW);
@@ -139,5 +139,92 @@ describe('Settings > Rules', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Erneut versuchen' }));
     expect(await screen.findByRole('heading', { name: 'Regeln' })).toBeTruthy();
     expect(await screen.findByRole('table', { name: 'Ihre Regeln' })).toBeTruthy();
+  });
+
+  describe('unmasked allow rules (ADR 0008)', () => {
+    const OPEN_KEY = { instance: 'jira-main', target: 'jira_project:OPEN', applies: 'read_write' };
+
+    it('shows the badge and the banner for an unmasked rule, without the server-only sentence', async () => {
+      show();
+      expect(await screen.findByRole('note', { name: 'Unmasked' })).toBeTruthy();
+      expect(
+        screen.getByText(
+          'One of your allow rules releases reads without masking. Agents receive personal data from this project or space unmasked.',
+        ),
+      ).toBeTruthy();
+      expect(document.body.textContent).not.toContain('auditors');
+    });
+
+    it('says that reads are masked when the switch is off (the fixture with unmasked_allowed false)', async () => {
+      vi.mocked(rulesGet).mockResolvedValue({ ...VIEW, unmasked_allowed: false });
+      show();
+      expect(await screen.findByText(/The server does not allow unmasked rules\. Reads under your unmasked rule/)).toBeTruthy();
+      expect(screen.queryByRole('checkbox', { name: 'Release reads without masking' })).toBeNull();
+    });
+
+    it('sends the acknowledgement as the second argument of rules_set', async () => {
+      vi.mocked(rulesGet).mockResolvedValue(EMPTY);
+      vi.mocked(rulesSet).mockResolvedValue(EMPTY);
+      show();
+      fireEvent.change(await screen.findByLabelText('Project key'), { target: { value: 'abc' } });
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Release reads without masking' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Add rule' }));
+      const dialog = await screen.findByRole('alertdialog');
+      fireEvent.click(within(dialog).getByRole('checkbox'));
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Release unmasked' }));
+      await waitFor(() => expect(rulesSet).toHaveBeenCalledTimes(1));
+      expect(vi.mocked(rulesSet).mock.calls[0]).toEqual([
+        [{ instance: alias, target: 'jira_project:ABC', applies: 'read', effect: 'allow', unmasked: true }],
+        [{ instance: alias, target: 'jira_project:ABC', applies: 'read' }],
+      ]);
+    });
+
+    it('masks reads again without an acknowledgement', async () => {
+      vi.mocked(rulesGet).mockResolvedValue({ ...VIEW, unconfirmed_allows: false });
+      vi.mocked(rulesSet).mockResolvedValue({ ...VIEW, unconfirmed_allows: false });
+      show();
+      fireEvent.click(await screen.findByRole('button', { name: /^Mask reads again/ }));
+      await waitFor(() => expect(rulesSet).toHaveBeenCalledTimes(1));
+      const [rules, acknowledged] = vi.mocked(rulesSet).mock.calls[0] ?? [];
+      expect(acknowledged).toBeUndefined();
+      expect(rules?.some((r) => r.unmasked === true)).toBe(false);
+      expect(rules?.find((r) => r.target === OPEN_KEY.target)).toEqual({
+        instance: 'jira-main',
+        target: 'jira_project:OPEN',
+        applies: 'read_write',
+        effect: 'allow',
+      });
+    });
+
+    it('shows the fixed text of a refused acknowledgement, in German too', async () => {
+      vi.mocked(rulesGet).mockResolvedValue({ ...EMPTY });
+      vi.mocked(rulesSet).mockRejectedValue({ kind: 'rules', error: { kind: 'unmasked_unacknowledged', keys: [] } });
+      render(
+        <LangProvider lang="de">
+          <Rules instances={instances} reloadKey={0} readOnly={false} />
+        </LangProvider>,
+      );
+      fireEvent.change(await screen.findByLabelText('Projektschlüssel'), { target: { value: 'abc' } });
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Ohne Maskierung freigeben' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Regel hinzufügen' }));
+      const dialog = await screen.findByRole('alertdialog');
+      fireEvent.click(within(dialog).getByRole('checkbox'));
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Ohne Maskierung freigeben' }));
+      expect((await waitFor(() => shown())).textContent).toBe(
+        'Für die Freigabe ohne Maskierung ist Ihre Bestätigung nötig. Es wurde nichts geändert.',
+      );
+    });
+
+    it('maps the refusal reason unmasked_not_allowed to its own text', async () => {
+      vi.mocked(rulesGet).mockResolvedValue({ ...EMPTY });
+      vi.mocked(rulesSet).mockRejectedValue({
+        kind: 'rules',
+        error: { kind: 'invalid', reason: 'unmasked_not_allowed', index: 0 },
+      });
+      show();
+      fireEvent.change(await screen.findByLabelText('Project key'), { target: { value: 'abc' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Add rule' }));
+      expect((await waitFor(() => shown())).textContent).toMatch(/Only your own allow rules/);
+    });
   });
 });

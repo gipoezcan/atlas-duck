@@ -28,6 +28,17 @@ export function splitTarget(target: string): { kind: Kind; key: string } {
 }
 
 /** The status line after a saved change of the user's rules, by what the change did (M18 D14/D16). */
-export function rulesNoticeText(t: Dict, change: 'add' | 'remove' | 'confirm'): string {
-  return change === 'add' ? t.rules.added : change === 'remove' ? t.rules.removed : t.rules.confirmed;
+export function rulesNoticeText(t: Dict, change: 'add' | 'remove' | 'confirm' | 'unmask' | 'mask'): string {
+  switch (change) {
+    case 'add':
+      return t.rules.added;
+    case 'remove':
+      return t.rules.removed;
+    case 'confirm':
+      return t.rules.confirmed;
+    case 'unmask':
+      return t.rules.unmasked_on;
+    case 'mask':
+      return t.rules.unmasked_off;
+  }
 }

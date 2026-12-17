@@ -172,4 +172,33 @@ describe('Auditor page', () => {
     expect(h1).not.toBe(en.server.header.my_audit);
     expect(h1).toBe(en.audit.server.heading_of('alice'));
   });
+
+  it('shows the unmasked allow rules as a section below the users, read from the auditor endpoint', async () => {
+    fetchMock.mockImplementation((url: string) => {
+      if (url === '/api/auditor/users') return Promise.resolve(json(200, users));
+      if (url === '/api/auditor/unmasked-rules') {
+        return Promise.resolve(
+          json(200, {
+            rules: [
+              {
+                username: 'alice',
+                display_name: 'Alice A.',
+                instance: 'jira-main',
+                target: 'jira_project:OPEN',
+                applies: 'read',
+                since: '2026-12-01T08:30:00Z',
+              },
+            ],
+          }),
+        );
+      }
+      return Promise.resolve(json(404, { error: { code: 'api/not_found', message: 'x' } }));
+    });
+    vi.mocked(loadSession).mockResolvedValue(session(['user', 'auditor']));
+    page();
+    const section = await screen.findByRole('region', { name: en.admin.unmasked.title });
+    await within(section).findByRole('table');
+    expect(within(section).getByText('Alice A.')).toBeTruthy();
+    expect(within(section).getByText('2026-12-01 08:30 UTC')).toBeTruthy();
+  });
 });

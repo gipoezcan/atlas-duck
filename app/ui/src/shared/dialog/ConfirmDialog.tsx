@@ -24,6 +24,11 @@ export interface ConfirmOptions {
   cancelLabel?: string;
   /** `danger` (default) for a destructive action, `primary` for anything else. */
   tone?: 'danger' | 'primary';
+  /**
+   * An acknowledgement the user must tick before the confirm button works (a consequence that
+   * cannot be undone): the checkbox's label. Unticked again each time the dialog opens.
+   */
+  acknowledge?: string;
 }
 
 export interface ConfirmDialogProps extends ConfirmOptions {
@@ -58,6 +63,7 @@ export function ConfirmDialog({
   confirmLabel,
   cancelLabel,
   tone = 'danger',
+  acknowledge,
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
@@ -66,12 +72,14 @@ export function ConfirmDialog({
   const cancelRef = useRef<HTMLButtonElement>(null);
   const titleId = useId();
   const bodyId = useId();
+  const [ticked, setTicked] = useState(false);
 
   // A layout effect: the dialog closes in the same frame its content goes, never an empty card.
   useLayoutEffect(() => {
     const d = ref.current;
     if (!open || d === null) return;
     const opener = document.activeElement;
+    setTicked(false);
     show(d);
     cancelRef.current?.focus();
     return () => {
@@ -108,11 +116,22 @@ export function ConfirmDialog({
           <div id={bodyId} className="confirm-dialog-body">
             {body}
           </div>
+          {acknowledge === undefined ? null : (
+            <label className="confirm-dialog-ack">
+              <input type="checkbox" checked={ticked} onChange={(e) => setTicked(e.currentTarget.checked)} />
+              <span>{acknowledge}</span>
+            </label>
+          )}
           <div className="confirm-dialog-actions">
             <button ref={cancelRef} type="button" onClick={onCancel}>
               {cancelLabel ?? t.common.cancel}
             </button>
-            <button type="button" className={tone} onClick={onConfirm}>
+            <button
+              type="button"
+              className={tone}
+              disabled={acknowledge !== undefined && !ticked}
+              onClick={onConfirm}
+            >
               {confirmLabel}
             </button>
           </div>
@@ -153,6 +172,7 @@ export function useConfirm(): [(options: ConfirmOptions) => Promise<boolean>, Re
       confirmLabel={asked?.options.confirmLabel ?? ''}
       cancelLabel={asked?.options.cancelLabel}
       tone={asked?.options.tone}
+      acknowledge={asked?.options.acknowledge}
       onConfirm={() => finish(true)}
       onCancel={() => finish(false)}
     />

@@ -28,7 +28,7 @@ export function Cfg({ value }: { value: string }) {
 export function errorText(e: unknown, dict: Dict = en): string {
   const t = dict.settings;
   if (typeof e !== 'object' || e === null || !('kind' in e)) return t.errors.internal ?? '';
-  const err = e as { kind: string; field?: unknown; error?: { kind?: unknown; key?: unknown } };
+  const err = e as { kind: string; field?: unknown; error?: { kind?: unknown; key?: unknown; reason?: unknown } };
   if (err.kind === 'invalid_argument') {
     // Only the argument names Rust is known to report get a label (an out-of-bound script limit
     // is reported by the limit's own name); the wire name is not shown.
@@ -51,6 +51,9 @@ export function errorText(e: unknown, dict: Dict = en): string {
   }
   if (err.kind === 'rules') {
     const inner = err.error?.kind;
+    // The refusal reasons that have their own text (the others are the generic "refused" one).
+    const reason = err.error?.reason;
+    if (inner === 'invalid' && reason === 'unmasked_not_allowed') return dict.rules.errors.unmasked_not_allowed ?? '';
     return (typeof inner === 'string' ? own(dict.rules.errors, inner) : undefined) ?? dict.rules.errors.other ?? '';
   }
   if (err.kind === 'cli_install') {

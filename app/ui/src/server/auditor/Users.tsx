@@ -5,6 +5,7 @@ import { api, arrayOf } from '../http';
 import { pageHash } from '../pageHash';
 import { useSession } from '../shell/RequireSession';
 import { RoleRequired } from '../shell/RoleRequired';
+import { UnmaskedRules } from '../unmasked/UnmaskedRules';
 import { UserAudit } from './UserAudit';
 
 /**
@@ -220,6 +221,7 @@ export function AuditorPage() {
       ) : (
         <Users users={users} filter={filter} onFilter={setFilter} onPick={pick} />
       )}
+      <UnmaskedRules area="auditor" enabled />
     </main>
   );
 }

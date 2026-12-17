@@ -408,6 +408,7 @@ export const approvals = {
   /** M18: the line under a row the rules decided without a person, by what the rule did. */
   by_rule_labels: {
     released: 'Released by rule',
+    released_unmasked: 'Released by rule (unmasked)',
     approved: 'Approved by rule',
     denied: 'Denied by rule',
   },

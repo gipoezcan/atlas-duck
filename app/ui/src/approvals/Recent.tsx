@@ -70,13 +70,15 @@ function ByRule({ item, rule }: { item: RecentItem; rule: RecentRule }) {
   const t = useText().approvals;
   const layer = own(t.rule_layers, rule.layer) ?? rule.layer;
   const applies = rule.applies === undefined ? undefined : (own(t.rule_applies, rule.applies) ?? rule.applies);
+  const outcome = ruleOutcome(item, rule);
+  const label = outcome === 'released' && rule.unmasked === true ? 'released_unmasked' : outcome;
   const line =
     rule.target !== undefined && applies !== undefined
       ? t.rule_line(rule.target, applies, layer)
       : t.rule_line_layer(layer);
   return (
     <p className="by-rule">
-      <span className="by-rule-label">{t.by_rule_labels[ruleOutcome(item, rule)]}</span>
+      <span className="by-rule-label">{t.by_rule_labels[label]}</span>
       {'. '}
       <bdi>{line}</bdi>
     </p>

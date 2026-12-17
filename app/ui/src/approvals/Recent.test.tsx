@@ -18,7 +18,7 @@ describe('Recent', () => {
     expect(within(pinned).getByText('jira.comment.add')).toBeTruthy();
     expect(within(pinned).getByText('HTTP 403: no permission')).toBeTruthy();
     expect(within(pinned).queryByText('jira.issue.get')).toBeNull();
-    expect(screen.getByText('jira.issue.get')).toBeTruthy();
+    expect(screen.getAllByText('jira.issue.get').length).toBeGreaterThan(0);
 
     fireEvent.click(within(pinned).getByRole('button', { name: 'Acknowledge' }));
     expect(onAcknowledge).toHaveBeenCalledWith(['req_0123456789abcdefghij']);
@@ -45,6 +45,23 @@ describe('Recent', () => {
     expect(container.querySelector('.by-rule')?.textContent).toBe(
       'Released by rule. Rule: confluence_space:DOC (read, you)',
     );
+  });
+
+  it('shows Released by rule (unmasked) for a release the record says skipped masking', () => {
+    const unmasked = fixture.find((i) => i.decided_by_rule?.unmasked === true);
+    if (unmasked === undefined) throw new Error('no unmasked fixture');
+    const { container } = render(<Recent items={[unmasked]} onAcknowledge={vi.fn()} />);
+    expect(container.querySelector('.by-rule')?.textContent).toBe(
+      'Released by rule (unmasked). Rule: jira_project:OPEN (read & write, you)',
+    );
+  });
+
+  it('does not label a release unmasked when the record does not say so', () => {
+    const base = fixture.find((i) => i.decided_by_rule?.unmasked === true);
+    if (base?.decided_by_rule === undefined) throw new Error('no unmasked fixture');
+    const { unmasked: _dropped, ...rule } = base.decided_by_rule;
+    const { container } = render(<Recent items={[{ ...base, decided_by_rule: rule }]} onAcknowledge={vi.fn()} />);
+    expect(container.querySelector('.by-rule-label')?.textContent).toBe('Released by rule');
   });
 
   it('shows Denied by rule for a rule denial, with the admin layer', () => {
@@ -79,6 +96,7 @@ describe('Recent', () => {
     expect(lines).toEqual([
       'Durch Regel abgelehnt. Regel: jira_project:SEC (Lesen & Schreiben, Admin)',
       'Durch Regel freigegeben. Regel: confluence_space:DOC (Lesen, Sie)',
+      'Durch Regel freigegeben (unmaskiert). Regel: jira_project:OPEN (Lesen & Schreiben, Sie)',
     ]);
   });
 

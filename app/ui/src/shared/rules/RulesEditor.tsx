@@ -2,7 +2,7 @@ import { type ReactNode, type Ref, useEffect, useId, useRef, useState } from 're
 
 import { useConfirm } from '../dialog/ConfirmDialog';
 import { useText } from '../i18n/context';
-import type { Rule, RuleRow } from '../ipc/types';
+import type { Rule, RuleKey, RuleRow } from '../ipc/types';
 import { Badge } from '../text/Badge';
 import { asciiUpper, KEY_OK, PREFIX, splitTarget } from './target';
 
@@ -13,7 +13,7 @@ export interface RulesEditorInstance {
 }
 
 /** What a save does, so the page can say what happened ("The rule was removed."). */
-export type RulesChange = 'add' | 'remove' | 'confirm';
+export type RulesChange = 'add' | 'remove' | 'confirm' | 'unmask' | 'mask';
 
 export interface RulesEditorProps {
   /** Admin rules: listed read-only above the user's. */
@@ -25,9 +25,10 @@ export interface RulesEditorProps {
   readOnly: boolean;
   /**
    * Saves the whole new list of the user's rules. A rejection keeps the add form as it is; the
-   * page that owns the transport shows its own error through `error`.
+   * page that owns the transport shows its own error through `error`. `acknowledged` is passed
+   * only when the user acknowledged a rule that is newly unmasked (ADR 0008).
    */
-  onSave: (rules: Rule[], change: RulesChange) => Promise<void>;
+  onSave: (rules: Rule[], change: RulesChange, acknowledged?: RuleKey[]) => Promise<void>;
   /** The page's own fixed error text for a refused save (replaces the editor's generic one). */
   error?: string | null;
   /** The page's own status line, e.g. "saved". */
@@ -44,6 +45,13 @@ export interface RulesEditorProps {
    * 2 right under the page's h1 (the server's rules page).
    */
   headingLevel?: 2 | 3;
+  /**
+   * False when the server's switch forbids unmasked allow rules: the add checkbox and "Release
+   * unmasked…" are hidden, and the banner and badges say that reads are masked. Default true.
+   */
+  unmaskedAllowed?: boolean;
+  /** Server: admins and auditors can see an unmasked rule (the banner and the dialog say so). */
+  unmaskedVisible?: boolean;
 }
 
 const APPLIES: readonly Rule['applies'][] = ['read', 'write', 'read_write'];
@@ -51,6 +59,16 @@ const USER_EFFECTS: readonly Rule['effect'][] = ['allow', 'deny'];
 
 const same = (a: Rule, b: Rule): boolean =>
   a.instance === b.instance && a.target === b.target && a.applies === b.applies && a.effect === b.effect;
+
+/** A user allow rule that covers reads: the only kind that can release them unmasked. */
+const coversReads = (r: Pick<Rule, 'effect' | 'applies'>): boolean => r.effect === 'allow' && r.applies !== 'write';
+
+const keyOf = (r: Rule): RuleKey => ({ instance: r.instance, target: r.target, applies: r.applies });
+
+const withUnmasked = (r: Rule, on: boolean): Rule => {
+  const { unmasked: _drop, ...rest } = r;
+  return on ? { ...rest, unmasked: true } : rest;
+};
 
 /** An allow rule that covers writes: agents change Jira or Confluence without a question (D7). */
 const allowsWrites = (r: Rule): boolean => r.effect === 'allow' && r.applies !== 'read';
@@ -77,6 +95,8 @@ export function RulesEditor({
   unconfirmedAllows = false,
   unreadable = false,
   headingLevel = 3,
+  unmaskedAllowed = true,
+  unmaskedVisible = false,
 }: RulesEditorProps) {
   const t = useText().rules;
   const formId = useId();
@@ -84,6 +104,8 @@ export function RulesEditor({
   const [key, setKey] = useState('');
   const [applies, setApplies] = useState<Rule['applies']>('read');
   const [effect, setEffect] = useState<Rule['effect']>('allow');
+  /** The add form's "Release reads without masking" box (only used while the rule can be unmasked). */
+  const [unmaskedTick, setUnmaskedTick] = useState(false);
   /** A refused add the editor decided itself (empty or bad key, repeated rule): about the key field. */
   const [keyError, setKeyError] = useState<string | null>(null);
   /** An allow-writes rule waiting for the explicit confirm step. */
@@ -153,12 +175,14 @@ export function RulesEditor({
     if (shownNotice !== null) noticeRef.current?.scrollIntoView?.({ block: 'nearest' });
   }, [shownNotice]);
 
-  const save = async (rules: Rule[], change: RulesChange): Promise<boolean> => {
+  const save = async (rules: Rule[], change: RulesChange, acknowledged?: RuleKey[]): Promise<boolean> => {
     setPending(true);
     setFailed(false);
     setDismissed(false);
     try {
-      await onSave(rules, change);
+      // Without an acknowledgement the call keeps its two arguments.
+      if (acknowledged === undefined) await onSave(rules, change);
+      else await onSave(rules, change, acknowledged);
       return true;
     } catch {
       // The page's own text (`error`) is set by the same save and is not in this closure yet:
@@ -179,9 +203,31 @@ export function RulesEditor({
     setFocusNext('key');
   };
 
+  /** The warning dialog with the required acknowledgement; `true` when the user confirmed. */
+  const askUnmasked = (rule: Rule): Promise<boolean> => {
+    const { kind, key: k } = splitTarget(rule.target);
+    return confirm({
+      title: t.unmasked_title(`${t.kind[kind]} ${k}`, rule.instance),
+      body: <p>{t.unmasked_body}</p>,
+      acknowledge: unmaskedVisible ? t.unmasked_ack_server : t.unmasked_ack,
+      confirmLabel: t.unmasked_confirm,
+    });
+  };
+
   const saveNew = async (rule: Rule) => {
     setConfirmWrite(null);
-    if (await save([...user.map((r) => r.rule), rule], 'add')) setKey('');
+    let acknowledged: RuleKey[] | undefined;
+    if (rule.unmasked === true) {
+      const ok = await askUnmasked(rule);
+      // The dialog closed: the form takes the focus back (the trigger may be gone).
+      setFocusNext('submit');
+      if (!ok || latestReadOnly.current) return;
+      acknowledged = [keyOf(rule)];
+    }
+    if (await save([...user.map((r) => r.rule), rule], 'add', acknowledged)) {
+      setKey('');
+      setUnmaskedTick(false);
+    }
   };
 
   const add = () => {
@@ -200,6 +246,7 @@ export function RulesEditor({
       target: `${PREFIX[chosen.product]}${text}`,
       applies,
       effect,
+      ...(unmaskedAllowed && coversReads({ applies, effect }) && unmaskedTick ? { unmasked: true as const } : {}),
     };
     if (user.some((r) => same(r.rule, rule))) {
       refuse(t.duplicate);
@@ -231,6 +278,21 @@ export function RulesEditor({
     if (await save(latestUser.current.filter((r) => r.id !== row.id).map((r) => r.rule), 'remove')) afterListSave();
   };
 
+  /** "Release unmasked…" (dialog, then the flag on) or "Mask reads again" (no dialog) for one row. */
+  const setUnmasked = async (row: RuleRow, on: boolean) => {
+    if (pending || readOnly) return;
+    let acknowledged: RuleKey[] | undefined;
+    if (on) {
+      if (!(await askUnmasked(row.rule))) return;
+      acknowledged = [keyOf(row.rule)];
+    }
+    if (latestReadOnly.current) return;
+    setKeyError(null);
+    setConfirmWrite(null);
+    const rules = latestUser.current.map((r) => (r.id === row.id ? withUnmasked(r.rule, on) : r.rule));
+    if (await save(rules, on ? 'unmask' : 'mask', acknowledged)) afterListSave();
+  };
+
   const confirmAll = async () => {
     if (pending || readOnly) return;
     // The banner (and its focused button) goes away on success.
@@ -246,6 +308,8 @@ export function RulesEditor({
     setConfirmWrite(null);
   };
 
+  const unmaskedCount = user.filter((r) => r.rule.unmasked === true).length;
+  const showUnmaskedTick = unmaskedAllowed && coversReads({ applies, effect });
   const keyErrorId = `${formId}-key-error`;
   const busy = pending || undefined;
   let warning: ReactNode = null;
@@ -267,8 +331,9 @@ export function RulesEditor({
             aria-disabled={busy}
             onClick={() => {
               if (pending) return;
-              // The warning goes away: the Add button comes back and takes the focus.
-              setFocusNext('submit');
+              // The warning goes away: the Add button comes back and takes the focus (an unmasked
+              // rule opens its own dialog first and moves the focus afterwards).
+              if (confirmWrite.unmasked !== true) setFocusNext('submit');
               void saveNew(confirmWrite);
             }}
           >
@@ -303,6 +368,13 @@ export function RulesEditor({
           </button>
         </div>
       ) : null}
+      {unmaskedCount === 0 ? null : (
+        <div className="notice notice-warning rules-unmasked-banner">
+          <p>
+            {unmaskedAllowed ? t.unmasked_banner(unmaskedCount, unmaskedVisible) : t.unmasked_banner_off(unmaskedCount)}
+          </p>
+        </div>
+      )}
       <p className="rules-intro">{t.intro}</p>
       {admin.length === 0 ? null : (
         <>
@@ -324,6 +396,8 @@ export function RulesEditor({
           rows={user}
           label={t.user_list_label}
           onRemove={(r) => void remove(r)}
+          onUnmasked={(r, on) => void setUnmasked(r, on)}
+          unmaskedAllowed={unmaskedAllowed}
           disabled={readOnly}
           busy={pending}
           tableRef={tableRef}
@@ -415,6 +489,19 @@ export function RulesEditor({
               ))}
             </select>
           </div>
+          {showUnmaskedTick ? (
+            <div className="field field-check">
+              <label>
+                <input
+                  type="checkbox"
+                  checked={unmaskedTick}
+                  disabled={readOnly}
+                  onChange={(e) => edited(setUnmaskedTick)(e.target.checked)}
+                />{' '}
+                {t.field_unmasked}
+              </label>
+            </div>
+          ) : null}
           {warning ?? (
             <button ref={submitRef} type="submit" className="primary" disabled={readOnly} aria-disabled={busy}>
               {t.add}
@@ -440,6 +527,8 @@ function RuleTable({
   rows,
   label,
   onRemove,
+  onUnmasked,
+  unmaskedAllowed = true,
   disabled = false,
   busy = false,
   tableRef,
@@ -448,6 +537,10 @@ function RuleTable({
   label: string;
   /** Absent for read-only rows: no actions column. */
   onRemove?: (row: RuleRow) => void;
+  /** "Release unmasked…" (`true`, with a dialog) / "Mask reads again" (`false`) of a row. */
+  onUnmasked?: (row: RuleRow, on: boolean) => void;
+  /** False: no "Release unmasked…" (the server's switch is off); the badge says why. */
+  unmaskedAllowed?: boolean;
   /** Read-only: the remove buttons are off. */
   disabled?: boolean;
   /** A save runs: the remove buttons are `aria-disabled` and keep the focus. */
@@ -489,10 +582,44 @@ function RuleTable({
                 <td role="cell" data-label={t.col_target}>
                   {t.kind[kind]} <bdi>{key}</bdi>
                 </td>
-                <td role="cell" data-label={t.col_applies}>{t.applies[row.rule.applies]}</td>
+                <td role="cell" data-label={t.col_applies}>
+                  {t.applies[row.rule.applies]}
+                  {row.rule.unmasked === true ? (
+                    <>
+                      {' '}
+                      <Badge label={t.unmasked_badge} tone="caution" />
+                      {unmaskedAllowed ? null : <p className="field-hint">{t.unmasked_off_hint}</p>}
+                    </>
+                  ) : null}
+                </td>
                 <td role="cell" data-label={t.col_effect}>{t.effect[row.rule.effect]}</td>
                 {onRemove === undefined ? null : (
                   <td role="cell" className="cell-actions">
+                    {onUnmasked === undefined || !coversReads(row.rule) ? null : row.rule.unmasked === true ? (
+                      <button
+                        type="button"
+                        disabled={disabled}
+                        aria-disabled={busy || undefined}
+                        aria-label={t.unmasked_mask_label(row.rule.target, row.rule.instance)}
+                        onClick={() => {
+                          if (!busy) onUnmasked(row, false);
+                        }}
+                      >
+                        {t.unmasked_mask}
+                      </button>
+                    ) : unmaskedAllowed ? (
+                      <button
+                        type="button"
+                        disabled={disabled}
+                        aria-disabled={busy || undefined}
+                        aria-label={t.unmasked_release_label(row.rule.target, row.rule.instance)}
+                        onClick={() => {
+                          if (!busy) onUnmasked(row, true);
+                        }}
+                      >
+                        {t.unmasked_release}
+                      </button>
+                    ) : null}
                     <button
                       type="button"
                       className="danger-quiet"

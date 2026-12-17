@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LangProvider } from '../../shared/i18n/context';
@@ -20,11 +20,12 @@ const ZED = { instance: 'work', target: 'jira_project:ZED', applies: 'write', ef
 const INSTANCES = [
   { alias: 'work', product: 'jira', base_url: 'https://jira.example.test', is_default: true, pat: 'stored', identity: null },
 ];
-const view = (user: unknown[], admin: unknown[] = [], flags: { unconfirmed_allows?: boolean; unreadable?: boolean } = {}) => ({
+const view = (user: unknown[], admin: unknown[] = [], flags: { unconfirmed_allows?: boolean; unreadable?: boolean; unmasked_allowed?: boolean } = {}) => ({
   admin: admin.map((rule, i) => ({ id: `ad${i}`, rule, instance_known: true })),
   user: user.map((rule, i) => ({ id: `u${i}`, rule, instance_known: true })),
   unconfirmed_allows: flags.unconfirmed_allows ?? false,
   unreadable: flags.unreadable ?? false,
+  unmasked_allowed: flags.unmasked_allowed ?? true,
 });
 
 function json(status: number, body: unknown): Response {
@@ -180,5 +181,66 @@ describe('RulesPage', () => {
     );
     await flush();
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(de.rules.title);
+  });
+
+  describe('unmasked allow rules (ADR 0008)', () => {
+    const OPEN = { ...ABC, target: 'jira_project:OPEN', applies: 'read_write', unmasked: true };
+    const puts = () => fetchMock.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === 'PUT');
+
+    it('warns that admins and auditors can see the unmasked rules', async () => {
+      serve(view([ABC, OPEN]));
+      render(<RulesPage />);
+      await flush();
+      expect(screen.getByRole('note', { name: T.unmasked_badge })).toBeTruthy();
+      expect(screen.getByText(T.unmasked_banner(1, true))).toBeTruthy();
+      expect(T.unmasked_banner(1, true)).toContain('Admins and auditors can see these rules.');
+    });
+
+    it('says reads are masked and hides the options when the server switch is off', async () => {
+      serve(view([OPEN], [], { unmasked_allowed: false }));
+      render(<RulesPage />);
+      await flush();
+      expect(screen.getByText(T.unmasked_banner_off(1))).toBeTruthy();
+      expect(screen.queryByRole('checkbox', { name: T.field_unmasked })).toBeNull();
+    });
+
+    it('sends acknowledged_unmasked in the PUT body only when a rule is newly unmasked', async () => {
+      serve(view([]));
+      render(<RulesPage />);
+      await flush();
+      fireEvent.change(screen.getByLabelText(T.field_key.jira), { target: { value: 'abc' } });
+      fireEvent.click(screen.getByRole('checkbox', { name: T.field_unmasked }));
+      fireEvent.click(screen.getByRole('button', { name: T.add }));
+      await flush();
+      expect(puts()).toHaveLength(0);
+      const dialog = screen.getByRole('alertdialog');
+      fireEvent.click(within(dialog).getByRole('checkbox', { name: T.unmasked_ack_server }));
+      fireEvent.click(within(dialog).getByRole('button', { name: T.unmasked_confirm }));
+      await flush();
+      expect(puts()).toHaveLength(1);
+      const [, init] = puts()[0] as [string, RequestInit];
+      expect(JSON.parse(init.body as string)).toEqual({
+        rules: [{ ...ABC, unmasked: true }],
+        acknowledged_unmasked: [{ instance: 'work', target: 'jira_project:ABC', applies: 'read' }],
+      });
+    });
+
+    it('masks reads again with a PUT that has no acknowledged_unmasked', async () => {
+      serve(view([OPEN]));
+      render(<RulesPage />);
+      await flush();
+      fireEvent.click(screen.getByRole('button', { name: T.unmasked_mask_label('jira_project:OPEN', 'work') }));
+      await flush();
+      const [, init] = puts()[0] as [string, RequestInit];
+      const { unmasked: _unmasked, ...masked } = OPEN;
+      expect(JSON.parse(init.body as string)).toEqual({ rules: [masked] });
+    });
+
+    it('maps the new refusals to their text in both languages', () => {
+      expect(rulesErrorText(en, 'rules/unmasked_unacknowledged', null)).toBe(en.errors.server['rules/unmasked_unacknowledged']);
+      expect(rulesErrorText(de, 'rules/unmasked_unacknowledged', null)).toBe(de.errors.server['rules/unmasked_unacknowledged']);
+      expect(rulesErrorText(en, 'rules/invalid', 'unmasked_disabled')).toBe(en.rules.errors.unmasked_disabled);
+      expect(rulesErrorText(de, 'rules/invalid', 'unmasked_not_allowed')).toBe(de.rules.errors.unmasked_not_allowed);
+    });
   });
 });

@@ -74,7 +74,7 @@ export const admin = {
   rules: {
     title: 'Rules for all users',
     intro:
-      'A rule set here binds every user and every agent, and a user cannot override it. You can deny a request or make a person decide every time; you cannot allow one. This list shows only the rules set here: it never shows users’ own rules or which requests a rule decided.',
+      'A rule set here binds every user and every agent, and a user cannot override it. You can deny a request or make a person decide every time; you cannot allow one. This list shows only the rules set here: it never shows which requests a rule decided. The only rules of users that admins can see are the unmasked allow rules in the section below.',
     loading: 'Loading the rules…',
     load_failed: 'The rules could not be loaded.',
     none: 'No administrator rule is set.',
@@ -95,6 +95,21 @@ export const admin = {
       role: 'Admins only.',
       failed: 'The change failed. Try again.',
     },
+  },
+  /** ADR 0008: the list of unmasked allow rules, a section of the admin page and of the auditor page. */
+  unmasked: {
+    title: 'Unmasked allow rules',
+    intro:
+      'These users chose to let agents read personal data unmasked in the projects and spaces below. The list shows that the rule exists and since when, never what it released. Opening it is recorded in your audit chain.',
+    loading: 'Loading…',
+    load_failed: 'The unmasked allow rules could not be loaded.',
+    none: 'No user has an unmasked allow rule.',
+    list_label: 'Unmasked allow rules',
+    col_user: 'User',
+    col_instance: 'Instance',
+    col_target: 'Project or space',
+    col_applies: 'Applies to',
+    col_since: 'Since',
   },
   /** The auditor page (SM-6.4, PD-257) and the banner over a user's chain. */
   auditor: {

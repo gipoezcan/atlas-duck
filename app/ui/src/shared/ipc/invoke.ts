@@ -38,6 +38,7 @@ import type {
   RestoreDone,
   RetestOutcome,
   Rule,
+  RuleKey,
   RulesView,
   RunningScriptView,
   SettingChange,
@@ -226,8 +227,12 @@ export function rulesGet(): Promise<RulesView> {
 }
 
 /** `rules_set` (M18): replaces the user's rules; answers the view after the change. */
-export function rulesSet(rules: Rule[]): Promise<RulesView> {
-  return call('rules_set', { rules }, isRulesView);
+export function rulesSet(rules: Rule[], acknowledgedUnmasked: RuleKey[] = []): Promise<RulesView> {
+  return call(
+    'rules_set',
+    acknowledgedUnmasked.length === 0 ? { rules } : { rules, acknowledged_unmasked: acknowledgedUnmasked },
+    isRulesView,
+  );
 }
 
 export function settingsGet(): Promise<SettingsGet> {

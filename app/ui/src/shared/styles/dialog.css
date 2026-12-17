@@ -23,6 +23,16 @@
 .confirm-dialog-body > p {
   margin: 0 0 var(--space-2);
 }
+.confirm-dialog-ack {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+.confirm-dialog-ack > input {
+  flex: none;
+  margin-top: 0.2em;
+}
 .confirm-dialog-actions {
   display: flex;
   flex-wrap: wrap;
