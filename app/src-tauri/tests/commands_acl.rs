@@ -6554,6 +6554,36 @@ fn rules_commands_registered_and_acl() -> TestResult {
         ),
         Err(json!({"kind": "not_ready"}))
     );
+    // ADR 0008: `acknowledged_unmasked` is optional; an unmasked rule and its key pass.
+    let key = json!({"instance": "work", "target": "jira_project:abc", "applies": "read"});
+    let mut unmasked = rule("jira_project:ABC", "allow");
+    unmasked["unmasked"] = json!(true);
+    assert_eq!(
+        invoke(
+            &settings,
+            "rules_set",
+            json!({"rules": [unmasked], "acknowledged_unmasked": [key.clone()]})
+        ),
+        Err(json!({"kind": "not_ready"}))
+    );
+    let invalid_ack = Err(json!({"kind": "invalid_argument", "field": "acknowledged_unmasked"}));
+    for ack in [
+        json!("all"),
+        json!([{"instance": "work", "target": "jira_project:bad key", "applies": "read"}]),
+        json!([{"instance": "work", "target": "jira_project:ABC", "applies": "read",
+                "effect": "allow"}]),
+        json!(vec![key; 201]),
+    ] {
+        assert_eq!(
+            invoke(
+                &settings,
+                "rules_set",
+                json!({"rules": [], "acknowledged_unmasked": ack})
+            ),
+            invalid_ack,
+            "{ack}"
+        );
+    }
     assert_eq!(invoke(&settings, "rules_get", json!({"x": 1})), payload);
     Ok(())
 }
@@ -6562,7 +6592,9 @@ fn rules_commands_registered_and_acl() -> TestResult {
 mod rules_dto {
     use atlas_duck_app_lib::commands::CommandError;
     use atlas_duck_app_lib::commands::rules::rules_set_dto;
-    use atlas_duck_core::rules::{Applies, Effect, Rule, RuleError, RulesAdminError, Target};
+    use atlas_duck_core::rules::{
+        Applies, Effect, Rule, RuleError, RuleKey, RulesAdminError, Target,
+    };
     use atlas_duck_core::testing::Harness;
 
     fn rule(key: &str) -> Rule {
@@ -6571,6 +6603,7 @@ mod rules_dto {
             target: Target::JiraProject(key.into()),
             applies: Applies::Read,
             effect: Effect::Deny,
+            unmasked: false,
         }
     }
 
@@ -6579,11 +6612,12 @@ mod rules_dto {
     async fn rules_set_dto_applies_and_maps_errors() -> Result<(), Box<dyn std::error::Error>> {
         let h = Harness::builder().jira("jira-main").start().await?;
         let admin = h.core().rules_admin();
-        let view = rules_set_dto(admin, vec![rule("ABC")]).await?;
+        let view = rules_set_dto(admin, vec![rule("ABC")], Vec::new()).await?;
         assert_eq!(view.user.len(), 1);
         assert!(view.user[0].instance_known);
+        assert!(view.unmasked_allowed, "the desktop allows unmasked rules");
         assert_eq!(
-            rules_set_dto(admin, vec![rule("ABC"), rule("ABC")]).await,
+            rules_set_dto(admin, vec![rule("ABC"), rule("ABC")], Vec::new()).await,
             Err(CommandError::Rules(RulesAdminError::Invalid(
                 RuleError::Duplicate(1)
             )))
@@ -6593,6 +6627,25 @@ mod rules_dto {
             1,
             "the refusal changed nothing"
         );
+        // ADR 0008: a newly unmasked allow rule needs its acknowledgement.
+        let open = Rule {
+            effect: Effect::Allow,
+            unmasked: true,
+            ..rule("OPEN")
+        };
+        let key = RuleKey {
+            instance: "jira-main".into(),
+            target: Target::JiraProject("OPEN".into()),
+            applies: Applies::Read,
+        };
+        assert_eq!(
+            rules_set_dto(admin, vec![open.clone()], Vec::new()).await,
+            Err(CommandError::Rules(
+                RulesAdminError::UnmaskedUnacknowledged(vec![key.clone()])
+            ))
+        );
+        let view = rules_set_dto(admin, vec![open], vec![key]).await?;
+        assert!(view.user[0].rule.unmasked);
         Ok(())
     }
 }

@@ -1025,6 +1025,7 @@ pub mod golden {
                     target: Some("jira_project:SEC".into()),
                     applies: Some(Applies::ReadWrite),
                     effect: Some(Effect::Deny),
+                    unmasked: false,
                 }),
             },
             RecentItem {
@@ -1043,6 +1044,27 @@ pub mod golden {
                     target: Some("confluence_space:DOC".into()),
                     applies: Some(Applies::Read),
                     effect: Some(Effect::Allow),
+                    unmasked: false,
+                }),
+            },
+            // ADR 0008: released by an unmasked allow rule.
+            RecentItem {
+                request_id: "req_efghijklmn0123456789".into(),
+                op_id: "jira.issue.get".into(),
+                class: "read",
+                instance_alias: "work".into(),
+                target_display: "OPEN-3".into(),
+                status: Status::Released,
+                decided_at: "2026-10-14T09:34:00.000Z".into(),
+                error_text: None,
+                needs_attention: false,
+                acknowledged: false,
+                decided_by_rule: Some(RecentRule {
+                    layer: Layer::User,
+                    target: Some("jira_project:OPEN".into()),
+                    applies: Some(Applies::ReadWrite),
+                    effect: Some(Effect::Allow),
+                    unmasked: true,
                 }),
             },
         ]

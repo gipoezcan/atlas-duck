@@ -763,3 +763,232 @@ async fn r1_f1_angle_bracketed_address_beside_macro_is_masked() -> TestResult {
     assert!(!data.contains("jane.doe@corp.example"), "{data}");
     Ok(())
 }
+
+// ADR 0008: an allow rule marked unmasked releases reads without PII masking.
+
+const ALLOW_ABC_UNMASKED: &str = r#"
+[[rules]]
+instance = "jira-main"
+target = "jira_project:ABC"
+applies = "read"
+effect = "allow"
+unmasked = true
+"#;
+
+const ALLOW_DEF: &str = r#"
+[[rules]]
+instance = "jira-main"
+target = "jira_project:DEF"
+applies = "read"
+effect = "allow"
+"#;
+
+async fn unmasked_harness(
+    pii: Option<Arc<dyn PiiDetector>>,
+    allowed: bool,
+    rules: &str,
+    hooks: Option<atlas_duck_core::TestHooks>,
+) -> Result<Harness, TestError> {
+    let b = Harness::builder()
+        .jira("jira-main")
+        .extra_config(rules)
+        .unmasked_rules(allowed);
+    let b = match pii {
+        Some(d) => b.pii(d),
+        None => b.no_pii(),
+    };
+    let b = match hooks {
+        Some(hooks) => b.hooks(hooks),
+        None => b,
+    };
+    b.start().await
+}
+
+/// The one `READ_RELEASED` of `id`.
+async fn released_record(h: &Harness, id: &str) -> Result<Value, TestError> {
+    let released = records(h, id, EventType::READ_RELEASED).await?;
+    let [r] = released.as_slice() else {
+        return Err(format!("{} READ_RELEASED records", released.len()).into());
+    };
+    Ok(r.clone())
+}
+
+async fn asserts_released_unmasked(h: &Harness, id: &str, data: &str) -> TestResult {
+    assert!(
+        data.contains("Jane Doe") && data.contains("jdoe") && !data.contains("[REDACTED]"),
+        "{data}"
+    );
+    let r = released_record(h, id).await?;
+    assert_eq!(r["pii"], json!({"skipped": "unmasked_rule"}));
+    assert_eq!(r["by_rule"]["rule"]["unmasked"], json!(true));
+    assert_eq!(r["by_rule"]["rule"]["target"], "jira_project:ABC");
+    assert_eq!(r["redaction_ops"], json!([]));
+    assert!(h.decisions().queue_get(id).is_none(), "never in the queue");
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn unmasked_rule_releases_without_a_detector() -> TestResult {
+    let h = unmasked_harness(None, true, ALLOW_ABC_UNMASKED, None).await?;
+    mount(&h, &full_issue("ABC-7")).await?;
+    let (id, env) = decided(&h).await?;
+    assert_eq!(env.status, Status::Released, "{}", env.to_json_line());
+    let data = env.data.ok_or("no data")?.to_string();
+    asserts_released_unmasked(&h, &id, &data).await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn unmasked_rule_skips_a_detector_that_would_mask() -> TestResult {
+    let pii = Arc::new(FixedPii::new(&["Jane Doe", "jdoe"]));
+    let h = unmasked_harness(Some(pii.clone()), true, ALLOW_ABC_UNMASKED, None).await?;
+    mount(&h, &full_issue("ABC-7")).await?;
+    let (id, env) = decided(&h).await?;
+    assert_eq!(env.status, Status::Released, "{}", env.to_json_line());
+    let data = env.data.ok_or("no data")?.to_string();
+    asserts_released_unmasked(&h, &id, &data).await?;
+    assert_eq!(pii.calls(), 0, "the detector is never asked");
+    Ok(())
+}
+
+/// The deployment switch off: the unmasked rule's reads are masked like any allow rule's.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn switch_off_masks_an_unmasked_rules_reads() -> TestResult {
+    let pii = Arc::new(FixedPii::new(&["Jane Doe", "jdoe"]));
+    let h = unmasked_harness(Some(pii.clone()), false, ALLOW_ABC_UNMASKED, None).await?;
+    mount(&h, &full_issue("ABC-7")).await?;
+    let (id, env) = decided(&h).await?;
+    assert_eq!(env.status, Status::Released, "{}", env.to_json_line());
+    let data = env.data.ok_or("no data")?.to_string();
+    assert!(
+        !data.contains("Jane Doe") && !data.contains("jdoe"),
+        "{data}"
+    );
+    assert!(pii.calls() >= 1);
+    let r = released_record(&h, &id).await?;
+    assert_eq!(
+        r["pii"],
+        json!({"detector": "fixed@test", "masked_texts": 2})
+    );
+    // The record still names the rule as it is (flag and all).
+    assert_eq!(r["by_rule"]["rule"]["unmasked"], json!(true));
+    Ok(())
+}
+
+/// The switch off and no detector: the read waits for a person, as for any allow rule.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn switch_off_without_a_detector_queues() -> TestResult {
+    let h = unmasked_harness(None, false, ALLOW_ABC_UNMASKED, None).await?;
+    mount(&h, &full_issue("ABC-7")).await?;
+    let id = queued(&h).await?;
+    asserts_queued_then_person_releases(&h, &id).await
+}
+
+/// `POST /rest/api/2/search` answers one page with these keys, each assigned to Jane Doe.
+async fn mount_search_keys(h: &Harness, keys: &[&str]) -> TestResult {
+    let mock = h.mock("jira-main").ok_or("no jira mock")?;
+    let issues: Vec<Value> = keys
+        .iter()
+        .enumerate()
+        .map(|(n, k)| {
+            json!({
+                "id": (10_001 + n).to_string(),
+                "key": k,
+                "self": format!("https://jira.corp.example/rest/api/2/issue/{}", 10_001 + n),
+                "fields": {
+                    "summary": format!("issue {k}"),
+                    "assignee": {"name": "jdoe", "key": "JIRAUSER1", "displayName": "Jane Doe"}
+                }
+            })
+        })
+        .collect();
+    let page = json!({
+        "startAt": 0, "maxResults": 50, "total": issues.len(), "issues": issues
+    });
+    wiremock::Mock::given(wiremock::matchers::method("POST"))
+        .and(wiremock::matchers::path(mock.path("/rest/api/2/search")))
+        .respond_with(
+            mock.response(200)
+                .set_body_raw(page.to_string(), "application/json"),
+        )
+        .mount(mock.server())
+        .await;
+    Ok(())
+}
+
+/// A list read across an unmasked and a masked project is masked; one across unmasked projects
+/// only is not.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn list_across_an_unmasked_and_a_masked_project_is_masked() -> TestResult {
+    let rules = format!("{ALLOW_ABC_UNMASKED}{ALLOW_DEF}");
+    let pii = Arc::new(FixedPii::new(&["Jane Doe", "jdoe"]));
+    let h = unmasked_harness(Some(pii.clone()), true, &rules, None).await?;
+    mount_search_keys(&h, &["ABC-1", "DEF-2"]).await?;
+    let env = h
+        .submit("jira.search", json!({"jql": "assignee = jdoe"}))
+        .await;
+    assert_eq!(env.status, Status::Pending, "{}", env.to_json_line());
+    let id = request_id(&env)?;
+    let env = h.await_(&id, 20_000).await;
+    assert_eq!(env.status, Status::Released, "{}", env.to_json_line());
+    let data = env.data.ok_or("no data")?.to_string();
+    assert!(
+        !data.contains("Jane Doe") && !data.contains("jdoe"),
+        "{data}"
+    );
+    assert!(pii.calls() >= 1);
+    let r = released_record(&h, &id).await?;
+    assert_eq!(r["pii"]["detector"], "fixed@test");
+    assert!(r["pii"].get("skipped").is_none(), "{r}");
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn list_across_unmasked_projects_only_is_unmasked() -> TestResult {
+    let pii = Arc::new(FixedPii::new(&["Jane Doe", "jdoe"]));
+    let h = unmasked_harness(Some(pii.clone()), true, ALLOW_ABC_UNMASKED, None).await?;
+    mount_search_keys(&h, &["ABC-1", "ABC-2"]).await?;
+    let env = h
+        .submit("jira.search", json!({"jql": "assignee = jdoe"}))
+        .await;
+    let id = request_id(&env)?;
+    let env = h.await_(&id, 20_000).await;
+    assert_eq!(env.status, Status::Released, "{}", env.to_json_line());
+    let data = env.data.ok_or("no data")?.to_string();
+    assert!(data.contains("Jane Doe"), "{data}");
+    assert_eq!(pii.calls(), 0);
+    let r = released_record(&h, &id).await?;
+    assert_eq!(r["pii"], json!({"skipped": "unmasked_rule"}));
+    Ok(())
+}
+
+/// The rule set changes while an unmasked release is under way: the read waits for a person
+/// instead of being released by the old set.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn rule_set_change_during_an_unmasked_release_queues() -> TestResult {
+    let pause = atlas_duck_core::Pause::new();
+    let hooks = atlas_duck_core::TestHooks {
+        pause_before_unmasked_release: Some(pause.clone()),
+        ..atlas_duck_core::TestHooks::none()
+    };
+    let h = unmasked_harness(None, true, ALLOW_ABC_UNMASKED, Some(hooks)).await?;
+    mount(&h, &full_issue("ABC-7")).await?;
+    let env = h.submit(ISSUE, json!({"key": "ABC-7"})).await;
+    let id = request_id(&env)?;
+    tokio::time::timeout(Duration::from_secs(20), pause.reached.notified())
+        .await
+        .map_err(|_| "the unmasked release never started")?;
+    // The flag is turned off in the file (an edit outside the app: the allows go off too).
+    edit_rules(&h, |t| t.replace("unmasked = true\n", "")).await?;
+    pause.release.notify_one();
+    assert!(
+        h.queued(&id, 5_000).await.is_some(),
+        "the read should wait in the queue for a person"
+    );
+    let by_rule: Vec<Value> = records(&h, &id, EventType::READ_RELEASED)
+        .await?
+        .into_iter()
+        .filter(|p| p.get("by_rule").is_some())
+        .collect();
+    assert!(by_rule.is_empty(), "released by the old set: {by_rule:?}");
+    Ok(())
+}

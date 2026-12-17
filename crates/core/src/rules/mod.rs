@@ -12,11 +12,11 @@ pub use admin::{
 };
 pub use classify::{ItemTarget, ItemsAt, OpShape, request_targets, shape_for, shape_of};
 pub(crate) use classify::{confluence_space, issue_project, jira_project};
-pub(crate) use model::effect_allowed;
 pub use model::{
-    Applies, Effect, Layer, MatchedRule, Rule, RuleError, RuleSet, Target, Verdict, rule_id,
-    validate,
+    Applies, Effect, Layer, MatchedRule, Rule, RuleError, RuleKey, RuleSet, Target, Verdict,
+    rule_id, validate,
 };
+pub(crate) use model::{effect_allowed, unmasked_allowed};
 pub(crate) use provenance::{Checked, check as check_provenance, without_user_allows};
 pub use strip::{Outcome, StripCounts, StripPlan, apply_plan, plan};
 

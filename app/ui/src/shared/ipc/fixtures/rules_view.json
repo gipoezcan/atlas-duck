@@ -13,6 +13,7 @@
       }
     ],
     "unconfirmed_allows": true,
+    "unmasked_allowed": true,
     "unreadable": false,
     "user": [
       {
@@ -34,12 +35,24 @@
           "instance": "gone",
           "target": "confluence_space:~ME"
         }
+      },
+      {
+        "id": "fe40524432c250bd",
+        "instance_known": true,
+        "rule": {
+          "applies": "read_write",
+          "effect": "allow",
+          "instance": "jira-main",
+          "target": "jira_project:OPEN",
+          "unmasked": true
+        }
       }
     ]
   },
   {
     "admin": [],
     "unconfirmed_allows": false,
+    "unmasked_allowed": false,
     "unreadable": true,
     "user": []
   }

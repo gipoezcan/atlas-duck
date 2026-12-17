@@ -392,6 +392,7 @@ impl UserRuntime {
             pats_deleted: Vec::new(),
             scripts,
             pii: deps.pii.clone(),
+            unmasked_rules: true,
         };
         let core = start_core(core_deps, &store, deps.allow_http)
             .await

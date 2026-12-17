@@ -563,6 +563,7 @@ async fn install(
         pats_deleted: Vec::new(),
         scripts: None,
         pii: None,
+        unmasked_rules: true,
     };
     let hooks = TestHooks {
         allow_http: true,
@@ -1482,6 +1483,7 @@ async fn start_fails_closed_when_the_derivation_panics() -> TestResult {
         pats_deleted: Vec::new(),
         scripts: None,
         pii: None,
+        unmasked_rules: true,
     };
     let hooks = TestHooks {
         allow_http: true,

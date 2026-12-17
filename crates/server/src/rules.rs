@@ -10,9 +10,7 @@
 //! which requests a rule decided and there are no per-rule counters.
 
 use atlas_duck_core::config::instances::MAX_ALIAS_CHARS;
-use atlas_duck_core::rules::{
-    Applies, Effect, Layer, Rule, RuleError, RuleRow, Target, rule_id, validate,
-};
+use atlas_duck_core::rules::{Applies, Effect, Layer, Rule, RuleRow, Target, rule_id, validate};
 use serde::{Deserialize, Serialize};
 
 use crate::errors::ApiError;
@@ -46,6 +44,7 @@ pub fn parse_spec(spec: RuleSpec) -> Result<Rule, ApiError> {
             .map_err(|_| ApiError::RULES_INVALID.with_reason("bad_target"))?,
         applies: spec.applies,
         effect: spec.effect,
+        unmasked: false,
     })
 }
 
@@ -111,13 +110,8 @@ pub async fn add(
     registry: &Registry,
     rule: Rule,
 ) -> Result<RuleRow, ApiError> {
-    validate(std::slice::from_ref(&rule), Layer::Admin).map_err(|e| {
-        ApiError::RULES_INVALID.with_reason(match e {
-            RuleError::BadTarget(_) => "bad_target",
-            RuleError::BadEffect { .. } => "bad_effect",
-            RuleError::Duplicate(_) => "duplicate",
-        })
-    })?;
+    validate(std::slice::from_ref(&rule), Layer::Admin)
+        .map_err(|e| ApiError::RULES_INVALID.with_reason(e.reason()))?;
     let known = aliases(store)?;
     if rule.instance.is_empty()
         || rule.instance.chars().count() > MAX_ALIAS_CHARS

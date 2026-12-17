@@ -1662,7 +1662,12 @@ async fn direct(engine: &Arc<Engine>, entry: &Arc<RequestEntry>, d: Direct) {
 
 /// What the rules decide for a built read (M18): the automatic decision, if any.
 enum Auto {
-    Release(ByRule),
+    /// `unmasked`: ADR 0008, the release skips PII masking (the switch is on and every allow
+    /// rule that released an item of the read is unmasked).
+    Release {
+        by: ByRule,
+        unmasked: bool,
+    },
     Deny(ByRule),
     /// The queue, as without rules.
     Ask,
@@ -1671,7 +1676,12 @@ enum Auto {
 impl Auto {
     /// `Allow` releases only what a person could release: a result (never an outcome or an
     /// upstream error) whose candidate is approvable. `Deny` always denies.
-    fn of(state: &ReadState, mirror_blocked: bool, rules: &RuleSet) -> Auto {
+    fn of(
+        state: &ReadState,
+        mirror_blocked: bool,
+        rules: &RuleSet,
+        unmasked_allowed: bool,
+    ) -> Auto {
         let Some(plan) = state.strip_plan.as_ref() else {
             return Auto::Ask;
         };
@@ -1679,7 +1689,10 @@ impl Auto {
         match (plan.outcome, by) {
             (Outcome::Deny, Some(by)) => Auto::Deny(by),
             (Outcome::Allow, Some(by)) if state.item == ReleaseItem::Result && !mirror_blocked => {
-                Auto::Release(by)
+                Auto::Release {
+                    by,
+                    unmasked: unmasked_allowed && plan.all_allows_unmasked,
+                }
             }
             _ => Auto::Ask,
         }
@@ -1700,7 +1713,7 @@ async fn item(
         caution,
         mirror_blocked,
     } = b;
-    let auto = Auto::of(&state, mirror_blocked, rules);
+    let auto = Auto::of(&state, mirror_blocked, rules, engine.unmasked_rules());
     // A denied result is never offered: nothing of it is cached, and until the denial lands
     // (the next step; nothing else is awaited in between) nobody can release it.
     let denied = matches!(auto, Auto::Deny(_));
@@ -1741,9 +1754,11 @@ async fn item(
     // An automatic decision that cannot be recorded leaves the item where it is: a person
     // decides it from the queue (a denied one can only be denied there).
     let decided = match auto {
-        Auto::Release(by) => crate::decision::auto_release(engine, entry, by)
-            .await
-            .is_ok(),
+        Auto::Release { by, unmasked } => {
+            crate::decision::auto_release(engine, entry, by, unmasked)
+                .await
+                .is_ok()
+        }
         Auto::Deny(by) => crate::decision::auto_deny_read(engine, entry, by)
             .await
             .is_ok(),
@@ -2521,6 +2536,7 @@ mod tests {
                 target: Target::parse(t).map_err(|e| format!("{e:?}"))?,
                 applies: Applies::Read,
                 effect,
+                unmasked: false,
             })
         };
         let rules = RuleSet {

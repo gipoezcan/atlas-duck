@@ -14,8 +14,8 @@
 
 use atlas_duck_core::config::instances::MAX_ALIAS_CHARS;
 use atlas_duck_core::rules::{
-    Applies, Effect, Layer, MAX_USER_RULES, Rule, RuleError, RuleRow, RulesAdminError, RulesView,
-    Target, rule_id, validate,
+    Applies, Effect, Layer, MAX_USER_RULES, Rule, RuleRow, RulesAdminError, RulesView, Target,
+    rule_id, validate,
 };
 use axum::Json;
 use axum::extract::{Request, State};
@@ -57,6 +57,7 @@ fn parse_rules(rules: Vec<RuleBody>) -> Result<Vec<Rule>, ApiError> {
                     .map_err(|_| ApiError::RULES_INVALID.with_reason("bad_target"))?,
                 applies: r.applies,
                 effect: r.effect,
+                unmasked: false,
             })
         })
         .collect()
@@ -96,6 +97,7 @@ pub async fn get(State(st): State<AppState>, user: SessionUser) -> Result<Respon
         ),
         unconfirmed_allows: in_force.unconfirmed_allows,
         unreadable: in_force.unreadable,
+        unmasked_allowed: in_force.unmasked_allowed,
     };
     Ok(Json(view).into_response())
 }
@@ -113,25 +115,17 @@ fn check(rules: &[Rule]) -> Result<(), ApiError> {
     {
         return Err(ApiError::RULES_INVALID.with_reason("bad_instance"));
     }
-    validate(rules, Layer::User).map_err(|e| {
-        ApiError::RULES_INVALID.with_reason(match e {
-            RuleError::BadTarget(_) => "bad_target",
-            RuleError::BadEffect { .. } => "bad_effect",
-            RuleError::Duplicate(_) => "duplicate",
-        })
-    })
+    validate(rules, Layer::User).map_err(|e| ApiError::RULES_INVALID.with_reason(e.reason()))
 }
 
 fn runtime_error(e: &RulesAdminError) -> ApiError {
     match e {
-        RulesAdminError::Invalid(RuleError::BadTarget(_)) => {
-            ApiError::RULES_INVALID.with_reason("bad_target")
+        RulesAdminError::Invalid(e) => ApiError::RULES_INVALID.with_reason(e.reason()),
+        RulesAdminError::UnmaskedUnacknowledged(_) => {
+            ApiError::RULES_INVALID.with_reason("unmasked_unacknowledged")
         }
-        RulesAdminError::Invalid(RuleError::BadEffect { .. }) => {
-            ApiError::RULES_INVALID.with_reason("bad_effect")
-        }
-        RulesAdminError::Invalid(RuleError::Duplicate(_)) => {
-            ApiError::RULES_INVALID.with_reason("duplicate")
+        RulesAdminError::UnmaskedDisabled => {
+            ApiError::RULES_INVALID.with_reason("unmasked_disabled")
         }
         RulesAdminError::BadInstance(_) => ApiError::RULES_INVALID.with_reason("bad_instance"),
         RulesAdminError::TooMany => ApiError::RULES_INVALID.with_reason("too_many"),
@@ -170,7 +164,7 @@ pub async fn put(
         st.store
             .user_rules_replace(&user_id, &rules)
             .map_err(store_err)?;
-        match rt.rules_admin().set_user_rules(rules).await {
+        match rt.rules_admin().set_user_rules(rules, Vec::new()).await {
             Ok(view) => Ok(view),
             Err(RulesAdminError::NotRecorded(e)) => {
                 tracing::warn!(event = "rules_not_recorded", error = %e);

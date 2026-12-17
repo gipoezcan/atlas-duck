@@ -250,6 +250,33 @@
   },
   {
     "error": {
+      "index": 0,
+      "kind": "invalid",
+      "reason": "unmasked_not_allowed"
+    },
+    "kind": "rules"
+  },
+  {
+    "error": {
+      "keys": [
+        {
+          "applies": "read",
+          "instance": "jira-main",
+          "target": "jira_project:ABC"
+        }
+      ],
+      "kind": "unmasked_unacknowledged"
+    },
+    "kind": "rules"
+  },
+  {
+    "error": {
+      "kind": "unmasked_disabled"
+    },
+    "kind": "rules"
+  },
+  {
+    "error": {
       "kind": "insecure_scheme"
     },
     "kind": "admin"

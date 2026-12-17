@@ -36,6 +36,10 @@ pub struct StripPlan {
     pub outcome: Outcome,
     pub matched: Vec<MatchedRule>,
     pub unclassified: u64,
+    /// ADR 0008: the outcome is `Allow` and every user allow rule that released a kept item (at
+    /// least one) is `unmasked`. A list read across a masked and an unmasked project is masked.
+    #[serde(default)]
+    pub all_allows_unmasked: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize)]
@@ -242,7 +246,16 @@ fn plan_of(outcome: Outcome, matched: Vec<MatchedRule>) -> StripPlan {
         outcome,
         matched,
         unclassified: 0,
+        all_allows_unmasked: false,
     }
+}
+
+/// A plan of one allowing rule: `Allow`, unmasked as the rule says.
+fn allow_plan(m: MatchedRule) -> StripPlan {
+    let unmasked = m.rule.unmasked;
+    let mut p = plan_of(Outcome::Allow, vec![m]);
+    p.all_allows_unmasked = unmasked;
+    p
 }
 
 fn push_rule(out: &mut Vec<MatchedRule>, m: &MatchedRule) {
@@ -296,7 +309,7 @@ pub fn plan(
                 }
                 Some(target) => match rules.verdict(instance, &target, class) {
                     Verdict::Deny(m) => return plan_of(Outcome::Deny, vec![m]),
-                    Verdict::Allow(m) => plan_of(Outcome::Allow, vec![m]),
+                    Verdict::Allow(m) => allow_plan(m),
                     Verdict::Ask(m) => plan_of(Outcome::Ask, m.into_iter().collect()),
                 },
             };
@@ -313,9 +326,18 @@ pub fn plan(
                     None => missing_container(plan_of(Outcome::Ask, Vec::new()), drop_unclassified),
                 };
             }
-            let mut p = match RuleSet::combine(requested()) {
+            let verdicts = requested();
+            let all_unmasked = verdicts
+                .iter()
+                .all(|v| matches!(v, Verdict::Allow(m) if m.rule.unmasked));
+            let mut p = match RuleSet::combine(verdicts) {
                 Verdict::Deny(m) => return plan_of(Outcome::Deny, vec![m]),
-                Verdict::Allow(m) => plan_of(Outcome::Allow, vec![m]),
+                Verdict::Allow(m) => {
+                    let mut p = plan_of(Outcome::Allow, vec![m]);
+                    // `combine` allows only with at least one verdict, all of them allows.
+                    p.all_allows_unmasked = all_unmasked;
+                    p
+                }
                 Verdict::Ask(m) => plan_of(Outcome::Ask, m.into_iter().collect()),
             };
             let Some(items) = items else {
@@ -335,6 +357,7 @@ pub fn plan(
 /// the read never auto-allows, and a script (`drop_unclassified`) is denied outright.
 fn missing_container(mut p: StripPlan, drop_unclassified: bool) -> StripPlan {
     p.unclassified = 1;
+    p.all_allows_unmasked = false;
     p.outcome = if drop_unclassified {
         Outcome::Deny
     } else {
@@ -347,6 +370,8 @@ fn plan_list(items: &[Value], it: ItemTarget, ctx: &Ctx, drop_unclassified: bool
     let mut p = plan_of(Outcome::Ask, Vec::new());
     let mut deny_rules = Vec::new();
     let mut allow_rule: Option<MatchedRule> = None;
+    // Every allow rule that released a kept item is unmasked (ADR 0008).
+    let mut allows_unmasked = true;
     let mut ask_rule: Option<MatchedRule> = None;
     let mut remaining_ask = false;
     let mut remaining = 0usize;
@@ -374,6 +399,7 @@ fn plan_list(items: &[Value], it: ItemTarget, ctx: &Ctx, drop_unclassified: bool
         remaining += 1;
         match verdict {
             Some(Verdict::Allow(m)) => {
+                allows_unmasked &= m.rule.unmasked;
                 allow_rule.get_or_insert(m);
             }
             Some(Verdict::Ask(m)) => {
@@ -390,6 +416,7 @@ fn plan_list(items: &[Value], it: ItemTarget, ctx: &Ctx, drop_unclassified: bool
         p.matched = ask_rule.into_iter().collect();
     } else if let Some(m) = allow_rule {
         p.outcome = Outcome::Allow;
+        p.all_allows_unmasked = allows_unmasked;
         p.matched.push(m);
         for d in &deny_rules {
             push_rule(&mut p.matched, d);
@@ -449,7 +476,91 @@ mod tests {
             target: Target::parse(target).unwrap_or_else(|e| panic!("{e:?}")),
             applies: Applies::Read,
             effect,
+            unmasked: false,
         }
+    }
+
+    fn unmasked_rule(target: &str) -> Rule {
+        Rule {
+            unmasked: true,
+            ..rule(target, Effect::Allow)
+        }
+    }
+
+    /// ABC allowed unmasked, DEF allowed masked, SEC denied.
+    fn mixed_rules() -> RuleSet {
+        RuleSet {
+            admin: vec![],
+            user: vec![
+                unmasked_rule("jira_project:ABC"),
+                rule("jira_project:DEF", Effect::Allow),
+                rule("jira_project:SEC", Effect::Deny),
+                unmasked_rule("confluence_space:DEV"),
+                rule("confluence_space:OPS", Effect::Allow),
+            ],
+        }
+    }
+
+    fn mixed(op: &str, params: Value, body: &Value) -> StripPlan {
+        plan(
+            op,
+            OpClass::Read,
+            INST,
+            &params,
+            body,
+            &mixed_rules(),
+            false,
+        )
+    }
+
+    #[test]
+    fn unmasked_only_when_every_allow_that_released_an_item_is_unmasked() {
+        let search = |keys: &[&str]| {
+            let issues: Vec<Value> = keys.iter().map(|k| issue(k)).collect();
+            mixed("jira.search", json!({}), &json!({"issues": issues}))
+        };
+        let p = search(&["ABC-1", "ABC-2"]);
+        assert_eq!(p.outcome, Outcome::Allow);
+        assert!(p.all_allows_unmasked);
+        // A denied item is dropped; it released nothing.
+        let p = search(&["ABC-1", "SEC-2"]);
+        assert_eq!(p.outcome, Outcome::Allow);
+        assert!(p.all_allows_unmasked);
+        // One masked project among the kept items masks the whole read.
+        let p = search(&["ABC-1", "DEF-2"]);
+        assert_eq!(p.outcome, Outcome::Allow);
+        assert!(!p.all_allows_unmasked);
+        let p = search(&["DEF-2", "ABC-1"]);
+        assert!(!p.all_allows_unmasked);
+        // Nothing left but denied items: no allow released anything.
+        let p = search(&["SEC-1"]);
+        assert_eq!(p.outcome, Outcome::Allow);
+        assert!(!p.all_allows_unmasked);
+        // Not allowed at all.
+        let p = search(&["ABC-1", "ZZZ-2"]);
+        assert_eq!(p.outcome, Outcome::Ask);
+        assert!(!p.all_allows_unmasked);
+    }
+
+    #[test]
+    fn unmasked_single_item_and_requested_spaces() {
+        let get = |key: &str| mixed("jira.issue.get", json!({"key": key}), &issue(key));
+        assert!(get("ABC-1").all_allows_unmasked);
+        assert!(!get("DEF-1").all_allows_unmasked);
+        assert!(!get("SEC-1").all_allows_unmasked);
+        let find = |space: &str| {
+            mixed(
+                "confluence.page.find",
+                json!({"space": space, "title": "t"}),
+                &json!({"results": [], "size": 0}),
+            )
+        };
+        let p = find("dev");
+        assert_eq!(p.outcome, Outcome::Allow);
+        assert!(p.all_allows_unmasked);
+        let p = find("ops");
+        assert_eq!(p.outcome, Outcome::Allow);
+        assert!(!p.all_allows_unmasked);
     }
 
     fn rules() -> RuleSet {

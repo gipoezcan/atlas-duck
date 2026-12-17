@@ -54,7 +54,8 @@ use atlas_duck_core::engine::write::CONFLICT_DENY_PREFILL;
 use atlas_duck_core::payloads::InvalidReason;
 use atlas_duck_core::redact::{BlockReason, DropScope, RedactionPreset};
 use atlas_duck_core::rules::{
-    Applies, Effect, Layer, Rule, RuleError, RuleRow, RulesAdminError, RulesView, Target, rule_id,
+    Applies, Effect, Layer, Rule, RuleError, RuleKey, RuleRow, RulesAdminError, RulesView, Target,
+    rule_id,
 };
 use atlas_duck_core::running::{KillAnswer as CoreKillAnswer, RunningScriptView};
 use atlas_duck_core::validate::ValidationError;
@@ -84,6 +85,7 @@ const REQ: &str = "req_0123456789abcdefghij";
 const REQ_2: &str = "req_abcdefghij0123456789";
 const REQ_3: &str = "req_klmnopqrst0123456789";
 const REQ_4: &str = "req_uvwxyzabcd0123456789";
+const REQ_5: &str = "req_efghijklmn0123456789";
 
 fn rev() -> CandidateRev {
     CandidateRev {
@@ -723,6 +725,14 @@ fn command_errors() -> Vec<CommandError> {
         CommandError::Rules(RulesAdminError::Write),
         CommandError::Rules(RulesAdminError::NotRecorded(AuditError::StorageLow)),
         CommandError::Rules(RulesAdminError::Unreadable),
+        // ADR 0008: unmasked allow rules.
+        CommandError::Rules(RulesAdminError::Invalid(RuleError::UnmaskedNotAllowed(0))),
+        CommandError::Rules(RulesAdminError::UnmaskedUnacknowledged(vec![RuleKey {
+            instance: "jira-main".into(),
+            target: Target::JiraProject("ABC".into()),
+            applies: Applies::Read,
+        }])),
+        CommandError::Rules(RulesAdminError::UnmaskedDisabled),
         CommandError::Admin(AdminError::InsecureScheme),
         CommandError::Admin(AdminError::Unconfirmed),
         // M10 T36 (L217): the kinds `add` used to report as `audit`.
@@ -1156,6 +1166,7 @@ fn recent_items() -> Vec<RecentItem> {
                 target: Some("jira_project:SEC".into()),
                 applies: Some(Applies::ReadWrite),
                 effect: Some(Effect::Deny),
+                unmasked: false,
             }),
         },
         RecentItem {
@@ -1174,6 +1185,27 @@ fn recent_items() -> Vec<RecentItem> {
                 target: Some("confluence_space:DOC".into()),
                 applies: Some(Applies::Read),
                 effect: Some(Effect::Allow),
+                unmasked: false,
+            }),
+        },
+        // ADR 0008: released by an unmasked allow rule (the record skipped PII masking).
+        RecentItem {
+            request_id: REQ_5.into(),
+            op_id: "jira.issue.get".into(),
+            class: "read",
+            instance_alias: "work".into(),
+            target_display: "OPEN-3".into(),
+            status: Status::Released,
+            decided_at: "2026-10-14T09:34:00.000Z".into(),
+            error_text: None,
+            needs_attention: false,
+            acknowledged: false,
+            decided_by_rule: Some(RecentRule {
+                layer: Layer::User,
+                target: Some("jira_project:OPEN".into()),
+                applies: Some(Applies::ReadWrite),
+                effect: Some(Effect::Allow),
+                unmasked: true,
             }),
         },
     ]
@@ -1628,20 +1660,24 @@ fn prune_reports() -> Vec<PruneReport> {
 }
 
 /// `rules_get` / `rules_set` (M18 T13): a view with a known and an unknown instance, an admin
-/// rule, and the empty view.
+/// rule and an unmasked allow rule (ADR 0008), and the empty view (unmasked rules not allowed).
 fn rules_views() -> Vec<RulesView> {
-    let row = |instance: &str, target: Target, applies, effect, known| {
+    let flagged = |instance: &str, target: Target, applies, effect, known, unmasked| {
         let rule = Rule {
             instance: instance.into(),
             target,
             applies,
             effect,
+            unmasked,
         };
         RuleRow {
             id: rule_id(&rule),
             rule,
             instance_known: known,
         }
+    };
+    let row = |instance: &str, target: Target, applies, effect, known| {
+        flagged(instance, target, applies, effect, known, false)
     };
     vec![
         RulesView {
@@ -1667,15 +1703,25 @@ fn rules_views() -> Vec<RulesView> {
                     Effect::Deny,
                     false,
                 ),
+                flagged(
+                    "jira-main",
+                    Target::JiraProject("OPEN".into()),
+                    Applies::ReadWrite,
+                    Effect::Allow,
+                    true,
+                    true,
+                ),
             ],
             unconfirmed_allows: true,
             unreadable: false,
+            unmasked_allowed: true,
         },
         RulesView {
             admin: vec![],
             user: vec![],
             unconfirmed_allows: false,
             unreadable: true,
+            unmasked_allowed: false,
         },
     ]
 }

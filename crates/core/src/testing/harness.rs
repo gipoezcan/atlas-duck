@@ -117,6 +117,8 @@ pub struct HarnessBuilder {
     scripts: Option<Arc<dyn ScriptRunner>>,
     /// ADR 0006: `NoPii` unless a test sets another (or none).
     pii: Option<crate::pii::PiiClient>,
+    /// ADR 0008: `CoreDeps.unmasked_rules`, `true` (the desktop) unless a test turns it off.
+    unmasked_rules: bool,
     pats_deleted: Vec<String>,
     app_start_extra: Map<String, Value>,
     live: LiveState,
@@ -315,6 +317,13 @@ impl HarnessBuilder {
         self
     }
 
+    /// ADR 0008: the deployment switch (`CoreDeps.unmasked_rules`); `false` is a server that
+    /// does not allow unmasked allow rules. Kept across `restart`.
+    pub fn unmasked_rules(mut self, allowed: bool) -> Self {
+        self.unmasked_rules = allowed;
+        self
+    }
+
     /// `CoreDeps.pats_deleted` of the first start (a restore or recovery deleted these PATs).
     pub fn pats_deleted(mut self, ids: Vec<String>) -> Self {
         self.pats_deleted = ids;
@@ -451,6 +460,7 @@ impl HarnessBuilder {
             pats_deleted: self.pats_deleted,
             scripts: self.scripts.clone(),
             pii: self.pii.clone(),
+            unmasked_rules: self.unmasked_rules,
         };
         // Raw servers answer scripted connections in order: no background fill may take one.
         let at_raw = self
@@ -493,6 +503,7 @@ impl HarnessBuilder {
             timeouts: self.timeouts,
             scripts: self.scripts,
             pii: self.pii,
+            unmasked_rules: self.unmasked_rules,
             _config_dir: config_dir,
             store,
         };
@@ -649,6 +660,7 @@ pub struct Harness {
     timeouts: Option<Timeouts>,
     scripts: Option<Arc<dyn ScriptRunner>>,
     pii: Option<crate::pii::PiiClient>,
+    unmasked_rules: bool,
     _config_dir: TempDir,
     /// Last: the core lets go of the store before the temp dir goes.
     store: TempStore,
@@ -675,6 +687,7 @@ impl Harness {
             pii: Some(crate::pii::PiiClient::new(Arc::new(
                 crate::testing::pii::NoPii::default(),
             ))),
+            unmasked_rules: true,
             pats_deleted: Vec::new(),
             app_start_extra: Map::new(),
             live: LiveState::Off,
@@ -737,6 +750,7 @@ impl Harness {
             pats_deleted: Vec::new(),
             scripts: self.scripts.clone(),
             pii: self.pii.clone(),
+            unmasked_rules: self.unmasked_rules,
         };
         let core = Core::start_with_port(deps, self.port.clone(), self.hooks.clone()).await?;
         self.handler = CapturingHandler::wrap(core.handler(), self.capture.clone());
@@ -1216,6 +1230,7 @@ impl Harness {
             target: Target::JiraProject("TEST".into()),
             applies: Applies::Write,
             effect: Effect::Allow,
+            unmasked: false,
         };
         let by = ByRule::from_matched(
             &MatchedRule {

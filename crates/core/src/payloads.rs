@@ -802,6 +802,15 @@ pub fn read_fetched(
     event(ctx, EventType::READ_FETCHED, Value::Object(m))
 }
 
+/// ADR 0008: `READ_RELEASED.pii.skipped` of a release by an unmasked allow rule.
+pub const PII_SKIPPED_UNMASKED_RULE: &str = "unmasked_rule";
+
+/// `READ_RELEASED.pii` of a release by an unmasked allow rule: `{"skipped": "unmasked_rule"}`, in
+/// place of `{detector, masked_texts}`.
+pub fn pii_skipped_unmasked() -> Value {
+    json!({ "skipped": PII_SKIPPED_UNMASKED_RULE })
+}
+
 /// What a rule contributed to a read's decision, for its `READ_RELEASED` / `READ_DENIED`:
 /// the rule behind an automatic decision (`by_rule`) and the ids the rule set removed from the
 /// result (`rule_drops`, `{"items": [..], "refs": [..]}`). Audit-only: the agent sees neither.
@@ -809,7 +818,8 @@ pub fn read_fetched(
 pub struct RuleNote<'a> {
     pub by_rule: Option<&'a ByRule>,
     pub rule_drops: Option<&'a Value>,
-    /// ADR 0006: the PII masking a rule's release went through (`{"detector", "masked_texts"}`).
+    /// ADR 0006: the PII masking a rule's release went through (`{"detector", "masked_texts"}`),
+    /// or ADR 0008's `{"skipped": "unmasked_rule"}` ([`pii_skipped_unmasked`]).
     pub pii: Option<&'a Value>,
 }
 
@@ -1614,6 +1624,11 @@ impl ConfigSource {
         }
     }
 }
+
+/// ADR 0008: the `CONFIG_CHANGED {key: "rules", source: "app"}` payload key listing the rules
+/// (`RuleKey` wire form) whose newly-on `unmasked` flag the change acknowledged; beside `new`,
+/// never inside it, and omitted when empty.
+pub const KEY_ACKNOWLEDGED_UNMASKED: &str = "acknowledged_unmasked";
 
 /// `CONFIG_CHANGED {source, key, old, new, applied}` for the keys `core` owns (effective
 /// proxies, instances, "Prepare for removal"). Policy keys (`instance.<id>.origin` and the
