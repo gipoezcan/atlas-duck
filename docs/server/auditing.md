@@ -26,6 +26,26 @@ own chain and in the server's anchor chain, with the action (`list_users`, `quer
 503 `audit/read_not_recorded` and returns nothing. Reading a chain does not start the target's
 runtime and writes nothing into the target's chain; an export does (`EXPORT`).
 
+## Unmasked allow rules
+
+Admins and auditors can list which users have an unmasked allow rule (ADR 0008):
+`GET /api/admin/unmasked-rules` and `GET /api/auditor/unmasked-rules` answer
+`{rules: [{username, display_name, instance, target, applies, since}]}` (`since` in RFC 3339 UTC)
+for users that are not deactivated, and nothing else about their rules or releases. The admin CLI's
+`rules unmasked` lists the same rows.
+
+Each listing is recorded before it is answered, in two places: the chain event
+`UNMASKED_RULES_LISTED` with `{role, count}` (`role` is `admin` or `auditor`) in the viewer's own
+chain, and the anchor chain's operational log kind `unmasked_rules_listed` with
+`{viewer_user_id, role}`. If either cannot be written the request fails with 503
+`audit/read_not_recorded` and returns no data. A listing through the CLI, which has no user
+identity, writes only the anchor row (viewer `cli`). Reading the list does not touch the chain of
+any listed user.
+
+The rule itself is recorded in its owner's chain: the `CONFIG_CHANGED` record of the change (key
+`rules`) carries `acknowledged_unmasked`, the rule keys `{instance, target, applies}` the user
+acknowledged, and `READ_RELEASED` of an unmasked release carries `pii` = `{"skipped":"unmasked_rule"}`.
+
 ## Exports
 
 Users export their own chain, auditors any user's chain:

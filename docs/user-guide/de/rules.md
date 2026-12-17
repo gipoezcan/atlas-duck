@@ -84,7 +84,7 @@ Eine Anfrage, die ein abgelehntes Projekt oder einen abgelehnten Bereich nennt (
 
 ## Personenbezogene Daten bei automatischer Freigabe {#pii}
 
-Gibt eine Regel einen Lesezugriff frei, sieht ihn niemand an. atlas-duck schickt den Text des Ergebnisses deshalb zuerst an die Erkennung für personenbezogene Daten der Organisation (duck-detective) und schwärzt, was sie findet: Namen, E-Mail-Adressen, Telefonnummern, Benutzernamen, Postanschriften, IP-Adressen, Konto- und Kartennummern, Ausweisnummern und Geheimnisse wie Passwörter oder API-Schlüssel. Jeder gefundene Text wird überall im Ergebnis durch `[REDACTED]` ersetzt, und ein Link, der ihn enthält, wird als Ganzes ersetzt. Manche Texte werden nie geschwärzt, weil sie keine personenbezogenen Daten sind, auch wenn die Erkennung sie meldet: Jira-Vorgangsschlüssel, der Schlüssel des Projekts oder Bereichs der Regel selbst, genau so, wie er gespeichert ist, in Großbuchstaben (kein persönlicher Bereich; `Max` oder `max` zum Schlüssel `MAX` wird weiter geschwärzt, weil es ein Name sein kann), Versionsnummern wie `29.5.0` (aber keine, die sich auch als Datum lesen, etwa `18.2.13`, `12.31.85` oder `85.12.31`), Ziffern, die die ID eines Eintrags im Ergebnis sind, Typwerte aus einem Wort wie `page` und die Namen, die Confluence im Speicherformat einer Seite für ihre Makros, Makroparameter und Emoticons verwendet (etwa `expand`, `title` oder `smile`), ihre Schemaversionen und die IDs, die Confluence für Makros und andere Elemente erzeugt. Das Markup des Speicherformats selbst geht nicht an die Erkennung, nur der Text der Seite und die Attribute, die jemanden nennen können, etwa der Benutzerschlüssel einer Erwähnung oder das Ziel eines Links.
+Gibt eine Regel einen Lesezugriff frei, sieht ihn niemand an. Wenn Sie nicht festgelegt haben, dass eine Regel ohne Maskierung freigibt (siehe [Lesezugriffe ohne Maskierung freigeben](rules#unmasked)), schickt atlas-duck deshalb den Text des Ergebnisses zuerst an die Erkennung für personenbezogene Daten der Organisation (duck-detective) und schwärzt, was sie findet: Namen, E-Mail-Adressen, Telefonnummern, Benutzernamen, Postanschriften, IP-Adressen, Konto- und Kartennummern, Ausweisnummern und Geheimnisse wie Passwörter oder API-Schlüssel. Jeder gefundene Text wird überall im Ergebnis durch `[REDACTED]` ersetzt, und ein Link, der ihn enthält, wird als Ganzes ersetzt. Manche Texte werden nie geschwärzt, weil sie keine personenbezogenen Daten sind, auch wenn die Erkennung sie meldet: Jira-Vorgangsschlüssel, der Schlüssel des Projekts oder Bereichs der Regel selbst, genau so, wie er gespeichert ist, in Großbuchstaben (kein persönlicher Bereich; `Max` oder `max` zum Schlüssel `MAX` wird weiter geschwärzt, weil es ein Name sein kann), Versionsnummern wie `29.5.0` (aber keine, die sich auch als Datum lesen, etwa `18.2.13`, `12.31.85` oder `85.12.31`), Ziffern, die die ID eines Eintrags im Ergebnis sind, Typwerte aus einem Wort wie `page` und die Namen, die Confluence im Speicherformat einer Seite für ihre Makros, Makroparameter und Emoticons verwendet (etwa `expand`, `title` oder `smile`), ihre Schemaversionen und die IDs, die Confluence für Makros und andere Elemente erzeugt. Das Markup des Speicherformats selbst geht nicht an die Erkennung, nur der Text der Seite und die Attribute, die jemanden nennen können, etwa der Benutzerschlüssel einer Erwähnung oder das Ziel eines Links.
 
 - Die Erkennung läuft im Netz der Organisation und behält nichts von dem, was sie erhält.
 - Die Schwärzungen werden mit der Freigabe in Ihrer Audit-Kette festgehalten, wie Schwärzungen, die Sie selbst setzen, zusammen mit Name und Version der Erkennung.
@@ -95,6 +95,8 @@ Kann atlas-duck ein Ergebnis nicht schwärzen, gibt die Regel es nicht frei. Der
 Die Erkennung ist ein Modell und kann sich in beide Richtungen irren. Sie kann personenbezogene Daten übersehen, und sie kann Wörter schwärzen, die keine sind, etwa Produkt- oder Teamnamen, die wie Personennamen aussehen. Eine Regel zum Erlauben heißt also weiterhin, dass Sie Agenten dieses Projekt oder diesen Bereich anvertrauen; die Schwärzung verringert, was bei ihnen ankommt.
 
 Der Agent sieht die Schwärzung in `meta.redactions.spans_masked`, wie bei Schwärzungen, die Sie setzen.
+
+Die Schwärzung gilt standardmäßig für jede Regel zum Erlauben. Für eine einzelne Regel zum Erlauben können Sie sie abschalten, siehe den nächsten Abschnitt.
 
 ::: desktop
 
@@ -108,15 +110,59 @@ Die Erkennung legen die Betreiber des Servers fest. Solange sie nicht erreichbar
 
 :::
 
+## Lesezugriffe ohne Maskierung freigeben {#unmasked}
+
+Manche Projekte und Bereiche enthalten nichts, was sich zu schwärzen lohnt, oder der Agent braucht die Namen darin (wer welchem Vorgang zugewiesen ist, wer welche Seite geschrieben hat). Dort nimmt die Schwärzung dem Agenten nur weg, was er sehen soll. Für einen solchen Ort können Sie eine Regel zum Erlauben als **unmaskiert** festlegen: Die Lesezugriffe, die sie freigibt, gehen nicht an die Erkennung für personenbezogene Daten und werden unverändert weitergegeben.
+
+- **Nur Lesezugriffe.** Die Option gibt es für Regeln zum Erlauben, die für „Lesen“ oder „Lesen und Schreiben“ gelten. Bei einer Regel für Lesen und Schreiben ändert sie nur die Leseseite; Schreibvorgänge schwärzt eine Regel ohnehin nie.
+- **Welche Regeln.** Nur Ihre eigenen Regeln zum Erlauben. Eine unmaskierte Regel gilt wie jede Regel für ein Projekt oder einen Bereich auf einer Instanz. Eine Einstellung für alle Projekte auf einmal gibt es nicht.
+- **Alles andere bleibt.** Eine Regel eines Administrators zum Ablehnen oder für „Immer fragen“ gewinnt weiterhin gegen Ihre Regel zum Erlauben (siehe [Welche Regel gewinnt](rules#precedence)). Abgelehnte Einträge werden weiter entfernt, und ein Lesezugriff mit Einträgen, die sich nicht zuordnen lassen, wartet weiter auf Sie. Das Endergebnis eines Skripts wartet weiter immer auf Ihre Freigabe.
+- **Eine Liste über mehrere Projekte.** Ein Lesezugriff über mehrere Projekte oder Bereiche wird nur dann unmaskiert freigegeben, wenn jede Regel, die einen seiner Einträge freigegeben hat, unmaskiert ist. Ist eine davon maskiert, wird das ganze Ergebnis geschwärzt.
+- **Kein Warten auf die Erkennung.** Die Erkennung wird nicht gefragt. Eine solche Freigabe wartet daher nicht mehr, wenn die Erkennung nicht erreichbar oder nicht eingerichtet ist.
+
+**Einschalten.** Haken Sie im Formular für eine neue Regel „Ohne Maskierung freigeben“ an. Das Kästchen erscheint nur bei der Wirkung „Erlauben“ mit „Lesen“ oder „Lesen und Schreiben“. Beim Hinzufügen öffnet sich eine Warnung. Sie müssen eine Bestätigung ankreuzen, bevor Sie fortfahren können:
+
+::: desktop
+
+„Mir ist bewusst, dass personenbezogene Daten (Namen, Benutzernamen, E-Mail-Adressen und alles andere in diesem Projekt oder Bereich) ungeschwärzt bei Agents ankommen.“
+
+:::
+
+::: server
+
+„Mir ist bewusst, dass personenbezogene Daten (Namen, Benutzernamen, E-Mail-Adressen und alles andere in diesem Projekt oder Bereich) ungeschwärzt bei Agents ankommen und dass Administratoren und Auditoren diese Regel sehen können.“
+
+:::
+
+Bei einer Regel, die Sie schon haben, wählen Sie in ihrer Zeile „Ohne Maskierung freigeben…“; es öffnet sich dieselbe Warnung. „Wieder maskieren“ in der Zeile schaltet die Maskierung wieder ein und braucht keine Warnung. Bleibt eine Regel unmaskiert, brauchen Sie keine neue Bestätigung, wenn Sie andere Regeln ändern. Ihre Zustimmung steht in der Konfigurationsänderung (Schlüssel `rules`) in Ihrem Audit-Protokoll.
+
+**Was das bedeutet.** Der Agent erhält die personenbezogenen Daten, die das Projekt oder der Bereich enthält: Namen, Benutzernamen, E-Mail-Adressen und alles, was der Inhalt sonst noch hergibt. Ist ein Lesezugriff einmal freigegeben, lässt sich das nicht zurücknehmen. Ihr Audit-Protokoll zeigt später, welche Lesezugriffe unmaskiert hinausgingen: Der Datensatz der Freigabe sagt, dass die Schwärzung übersprungen wurde, und nennt die Regel. Eine Regel läuft nicht ab; sie bleibt unmaskiert, bis Sie sie ändern.
+
+**Was Sie sehen.** Eine unmaskierte Regel trägt die Markierung „Unmaskiert“, und die Seite „Regeln“ zeigt ein Banner, solange Sie eine haben. Im Verlauf erscheint ein so freigegebener Lesezugriff als „Durch Regel freigegeben (unmaskiert)“, siehe [Wo Sie Entscheidungen sehen](rules#history).
+
+::: desktop
+
+**Änderungen an der Datei.** Die Option ist Teil der Regel in `config.toml` und wird deshalb wie jede andere Regel zum Erlauben geschützt (siehe [Regeln, die außerhalb von atlas-duck geschrieben wurden](rules#outside-edits)). Ändert ein Programm, darunter ein Agent, die Datei und setzt `unmasked = true`, bleiben alle Ihre Regeln zum Erlauben ausgeschaltet, bis Sie die Liste auf der Seite „Regeln“ bestätigen.
+
+:::
+
+::: server
+
+**Wer es sehen kann.** Administratoren und Auditoren sehen, dass die Regel existiert: Ihren Benutzernamen, die Instanz, das Projekt oder den Bereich, wofür die Regel gilt und seit wann sie unmaskiert ist. Andere Regeln von Ihnen sehen sie nicht, und nie, was die Regel freigegeben hat. Jedes Mal, wenn sie die Liste öffnen, wird die Ansicht in ihrer eigenen Audit-Kette und in der Ankerkette des Servers festgehalten, siehe [Unmaskierte Regeln zum Erlauben](admin#unmasked-rules). Administratoren können Ihre Regeln nicht ändern. Wollen sie Lesezugriffe auf ein Projekt oder einen Bereich unterbinden, legen sie eine Administrator-Regel zum Ablehnen oder für „Immer fragen“ fest, die gegen Ihre Regel zum Erlauben gewinnt. Deaktivierte Benutzer stehen nicht in der Liste.
+
+**Die Organisation kann die Funktion abschalten.** Solange Ihr Betreiber unmaskierte Regeln zum Erlauben ausgeschaltet hat, behält die Regel ihre Markierung, ihre Lesezugriffe werden aber wie bei jeder Regel zum Erlauben geschwärzt. Die Seite „Regeln“ sagt, dass der Server keine unmaskierten Regeln zulässt, die Markierung sagt es ebenfalls, und für weitere Regeln können Sie die Option nicht einschalten. Schaltet der Betreiber die Funktion wieder ein, ist Ihre Regel wieder unmaskiert, ohne dass Sie noch einmal gefragt werden.
+
+:::
+
 ## Was der Agent sieht {#agent-view}
 
-- Wenn eine Regel genehmigt oder freigibt, erhält der Agent dieselbe Antwort wie nach Ihrer eigenen Entscheidung, nur sind personenbezogene Daten in einem freigegebenen Lesezugriff geschwärzt (siehe [Personenbezogene Daten bei automatischer Freigabe](rules#pii)).
+- Wenn eine Regel genehmigt oder freigibt, erhält der Agent dieselbe Antwort wie nach Ihrer eigenen Entscheidung, nur sind personenbezogene Daten in einem freigegebenen Lesezugriff geschwärzt, außer die Regel ist unmaskiert (siehe [Personenbezogene Daten bei automatischer Freigabe](rules#pii) und [Lesezugriffe ohne Maskierung freigeben](rules#unmasked)).
 - Wenn eine Regel ablehnt, erhält der Agent `denied_by_rule` (Exit 3, nicht wiederholbar). In `details.layer` steht, ob die Regel von einem Administrator (`admin`) oder von Ihnen (`user`) stammt. Die Liste der Regeln und die passende Regel sieht der Agent nie. Der Agent soll Ihnen sagen, dass eine Regel die Anfrage blockiert hat, und nicht versuchen, sie zu umgehen.
 - Ein Lesezugriff mit entfernten Einträgen sagt das in seinen `meta`-Angaben: `meta.rule_drops` enthält Zahlen, nicht die Einträge.
 
 ## Wo Sie Entscheidungen sehen {#history}
 
-Bei den Freigaben zeigt „Zuletzt entschieden (24 Std.)“, was eine Regel entschieden hat: „Durch Regel genehmigt“, „Durch Regel freigegeben“ oder „Durch Regel abgelehnt“, mit der Regel, zum Beispiel „Regel: confluence_space:DOC (Lesen, Sie)“. Das letzte Wort nennt, wessen Regel es war: Ihre („Sie“) oder die eines Administrators („Admin“).
+Bei den Freigaben zeigt „Zuletzt entschieden (24 Std.)“, was eine Regel entschieden hat: „Durch Regel genehmigt“, „Durch Regel freigegeben“ oder „Durch Regel abgelehnt“, mit der Regel, zum Beispiel „Regel: confluence_space:DOC (Lesen, Sie)“. Das letzte Wort nennt, wessen Regel es war: Ihre („Sie“) oder die eines Administrators („Admin“). Ein Lesezugriff, den eine unmaskierte Regel freigegeben hat, erscheint als „Durch Regel freigegeben (unmaskiert)“. Ein Lesezugriff, den eine unmaskierte Regel freigegeben hätte, der aber geschwärzt wurde, weil die Organisation die Funktion abgeschaltet hat, erscheint als „Durch Regel freigegeben“.
 
 Im Audit-Protokoll ist eine automatische Entscheidung ein Eintrag wie eine manuelle, vermerkt aber, dass keine Person ihn angesehen hat, und nennt die entscheidende Regel. Zwei weitere Arten von Einträgen gehören zu den Regeln:
 

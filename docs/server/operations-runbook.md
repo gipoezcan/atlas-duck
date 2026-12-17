@@ -51,6 +51,16 @@ Admin rules (`rules list|add|remove`, or the admin page) deny a Jira project or 
 - **Instances.** Removing an instance keeps its admin rules (shown as unknown instance, removable by id); adding an instance with the same alias revives them.
 - **Errors.** `rules/invalid` (bad key, `allow`, unknown instance), `rules/duplicate`, `rules/not_found`. `rules/uncertain` means the change is saved but some running sessions could not confirm it; they apply it at their next start, and the list is read again. See the [error reference](../user-guide/en/error-reference.md).
 
+## Unmasked allow rules
+
+A user may mark one of their allow rules as unmasked: the reads it releases skip the PII detector (ADR 0008). The flag and the time it was turned on are kept in the server store (`user_rules.unmasked`, `unmasked_since`) with the rest of the user's rules.
+
+- **The switch.** `ATLAS_DUCK_UNMASKED_RULES` (chart `rules.unmaskedAllowed`, default `true` / `enabled`) turns the feature off for the whole server. While it is `disabled`, the flag stays in each user's rules but their reads are masked like any allow rule's, the Rules page says the server does not allow unmasked rules, and a save that newly sets the flag is refused (`rules/invalid`, reason `unmasked_disabled`). Switching back on restores the rules without asking the users again. Changing the switch needs a restart (an env change), nothing else.
+- **Who is using it.** `rules unmasked` in the admin CLI lists every unmasked allow rule of users who are not deactivated: user, instance, project or space, applies, since. The admin page ("Unmasked allow rules") and the auditor page show the same list. They never show what a rule released; that is in the user's own chain (`READ_RELEASED` with `pii` = `{"skipped":"unmasked_rule"}`).
+- **Every listing is recorded.** In the viewer's chain as `UNMASKED_RULES_LISTED` and in the anchor chain as the operational kind `unmasked_rules_listed` ([auditing.md](auditing.md)). If recording fails the request fails with 503 `audit/read_not_recorded` and returns nothing. The CLI has no user identity, so its listing writes only the anchor row, with viewer `cli`.
+- **Stopping a rule.** You cannot change a user's rule. Set an admin deny or always-ask rule on the project or space (`rules add`), or switch the feature off.
+- **Errors.** `rules/unmasked_unacknowledged` (400): a save turned the flag on without the user's acknowledgement for that rule. See the [error reference](../user-guide/en/error-reference.md).
+
 ## PII detector
 
 A read a user's allow rule releases is masked for personal data first (ADR 0006): the server sends the result's text to the PII detector at `ATLAS_DUCK_PII_URL` (chart value `pii.url`, default `https://duck-detective.dux.intern.gipmbh.de`) and masks every text it reports. The detector is reached over HTTPS (egress 443, already open in the network policy) and trusted through the OS roots plus the org CA bundle.

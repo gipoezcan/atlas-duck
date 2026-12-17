@@ -84,7 +84,7 @@ A request that names a denied project or space (for example an issue key or a sp
 
 ## Personal data in automatic releases {#pii}
 
-When a rule releases a read, no person looks at it. atlas-duck therefore first sends the text of the result to the organisation's personal data detector (duck-detective) and masks what it finds: names, email addresses, phone numbers, usernames, postal addresses, IP addresses, bank and card numbers, identity numbers and secrets such as passwords or API keys. Each text it finds is replaced by `[REDACTED]` everywhere in the result, and a link that contains one is replaced whole. Some texts are never masked, because they are not personal data even when the detector reports them: Jira issue keys, the key of the rule's own project or space exactly as stored, in upper case (not a personal space; `Max` or `max` for the key `MAX` is still masked, since it can be a name), version numbers such as `29.5.0` (but not ones that also read as a date, such as `18.2.13`, `12.31.85` or `85.12.31`), digits that are the id of an item in the result, one-word type values such as `page`, and the names Confluence uses in a page's storage format for its macros, macro parameters and emoticons (such as `expand`, `title` or `smile`), its schema versions and the ids it generates for macros and other elements. The storage format's markup itself is not sent to the detector, only the page's text and the attributes that can name someone, such as the user key of a mention or the target of a link.
+When a rule releases a read, no person looks at it. Unless you have let a rule release unmasked (see [Release reads without masking](rules#unmasked)), atlas-duck therefore first sends the text of the result to the organisation's personal data detector (duck-detective) and masks what it finds: names, email addresses, phone numbers, usernames, postal addresses, IP addresses, bank and card numbers, identity numbers and secrets such as passwords or API keys. Each text it finds is replaced by `[REDACTED]` everywhere in the result, and a link that contains one is replaced whole. Some texts are never masked, because they are not personal data even when the detector reports them: Jira issue keys, the key of the rule's own project or space exactly as stored, in upper case (not a personal space; `Max` or `max` for the key `MAX` is still masked, since it can be a name), version numbers such as `29.5.0` (but not ones that also read as a date, such as `18.2.13`, `12.31.85` or `85.12.31`), digits that are the id of an item in the result, one-word type values such as `page`, and the names Confluence uses in a page's storage format for its macros, macro parameters and emoticons (such as `expand`, `title` or `smile`), its schema versions and the ids it generates for macros and other elements. The storage format's markup itself is not sent to the detector, only the page's text and the attributes that can name someone, such as the user key of a mention or the target of a link.
 
 - The detector runs inside the organisation's network and keeps nothing it receives.
 - The masks are recorded with the release in your audit chain, like masks you set yourself, together with the name and version of the detector.
@@ -95,6 +95,8 @@ If atlas-duck cannot mask a result, the rule does not release it. The read waits
 The detector is a model and can be wrong both ways. It can miss personal data, and it can mask words that are not personal data, such as product or team names that look like names of people. An allow rule still means you trust agents with that project or space; masking narrows what reaches them.
 
 The agent sees the masking in `meta.redactions.spans_masked`, as for masks you set.
+
+Masking is the default for every allow rule. You can turn it off for one allow rule, see the next section.
 
 ::: desktop
 
@@ -108,15 +110,59 @@ The server's operators set the detector. While it cannot be reached, reads under
 
 :::
 
+## Release reads without masking {#unmasked}
+
+Some projects and spaces hold nothing worth masking, or the agent needs the names in them (who is assigned to what, who wrote which page). There masking only takes away what you want the agent to see. For such a place you can mark an allow rule as **unmasked**: the reads it releases skip the personal data detector and are passed on as they are.
+
+- **Reads only.** The option exists for allow rules that apply to "Read" or "Read & write". On a rule for read and write it changes the read side only; writes are never masked by a rule anyway.
+- **Which rules.** Only your own allow rules. An unmasked rule covers one project or space on one instance, like any rule. There is no setting for all projects at once.
+- **Nothing else changes.** An administrator's deny or always-ask rule still wins over your allow rule (see [Which rule wins](rules#precedence)). Denied items are still removed, and a read with items that could not be classified still waits for you. A script's final result still always waits for your release.
+- **A list across projects.** A read that spans several projects or spaces is released unmasked only if every rule that released one of its items is unmasked. If one of them is masked, the whole result is masked.
+- **No waiting for the detector.** The detector is not asked, so such a release no longer waits when the detector cannot be reached or is not configured.
+
+**Turn it on.** In the form for a new rule, tick "Release reads without masking". The box appears only for the effect "Allow" with "Read" or "Read & write". Adding the rule opens a warning. You must tick an acknowledgement before you can confirm:
+
+::: desktop
+
+"I understand that personal data (names, user names, email addresses and anything else in this project or space) reaches agents unmasked."
+
+:::
+
+::: server
+
+"I understand that personal data (names, user names, email addresses and anything else in this project or space) reaches agents unmasked, and that admins and auditors can see this rule."
+
+:::
+
+For a rule you already have, use "Release unmasked…" in its row; it opens the same warning. "Mask reads again" in the row turns masking back on and needs no warning. A rule that stays unmasked needs no new acknowledgement when you change other rules. Your acknowledgement is recorded in the configuration change (key `rules`) in your audit log.
+
+**What it means.** The agent receives the personal data that the project or space holds: names, user names, email addresses and whatever else the content contains. Once a read is released, nothing can take it back. Your audit log shows afterwards which reads went out unmasked: the release record says that masking was skipped and names the rule. A rule does not expire; it stays unmasked until you change it.
+
+**What you see.** An unmasked rule carries the badge "Unmasked", and the Rules page shows a banner while you have any. In the history a read released this way shows as "Released by rule (unmasked)", see [Where you see decisions](rules#history).
+
+::: desktop
+
+**Edits of the file.** The option is part of the rule in `config.toml`, so it is guarded like every other allow rule (see [Rules written outside atlas-duck](rules#outside-edits)). If a program, an agent among them, edits the file and sets `unmasked = true`, all your allow rules stay off until you confirm the list on the Rules page.
+
+:::
+
+::: server
+
+**Who can see it.** Admins and auditors can see that the rule exists: your user name, the instance, the project or space, what the rule applies to and since when it has been unmasked. They see no other rule of yours and never what the rule released. Every time they open the list, the view is recorded in their own audit chain and in the server's anchor chain, see [Unmasked allow rules](admin#unmasked-rules). Admins cannot change your rules. If they want to stop reads of a project or space, they set an admin deny or always-ask rule, which wins over your allow rule. Deactivated users are not listed.
+
+**The organisation can switch the feature off.** While your operator has turned unmasked allow rules off, the rule keeps its flag but its reads are masked like those of any allow rule. The Rules page says that the server does not allow unmasked rules, the badge says so too, and you cannot turn the option on for another rule. When the operator turns the feature on again, your rule is unmasked again without asking you a second time.
+
+:::
+
 ## What the agent sees {#agent-view}
 
-- When a rule approves or releases, the agent gets the same answer as after your own decision, except that personal data in a released read is masked (see [Personal data in automatic releases](rules#pii)).
+- When a rule approves or releases, the agent gets the same answer as after your own decision, except that personal data in a released read is masked, unless the rule is unmasked (see [Personal data in automatic releases](rules#pii) and [Release reads without masking](rules#unmasked)).
 - When a rule denies, the agent gets `denied_by_rule` (exit 3, not retryable). Its `details.layer` says whether the rule is an administrator's (`admin`) or your own (`user`). The agent never sees the list of rules or which rule matched. The agent should tell you that a rule blocked the request, and not try to get around it.
 - A read with removed items says so in its `meta`: `meta.rule_drops` holds counts, not the items.
 
 ## Where you see decisions {#history}
 
-In the approvals, "Recently decided (24 h)" shows what a rule decided as "Approved by rule", "Released by rule" or "Denied by rule", with the rule, for example "Rule: confluence_space:DOC (read, you)". The last word says whose rule it was: yours (`you`) or an administrator's (`admin`).
+In the approvals, "Recently decided (24 h)" shows what a rule decided as "Approved by rule", "Released by rule" or "Denied by rule", with the rule, for example "Rule: confluence_space:DOC (read, you)". The last word says whose rule it was: yours (`you`) or an administrator's (`admin`). A read released by an unmasked rule shows as "Released by rule (unmasked)". A read that an unmasked rule would have released but that was masked, because the organisation has switched the feature off, shows as "Released by rule".
 
 In the audit log, an automatic decision is a record like a manual one, but it says that no person looked at it and names the deciding rule. Two more kinds of record belong to rules:
 

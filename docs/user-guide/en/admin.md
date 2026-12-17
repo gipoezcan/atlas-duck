@@ -12,8 +12,8 @@ The server has three roles: user, admin and auditor. atlas-duck does not keep pa
 | Role | Can |
 | --- | --- |
 | User | Use the approval queue, store their own tokens, create API keys and read their own audit log. |
-| Admin | Everything a user can, and manage the instances on the "Admin" page. |
-| Auditor | Read the audit log of any user, see [The auditor role](auditor#auditor-role). |
+| Admin | Everything a user can, and manage the instances on the "Admin" page. They also see which users have unmasked allow rules, see [Unmasked allow rules](admin#unmasked-rules). |
+| Auditor | Read the audit log of any user, see [The auditor role](auditor#auditor-role). Also sees the list of unmasked allow rules. |
 
 Admins have no access to other users' audit logs. An admin also does not see anyone's stored token; nobody does, because atlas-duck never shows a stored token.
 
@@ -43,6 +43,16 @@ Choose "Add instance". The messages tell you what is wrong: the alias exists alr
 Instances can also be managed from the command line inside the server container with `admin instances list`, `add` and `remove`.
 
 On the same page, "Rules for all users" lets you deny a Jira project or Confluence space for everybody, or make every user decide for it; see [Rules for all users](rules#admin-rules).
+
+## Unmasked allow rules {#unmasked-rules}
+
+A user can let one of their allow rules release reads without masking personal data, see [Release reads without masking](rules#unmasked). Because that hands personal data to agents without a person or the detector looking at it, admins and auditors can see which rules do this. On the page "Admin", the section "Unmasked allow rules" lists them in a table: user, instance, project or space, what the rule applies to, and since when it has been unmasked. If there are none, the page says so.
+
+The list shows nothing else: no other rule of the user, no request, and never what a rule released. Deactivated users are not listed. There are no notifications; the list is something you open. On the command line inside the server container, `rules unmasked` prints the same list.
+
+**Viewing is recorded.** Every time you open the list, atlas-duck writes a record about it (the event `UNMASKED_RULES_LISTED`, with your role and the number of rules) in your own audit chain and an entry in the server's anchor chain. If either cannot be written, the server refuses the request and shows nothing, see `audit/read_not_recorded` in the [Error reference](error-reference#err-audit-read-not-recorded).
+
+**What you can do.** You cannot change or remove a user's rule. To stop agents reading a project or space, set a rule for all users that denies it or always asks, see [Rules for all users](rules#admin-rules): it wins over the user's allow rule. Your operator can also switch the feature off for the whole server; the rules then stay in place but their reads are masked, see the operations documents.
 
 ## Maintenance {#maintenance}
 

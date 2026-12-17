@@ -80,7 +80,7 @@ Agents rufen den Befehl `atlas-duck` aus einem Terminal auf. Der Abschnitt "Befe
 
 ## Regeln {#rules}
 
-Der Abschnitt "Regeln" in den Einstellungen listet Ihre Regeln zum Erlauben und Ablehnen für Jira-Projekte und Confluence-Bereiche auf. Eine Regel nennt eine Instanz, den Schlüssel eines Projekts oder Bereichs, wofür sie gilt (Lesen, Schreiben oder Lesen und Schreiben) und eine Wirkung (Erlauben oder Ablehnen). Mit "Regel hinzufügen" legen Sie eine Regel an, mit "Entfernen" nehmen Sie eine weg. Regeln, die ein Administrator festgelegt hat, stehen über Ihren und lassen sich hier nicht ändern. Was keine Regel abdeckt, fragt weiterhin Sie, und eine Regel zum Ablehnen gewinnt gegen eine zum Erlauben.
+Der Abschnitt "Regeln" in den Einstellungen listet Ihre Regeln zum Erlauben und Ablehnen für Jira-Projekte und Confluence-Bereiche auf. Eine Regel nennt eine Instanz, den Schlüssel eines Projekts oder Bereichs, wofür sie gilt (Lesen, Schreiben oder Lesen und Schreiben) und eine Wirkung (Erlauben oder Ablehnen). Mit "Regel hinzufügen" legen Sie eine Regel an, mit "Entfernen" nehmen Sie eine weg. Regeln, die ein Administrator festgelegt hat, stehen über Ihren und lassen sich hier nicht ändern. Was keine Regel abdeckt, fragt weiterhin Sie, und eine Regel zum Ablehnen gewinnt gegen eine zum Erlauben. Eine Regel zum Erlauben kann Lesezugriffe auch ohne Schwärzung personenbezogener Daten freigeben, siehe [Lesezugriffe ohne Maskierung freigeben](rules#unmasked).
 
 ## Backup und Wiederherstellung {#backup}
 
