@@ -419,11 +419,11 @@ fn reopen_keeps_sessions_and_newer_schema_is_refused() {
     }
     let s = SqliteStore::open(&path).unwrap();
     assert_eq!(s.session_get(&[7; 32]).unwrap(), Some(session(7, A)));
-    s.raw().execute_batch("PRAGMA user_version = 6;").unwrap();
+    s.raw().execute_batch("PRAGMA user_version = 7;").unwrap();
     drop(s);
     assert!(matches!(
         SqliteStore::open(&path),
-        Err(StoreError::Newer(6))
+        Err(StoreError::Newer(7))
     ));
 }
 
@@ -532,7 +532,7 @@ fn migrate_v1_to_v2_keeps_rows_and_sessions() {
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .unwrap();
     assert_eq!(v, super::schema::SCHEMA_VERSION);
-    assert_eq!(v, 5);
+    assert_eq!(v, 6);
     let u = s.user(A).unwrap().unwrap();
     assert_eq!((u.username.as_str(), u.created_at), ("alice", 100));
     assert_eq!(s.user_state(A).unwrap(), Some(UserState::default()));
@@ -1064,7 +1064,10 @@ fn m14_tables_are_the_v3_step_and_keep_the_rows() {
     let v: u32 = c
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .unwrap();
-    assert_eq!(v, 5, "M13's v2, M14's v3, M15's v4, then M18's v5");
+    assert_eq!(
+        v, 6,
+        "M13's v2, M14's v3, M15's v4, M18's v5, then ADR 0008's v6"
+    );
     drop(c);
     drop(s);
     // Reopening is a no-op.
@@ -1150,7 +1153,7 @@ fn migrate_v3_to_v4_defaults_auto() {
         .raw()
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .unwrap();
-    assert_eq!(v, 5);
+    assert_eq!(v, 6);
     let raw: String = s
         .raw()
         .query_row("SELECT lang_pref FROM users WHERE user_id = ?1", [A], |r| {
@@ -1269,7 +1272,7 @@ fn migrates_v4_to_v5_and_keeps_data() {
         .raw()
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .unwrap();
-    assert_eq!(v, 5);
+    assert_eq!(v, 6);
     assert_eq!(
         columns(&s.raw(), "admin_rules"),
         ["id", "instance", "target", "applies", "effect"]
@@ -1277,14 +1280,25 @@ fn migrates_v4_to_v5_and_keeps_data() {
     assert_eq!(
         columns(&s.raw(), "user_rules"),
         [
-            "user_id", "position", "instance", "target", "applies", "effect"
+            "user_id",
+            "position",
+            "instance",
+            "target",
+            "applies",
+            "effect",
+            "unmasked",
+            "unmasked_since"
         ]
     );
     assert_eq!(s.user(A).unwrap().unwrap().username, "alice");
     assert_eq!(s.session_get(&[7; 32]).unwrap().unwrap().user_id, A);
     assert!(s.user_rules(A).unwrap().is_empty());
-    s.user_rules_replace(A, &[rule("jira", "jira_project:ABC", "read", "allow")])
-        .unwrap();
+    s.user_rules_replace(
+        A,
+        &[rule("jira", "jira_project:ABC", "read", "allow")],
+        1_000,
+    )
+    .unwrap();
     drop(s);
     let s = SqliteStore::open(&path).unwrap();
     assert_eq!(s.user_rules(A).unwrap().len(), 1, "reopen keeps the rules");
@@ -1318,14 +1332,14 @@ fn user_rules_replace_round_trips_in_order() {
             rule("jira", "confluence_space:ABC", "read", "allow"),
             rule("jira", "jira_project:ABC", "write", "deny"),
         ];
-        s.user_rules_replace(A, &first).unwrap();
-        s.user_rules_replace(B, &first[..1]).unwrap();
+        s.user_rules_replace(A, &first, 1_000).unwrap();
+        s.user_rules_replace(B, &first[..1], 1_000).unwrap();
         assert_eq!(s.user_rules(A).unwrap(), first, "{name}: stored order");
         let second = vec![first[2].clone(), first[0].clone()];
-        s.user_rules_replace(A, &second).unwrap();
+        s.user_rules_replace(A, &second, 1_000).unwrap();
         assert_eq!(s.user_rules(A).unwrap(), second, "{name}: replaced");
         assert_eq!(s.user_rules(B).unwrap(), first[..1], "{name}: other user");
-        s.user_rules_replace(A, &[]).unwrap();
+        s.user_rules_replace(A, &[], 1_000).unwrap();
         assert!(s.user_rules(A).unwrap().is_empty(), "{name}");
     }
 }
@@ -1335,8 +1349,8 @@ fn user_purge_removes_rules() {
     for (name, s) in stores() {
         with_users(s.as_ref());
         let r = vec![rule("jira", "jira_project:ABC", "read", "allow")];
-        s.user_rules_replace(A, &r).unwrap();
-        s.user_rules_replace(B, &r).unwrap();
+        s.user_rules_replace(A, &r, 1_000).unwrap();
+        s.user_rules_replace(B, &r, 1_000).unwrap();
         s.admin_rule_put(&rule("jira", "jira_project:ABC", "write", "deny"))
             .unwrap();
         s.user_purge(A, 99).unwrap();
@@ -1347,5 +1361,143 @@ fn user_purge_removes_rules() {
             1,
             "{name}: admin rules stay"
         );
+    }
+}
+
+fn unmasked_rule(instance: &str, target: &str, applies: &str) -> atlas_duck_core::rules::Rule {
+    serde_json::from_value(serde_json::json!({
+        "instance": instance, "target": target, "applies": applies, "effect": "allow",
+        "unmasked": true,
+    }))
+    .unwrap()
+}
+
+/// ADR 0008: a file at v5 keeps its rules, all masked, after the v5 -> v6 step.
+#[test]
+fn migrates_v5_to_v6_keeps_existing_rules_masked() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("server.db");
+    v1_db_with_rows(&path);
+    {
+        let c = rusqlite::Connection::open(&path).unwrap();
+        super::migrate::migrate(&c, 1, 5).unwrap();
+        c.execute(
+            "INSERT INTO user_rules (user_id, position, instance, target, applies, effect)
+             VALUES (?1, 0, 'jira', 'jira_project:ABC', 'read', 'allow')",
+            [A],
+        )
+        .unwrap();
+        assert!(!columns(&c, "user_rules").contains(&"unmasked".to_owned()));
+    }
+    let s = SqliteStore::open(&path).unwrap();
+    let v: u32 = s
+        .raw()
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(v, 6);
+    let kept = s.user_rules(A).unwrap();
+    assert_eq!(kept.len(), 1);
+    assert!(!kept[0].unmasked, "an existing rule stays masked");
+    assert!(s.unmasked_rules().unwrap().is_empty());
+    let since: Option<i64> = s
+        .raw()
+        .query_row("SELECT unmasked_since FROM user_rules", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(since, None);
+}
+
+/// ADR 0008: the flag round-trips, `since` is set when it turns on and kept while it stays on,
+/// and a rule turned off and on again gets the new time (both stores).
+#[test]
+fn user_rules_replace_keeps_the_unmasked_flag_and_its_since() {
+    for (name, s) in stores() {
+        with_users(s.as_ref());
+        let masked = rule("jira", "jira_project:ABC", "read", "allow");
+        let open = unmasked_rule("jira", "jira_project:ABC", "read");
+        let other = unmasked_rule("wiki", "confluence_space:DOCS", "read_write");
+        s.user_rules_replace(A, std::slice::from_ref(&masked), 100)
+            .unwrap();
+        assert!(s.unmasked_rules().unwrap().is_empty(), "{name}");
+        // Newly unmasked: now.
+        s.user_rules_replace(A, std::slice::from_ref(&open), 200)
+            .unwrap();
+        assert_eq!(s.user_rules(A).unwrap(), vec![open.clone()], "{name}");
+        let rows = s.unmasked_rules().unwrap();
+        assert_eq!(rows.len(), 1, "{name}");
+        assert_eq!(rows[0].since, 200, "{name}");
+        assert_eq!(rows[0].username, "alice", "{name}");
+        assert_eq!(
+            rows[0].display_name.as_deref(),
+            Some("alice display"),
+            "{name}"
+        );
+        assert_eq!(rows[0].instance, "jira", "{name}");
+        assert_eq!(rows[0].target.to_string(), "jira_project:ABC", "{name}");
+        // Still unmasked (also when moved and joined by another): the first time stays.
+        s.user_rules_replace(A, &[other.clone(), open.clone()], 300)
+            .unwrap();
+        let rows = s.unmasked_rules().unwrap();
+        let since = |inst: &str| rows.iter().find(|r| r.instance == inst).unwrap().since;
+        assert_eq!(since("jira"), 200, "{name}: kept");
+        assert_eq!(since("wiki"), 300, "{name}: new");
+        // Masked again, then unmasked again: a new time.
+        s.user_rules_replace(A, &[other.clone(), masked.clone()], 400)
+            .unwrap();
+        assert_eq!(s.unmasked_rules().unwrap().len(), 1, "{name}");
+        s.user_rules_replace(A, &[other, open], 500).unwrap();
+        let rows = s.unmasked_rules().unwrap();
+        let since = |inst: &str| rows.iter().find(|r| r.instance == inst).unwrap().since;
+        assert_eq!(since("jira"), 500, "{name}: turned on again");
+        assert_eq!(since("wiki"), 300, "{name}: stayed on");
+    }
+}
+
+/// ADR 0008: the list is ordered by username, instance, target and leaves out users who are
+/// deactivated or whose chain was deleted.
+#[test]
+fn unmasked_rules_are_ordered_and_skip_deactivated_and_purged_users() {
+    for (name, s) in stores() {
+        with_users(s.as_ref());
+        s.upsert_user(&user("cccccccccccccccccccccccccccccccc", "carol"))
+            .unwrap();
+        s.upsert_user(&user("dddddddddddddddddddddddddddddddd", "dave"))
+            .unwrap();
+        let d = "dddddddddddddddddddddddddddddddd";
+        let c = "cccccccccccccccccccccccccccccccc";
+        let z = unmasked_rule("jira", "jira_project:ZED", "read");
+        let a = unmasked_rule("jira", "jira_project:ABC", "read");
+        let w = unmasked_rule("alpha", "confluence_space:DOCS", "read");
+        s.user_rules_replace(B, &[z.clone(), a.clone()], 10)
+            .unwrap();
+        s.user_rules_replace(A, &[z.clone(), w.clone()], 10)
+            .unwrap();
+        s.user_rules_replace(c, std::slice::from_ref(&a), 10)
+            .unwrap();
+        s.user_rules_replace(d, std::slice::from_ref(&a), 10)
+            .unwrap();
+        let order = |s: &dyn ServerStore| -> Vec<(String, String, String)> {
+            s.unmasked_rules()
+                .unwrap()
+                .into_iter()
+                .map(|r| (r.username, r.instance, r.target.to_string()))
+                .collect()
+        };
+        let all = |u: &str, i: &str, t: &str| (u.to_owned(), i.to_owned(), t.to_owned());
+        assert_eq!(
+            order(s.as_ref()),
+            vec![
+                all("alice", "alpha", "confluence_space:DOCS"),
+                all("alice", "jira", "jira_project:ZED"),
+                all("bob", "jira", "jira_project:ABC"),
+                all("bob", "jira", "jira_project:ZED"),
+                all("carol", "jira", "jira_project:ABC"),
+                all("dave", "jira", "jira_project:ABC"),
+            ],
+            "{name}"
+        );
+        s.user_deactivate(c, 50, "admin", 60).unwrap();
+        s.user_purge(d, 70).unwrap();
+        let users: Vec<String> = order(s.as_ref()).into_iter().map(|r| r.0).collect();
+        assert_eq!(users, ["alice", "alice", "bob", "bob"], "{name}");
     }
 }

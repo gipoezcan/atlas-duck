@@ -16,7 +16,8 @@ use super::{
     AccessRecord, AnchorHasher, AnchorHead, AnchorRow, ApiKeyRecord, CLIENT_ENDED_SECS,
     CLIENT_UNUSED_SECS, CodeRecord, ConsentRequestRecord, ExportJobRecord, GrantRecord,
     InstanceRecord, JobState, LangPref, OAuthClientRecord, PatRecord, Redeem, RefreshRecord,
-    Rotate, Sealed, ServerStore, SessionRecord, StoreError, StoreResult, UserRecord, UserState,
+    Rotate, Sealed, ServerStore, SessionRecord, StoreError, StoreResult, UnmaskedRuleRow,
+    UserRecord, UserState,
 };
 
 pub struct SqliteStore {
@@ -217,14 +218,31 @@ fn instance_row(r: &Row<'_>) -> rusqlite::Result<InstanceRecord> {
 }
 
 /// A rule from its four text columns; `None` for a row core's parser would refuse.
-fn rule_from(instance: String, target: String, applies: String, effect: String) -> Option<Rule> {
-    serde_json::from_value(serde_json::json!({
+fn rule_from(
+    instance: String,
+    target: String,
+    applies: String,
+    effect: String,
+    unmasked: bool,
+) -> Option<Rule> {
+    let mut v = serde_json::json!({
         "instance": instance,
         "target": target,
         "applies": applies,
         "effect": effect,
-    }))
-    .ok()
+    });
+    if unmasked {
+        v["unmasked"] = true.into();
+    }
+    serde_json::from_value(v).ok()
+}
+
+/// What makes two rules the same rule (ADR 0008), whatever their `unmasked` flag says.
+fn same_rule(a: &Rule, b: &Rule) -> bool {
+    a.instance == b.instance
+        && a.target == b.target
+        && a.applies == b.applies
+        && a.effect == b.effect
 }
 
 fn rule_columns(r: &Rule) -> (String, String, String) {
@@ -240,7 +258,8 @@ fn rule_columns(r: &Rule) -> (String, String, String) {
 fn rule_rows(rows: Vec<(String, String, String, String)>) -> StoreResult<Vec<Rule>> {
     rows.into_iter()
         .map(|(i, t, a, e)| {
-            rule_from(i, t, a, e).ok_or_else(|| StoreError::Db("stored rule is malformed".into()))
+            rule_from(i, t, a, e, false)
+                .ok_or_else(|| StoreError::Db("stored rule is malformed".into()))
         })
         .collect()
 }
@@ -827,41 +846,120 @@ impl ServerStore for SqliteStore {
         let c = self.conn();
         let mut st = c
             .prepare(
-                "SELECT instance, target, applies, effect FROM user_rules
+                "SELECT instance, target, applies, effect, unmasked FROM user_rules
                  WHERE user_id = ?1 ORDER BY position",
             )
             .map_err(db)?;
-        let rows = collect(
+        let rows: Vec<(String, String, String, String, bool)> = collect(
             st.query_map([user_id], |r| {
-                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
             })
             .map_err(db)?,
         )?;
-        rule_rows(rows)
+        rows.into_iter()
+            .map(|(i, t, a, e, unmasked)| {
+                rule_from(i, t, a, e, unmasked)
+                    .ok_or_else(|| StoreError::Db("stored rule is malformed".into()))
+            })
+            .collect()
     }
 
-    fn user_rules_replace(&self, user_id: &str, rules: &[Rule]) -> StoreResult<()> {
+    fn user_rules_replace(&self, user_id: &str, rules: &[Rule], now: i64) -> StoreResult<()> {
         let mut c = self.conn();
         let tx = c.transaction().map_err(db)?;
+        // The rules that are unmasked now, with the time they were turned on: a rule that stays
+        // unmasked keeps its time.
+        let previous: Vec<(Rule, i64)> = {
+            let mut st = tx
+                .prepare(
+                    "SELECT instance, target, applies, effect, unmasked_since FROM user_rules
+                     WHERE user_id = ?1 AND unmasked = 1 AND unmasked_since IS NOT NULL",
+                )
+                .map_err(db)?;
+            let rows: Vec<(String, String, String, String, i64)> = collect(
+                st.query_map([user_id], |r| {
+                    Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+                })
+                .map_err(db)?,
+            )?;
+            rows.into_iter()
+                .filter_map(|(i, t, a, e, since)| Some((rule_from(i, t, a, e, true)?, since)))
+                .collect()
+        };
         tx.execute("DELETE FROM user_rules WHERE user_id = ?1", [user_id])
             .map_err(db)?;
         for (pos, r) in rules.iter().enumerate() {
             let (target, applies, effect) = rule_columns(r);
+            let since: Option<i64> = r.unmasked.then(|| {
+                previous
+                    .iter()
+                    .find(|(p, _)| same_rule(p, r))
+                    .map_or(now, |(_, since)| *since)
+            });
             tx.execute(
-                "INSERT INTO user_rules (user_id, position, instance, target, applies, effect)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                "INSERT INTO user_rules
+                    (user_id, position, instance, target, applies, effect, unmasked, unmasked_since)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
                 params![
                     user_id,
                     to_i64(pos as u64)?,
                     r.instance,
                     target,
                     applies,
-                    effect
+                    effect,
+                    r.unmasked,
+                    since
                 ],
             )
             .map_err(db)?;
         }
         tx.commit().map_err(db)
+    }
+
+    fn unmasked_rules(&self) -> StoreResult<Vec<UnmaskedRuleRow>> {
+        let c = self.conn();
+        let mut st = c
+            .prepare(
+                "SELECT u.user_id, u.username, u.display_name, r.instance, r.target, r.applies,
+                        r.unmasked_since
+                 FROM user_rules r JOIN users u ON u.user_id = r.user_id
+                 WHERE r.unmasked = 1 AND r.unmasked_since IS NOT NULL
+                   AND u.deactivated_at IS NULL AND u.chain_deleted_at IS NULL
+                 ORDER BY u.username, r.instance, r.target, r.position",
+            )
+            .map_err(db)?;
+        type Raw = (String, String, Option<String>, String, String, String, i64);
+        let rows: Vec<Raw> = collect(
+            st.query_map([], |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                    r.get(6)?,
+                ))
+            })
+            .map_err(db)?,
+        )?;
+        rows.into_iter()
+            .map(
+                |(user_id, username, display_name, instance, target, applies, since)| {
+                    let rule = rule_from(instance, target, applies, "allow".into(), true)
+                        .ok_or_else(|| StoreError::Db("stored rule is malformed".into()))?;
+                    Ok(UnmaskedRuleRow {
+                        user_id,
+                        username,
+                        display_name,
+                        instance: rule.instance,
+                        target: rule.target,
+                        applies: rule.applies,
+                        since,
+                    })
+                },
+            )
+            .collect()
     }
 
     fn anchor_append(

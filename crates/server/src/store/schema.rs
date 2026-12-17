@@ -3,7 +3,7 @@
 //! every file reaches the current version by the same path.
 
 /// `PRAGMA user_version` of this build.
-pub const SCHEMA_VERSION: u32 = 5;
+pub const SCHEMA_VERSION: u32 = 6;
 
 /// v1 → v2 (M13 T5): user lifecycle columns and the scheduler's last runs (T9).
 pub const V1_TO_V2: &str = r#"
@@ -30,6 +30,7 @@ pub fn up_from(from: u32) -> Option<&'static str> {
         2 => Some(M14_TABLES),
         3 => Some(V3_TO_V4),
         4 => Some(V4_TO_V5),
+        5 => Some(V5_TO_V6),
         _ => None,
     }
 }
@@ -58,6 +59,13 @@ CREATE TABLE user_rules (
     effect TEXT NOT NULL,
     PRIMARY KEY (user_id, position)
 );
+"#;
+
+/// v5 → v6 (ADR 0008): a user allow rule may release reads unmasked. `unmasked_since` is the unix
+/// time the flag was turned on (NULL while masked); the rules that exist stay masked.
+pub const V5_TO_V6: &str = r#"
+ALTER TABLE user_rules ADD COLUMN unmasked INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE user_rules ADD COLUMN unmasked_since INTEGER;
 "#;
 
 pub const V1: &str = r#"

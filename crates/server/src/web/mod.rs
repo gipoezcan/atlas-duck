@@ -96,6 +96,7 @@ pub const ROUTES: &[(&str, &str, Access)] = &[
     ("POST", "/api/logout", Access::Session),
     ("GET", "/api/session", Access::Session),
     ("GET", "/api/admin/instances", Access::Admin),
+    ("GET", "/api/admin/unmasked-rules", Access::Admin),
     ("POST", "/api/admin/instances", Access::Admin),
     ("DELETE", "/api/admin/instances/{alias}", Access::Admin),
     (
@@ -151,6 +152,8 @@ pub const ROUTES: &[(&str, &str, Access)] = &[
     ("DELETE", "/api/me/oauth/grants/{id}", Access::Session),
     // M14 T17: auditor reads (role checked by the guard before any handler).
     ("GET", "/api/auditor/users", Access::Auditor),
+    // ADR 0008: the unmasked allow rules of all users, recorded in the viewer's chain.
+    ("GET", "/api/auditor/unmasked-rules", Access::Auditor),
     (
         "POST",
         "/api/auditor/users/{user_id}/{command}",
@@ -199,6 +202,7 @@ pub(crate) fn handler(method: &str, path: &str) -> Option<MethodRouter<AppState>
         ("DELETE", "/api/admin/instances/{alias}") => delete(admin_routes::remove),
         ("POST", "/api/admin/instances/{alias}/default") => post(admin_routes::set_default),
         ("GET", "/api/admin/rules") => get(admin_routes::rules_list),
+        ("GET", "/api/admin/unmasked-rules") => get(rule_routes::unmasked_admin),
         ("POST", "/api/admin/rules") => post(admin_routes::rules_add),
         ("DELETE", "/api/admin/rules/{id}") => delete(admin_routes::rules_remove),
         ("POST", "/api/cmd/{command}") => post(cmd_routes::command),
@@ -228,6 +232,7 @@ pub(crate) fn handler(method: &str, path: &str) -> Option<MethodRouter<AppState>
         ("GET", "/api/me/oauth/grants") => get(grant_routes::list),
         ("DELETE", "/api/me/oauth/grants/{id}") => delete(grant_routes::revoke),
         ("GET", "/api/auditor/users") => get(crate::auditor::list_users),
+        ("GET", "/api/auditor/unmasked-rules") => get(rule_routes::unmasked_auditor),
         ("POST", "/api/auditor/users/{user_id}/{command}") => post(crate::auditor::read),
         ("POST", "/api/me/audit/exports") => post(export_routes::start_own),
         ("GET", "/api/me/audit/exports/{job}") => get(export_routes::status_own),

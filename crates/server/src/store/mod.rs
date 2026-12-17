@@ -75,6 +75,19 @@ pub struct UserRecord {
     pub created_at: i64,
 }
 
+/// ADR 0008: one unmasked allow rule of a user, as the admin and auditor list shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnmaskedRuleRow {
+    pub user_id: String,
+    pub username: String,
+    pub display_name: Option<String>,
+    pub instance: String,
+    pub target: atlas_duck_core::rules::Target,
+    pub applies: atlas_duck_core::rules::Applies,
+    /// Unix seconds the flag was turned on.
+    pub since: i64,
+}
+
 /// Lifecycle columns of a user (schema v2, M13 Δ-M13-3): kept apart from [`UserRecord`] so the
 /// login's upsert never touches them.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -466,8 +479,13 @@ pub trait ServerStore: Send + Sync {
     fn admin_rule_delete(&self, id: &str) -> StoreResult<bool>;
     /// The user's rules in their stored order.
     fn user_rules(&self, user_id: &str) -> StoreResult<Vec<Rule>>;
-    /// Replaces the user's rules (one transaction), keeping the order of `rules`.
-    fn user_rules_replace(&self, user_id: &str, rules: &[Rule]) -> StoreResult<()>;
+    /// Replaces the user's rules (one transaction), keeping the order of `rules`. ADR 0008: a
+    /// rule with `unmasked` set keeps the `unmasked_since` of the same rule (instance, target,
+    /// applies, effect) that was already unmasked, and gets `now` (unix seconds) otherwise.
+    fn user_rules_replace(&self, user_id: &str, rules: &[Rule], now: i64) -> StoreResult<()>;
+    /// ADR 0008: every unmasked user rule of a user who is not deactivated and whose chain is not
+    /// deleted, ordered by username, instance, target.
+    fn unmasked_rules(&self) -> StoreResult<Vec<UnmaskedRuleRow>>;
 
     // ---- the server anchor chain (PD-217), append-only ----
     /// Appends one row (seq = last + 1, prev = last hash or zeros) and its `heads` in one

@@ -1,5 +1,5 @@
 //! Payload builders of the server-mode audit kinds (SM-6.3, PD-216): `LOGIN`, `API_KEY_CREATED`,
-//! `API_KEY_REVOKED`, `AUDITOR_READ`. Each returns the record payload as a JSON object; the audit
+//! `API_KEY_REVOKED`, `AUDITOR_READ`, `UNMASKED_RULES_LISTED`. Each returns the record payload as a JSON object; the audit
 //! store serializes it as JCS like every other payload. The key sets are the plan's (L227),
 //! including what only M14 writes (`oauth`, `grant_id`, the auditor actions), so M14 needs no
 //! payload change. No builder takes a secret: key ids and the public 8-character prefix only.
@@ -191,6 +191,15 @@ pub fn auditor_read(r: &AuditorRead<'_>) -> Map<String, Value> {
         m.insert("page".into(), page.into());
     }
     put_str(&mut m, "job_id", r.job_id);
+    m
+}
+
+/// `UNMASKED_RULES_LISTED {role, count}` (ADR 0008): an admin or auditor listed the users' unmasked
+/// allow rules; `role` is `admin` or `auditor`, `count` the number of rows answered.
+pub fn unmasked_rules_listed(role: &str, count: usize) -> Map<String, Value> {
+    let mut m = Map::new();
+    m.insert("role".into(), role.into());
+    m.insert("count".into(), count.into());
     m
 }
 
@@ -410,6 +419,14 @@ mod tests {
             Value::Object(m),
             json!({"key_id": "key-1", "name": "laptop", "prefix": "abcd1234",
                    "scopes": ["read", "propose_write"], "expires_at": "2026-11-25T09:00:00.000Z"})
+        );
+    }
+
+    #[test]
+    fn unmasked_rules_listed_exact_keys() {
+        assert_eq!(
+            Value::Object(unmasked_rules_listed("auditor", 3)),
+            json!({"role": "auditor", "count": 3})
         );
     }
 

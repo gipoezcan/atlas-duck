@@ -597,6 +597,23 @@ async fn admin_has_no_user_data() {
     let a_prefix = a_key.split('_').nth(1).unwrap().to_owned();
     let (_, mine) = s.send(Method::GET, "/api/instances", Some(&a), None).await;
     assert_eq!(mine[0]["pat"], "stored", "alice has user data: {mine}");
+    // ADR 0008: alice has an unmasked allow rule; the admin may see that it exists and nothing
+    // else about it.
+    let (status, v) = s
+        .send(
+            Method::PUT,
+            "/api/me/rules",
+            Some(&a),
+            Some(
+                json!({"rules": [{"instance": "work", "target": "jira_project:ZED",
+                                   "applies": "read", "effect": "allow", "unmasked": true}],
+                        "acknowledged_unmasked": [{"instance": "work",
+                                                   "target": "jira_project:ZED",
+                                                   "applies": "read"}]}),
+            ),
+        )
+        .await;
+    assert_eq!(status, 200, "{v}");
     let carol = s.login(CAROL).await;
     let secrets = [
         id.as_str(),
@@ -647,6 +664,25 @@ async fn admin_has_no_user_data() {
                 let uri = format!("/api/admin/rules/{added_rule}");
                 let (status, v) = s.send(Method::DELETE, &uri, Some(&carol), None).await;
                 assert_eq!(status, 204, "{v}");
+                leaked(path, &v);
+            }
+            (Access::Admin, "GET") if *path == "/api/admin/unmasked-rules" => {
+                const UNMASKED_FIELDS: [&str; 6] = [
+                    "applies",
+                    "display_name",
+                    "instance",
+                    "since",
+                    "target",
+                    "username",
+                ];
+                let (status, v) = s.send(Method::GET, &url, Some(&carol), None).await;
+                assert_eq!(status, 200, "{path}");
+                let keys: Vec<&String> = v.as_object().unwrap().keys().collect();
+                assert_eq!(keys, ["rules"], "{path} answers the rows only");
+                let rows = v["rules"].as_array().unwrap();
+                assert_eq!(rows.len(), 1, "{v}");
+                let keys: Vec<&String> = rows[0].as_object().unwrap().keys().collect();
+                assert_eq!(keys, UNMASKED_FIELDS, "no user id, no other rule data");
                 leaked(path, &v);
             }
             (Access::Admin, "GET") => {

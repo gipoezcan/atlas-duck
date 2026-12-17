@@ -170,3 +170,36 @@ pub async fn remove(
     }
     Ok(())
 }
+
+/// ADR 0008: one row of the unmasked-rules list as the admin and auditor routes and the admin CLI
+/// answer it. No user id and nothing else about the user's rules or releases.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct UnmaskedRuleView {
+    pub username: String,
+    pub display_name: Option<String>,
+    pub instance: String,
+    pub target: Target,
+    pub applies: Applies,
+    /// When the user turned the flag on, RFC 3339 UTC.
+    pub since: String,
+}
+
+/// Every unmasked allow rule of the users who are not deactivated, ordered by username,
+/// instance, target. The viewer records the listing before it is answered (`UNMASKED_RULES_LISTED`
+/// and the anchor row `unmasked_rules_listed`); this only reads the server store, never a user's
+/// chain.
+pub fn unmasked_list(store: &dyn ServerStore) -> Result<Vec<UnmaskedRuleView>, ApiError> {
+    Ok(store
+        .unmasked_rules()
+        .map_err(store_err)?
+        .into_iter()
+        .map(|r| UnmaskedRuleView {
+            username: r.username,
+            display_name: r.display_name,
+            instance: r.instance,
+            target: r.target,
+            applies: r.applies,
+            since: crate::clock::rfc3339(r.since),
+        })
+        .collect())
+}

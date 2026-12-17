@@ -39,7 +39,7 @@ Each listing is recorded before it is answered, in two places: the chain event
 chain, and the anchor chain's operational log kind `unmasked_rules_listed` with
 `{viewer_user_id, role}`. If either cannot be written the request fails with 503
 `audit/read_not_recorded` and returns no data. A listing through the CLI, which has no user
-identity, writes only the anchor row (viewer `cli`). Reading the list does not touch the chain of
+identity, writes only the anchor row (body `{viewer: "cli", role: "admin"}` in place of `viewer_user_id`). Reading the list does not touch the chain of
 any listed user.
 
 The rule itself is recorded in its owner's chain: the `CONFIG_CHANGED` record of the change (key

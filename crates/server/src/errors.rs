@@ -16,6 +16,9 @@ pub struct ApiError {
     pub retry_after: Option<u64>,
     /// A closed reason kind (`pat/check_failed`, `pat/instance_unreachable`): never text.
     pub reason: Option<&'static str>,
+    /// A closed JSON object of facts the caller needs (`rules/unmasked_unacknowledged`: the rule
+    /// keys): never text a user typed.
+    pub details: Option<serde_json::Value>,
 }
 
 const fn e(status: StatusCode, code: &'static str, message: &'static str) -> ApiError {
@@ -25,6 +28,7 @@ const fn e(status: StatusCode, code: &'static str, message: &'static str) -> Api
         message,
         retry_after: None,
         reason: None,
+        details: None,
     }
 }
 
@@ -157,11 +161,19 @@ impl ApiError {
         "The scopes are not valid.",
     );
     /// M18: the rules were refused (`reason`: `bad_target`, `bad_effect`, `duplicate`,
-    /// `bad_instance`, `too_many`); nothing was changed.
+    /// `bad_instance`, `too_many`, `unmasked_not_allowed`, `unmasked_disabled`); nothing was changed.
     pub const RULES_INVALID: ApiError = e(
         StatusCode::BAD_REQUEST,
         "rules/invalid",
         "The rules are not valid.",
+    );
+    /// ADR 0008: a rule's `unmasked` flag turns on without an acknowledgement of that rule in the
+    /// same request; `details.keys` lists the rules `{instance, target, applies}`. Nothing was
+    /// changed.
+    pub const RULES_UNMASKED_UNACKNOWLEDGED: ApiError = e(
+        StatusCode::BAD_REQUEST,
+        "rules/unmasked_unacknowledged",
+        "Releasing reads without masking needs your acknowledgement for each rule.",
     );
     /// M18: an admin rule is already in the list (the same instance, target, applies and effect).
     pub const RULES_DUPLICATE: ApiError = e(
@@ -287,11 +299,21 @@ impl ApiError {
         self
     }
 
+    /// The same error with a `details` object in its body.
+    pub fn with_details(mut self, details: serde_json::Value) -> ApiError {
+        self.details = Some(details);
+        self
+    }
+
     pub fn body(&self) -> serde_json::Value {
-        match self.reason {
-            Some(r) => json!({"error": {"code": self.code, "message": self.message, "reason": r}}),
-            None => json!({"error": {"code": self.code, "message": self.message}}),
+        let mut error = json!({"code": self.code, "message": self.message});
+        if let Some(r) = self.reason {
+            error["reason"] = r.into();
         }
+        if let Some(d) = &self.details {
+            error["details"] = d.clone();
+        }
+        json!({ "error": error })
     }
 }
 
@@ -363,6 +385,7 @@ mod tests {
             (ApiError::API_KEY_NAME_INVALID, 400),
             (ApiError::API_KEY_SCOPE_INVALID, 400),
             (ApiError::RULES_INVALID, 400),
+            (ApiError::RULES_UNMASKED_UNACKNOWLEDGED, 400),
             (ApiError::RULES_DUPLICATE, 409),
             (ApiError::RULES_NOT_FOUND, 404),
             (ApiError::RULES_READ_ONLY, 409),
